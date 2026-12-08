@@ -1,0 +1,27 @@
+{
+  "name": "auramix-ultimate",
+  "version": "1.0.2",
+  "private": true,
+  "description": "AuraMix Ultimate — All-in-one PWA Music Streaming, Dual-Deck DJ Mixing & Reactive Lyrics Studio",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c green,cyan \"npm run dev --workspace=@auramix/api\" \"npm run dev --workspace=@auramix/web\"",
+    "dev:api": "npm run dev --workspace=@auramix/api",
+    "dev:web": "npm run dev --workspace=@auramix/web",
+    "build": "npm run build --workspace=@auramix/shared && npm run build --workspace=@auramix/api && npm run build --workspace=@auramix/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "desktop:start": "npm run build && npm run start --workspace=@auramix/desktop",
+    "desktop:build": "npm run build && npm run dist:win --workspace=@auramix/desktop",
+    "desktop:publish": "node scripts/release-update.mjs --publish",
+    "update-server": "node update-server/server.mjs",
+    "release:new": "node scripts/release-update.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "js-yaml": "^4.1.0",
+    "typescript": "^5.8.2"
+  }
+}

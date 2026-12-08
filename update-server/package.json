@@ -1,0 +1,14 @@
+{
+  "name": "auramix-update-web-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Web Auto-Update Server & Visual Release Admin Portal for AuraMix Desktop (.exe + Delta .blockmap + latest.yml)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

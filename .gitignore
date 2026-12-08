@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+.env
+.cache/
+.bin/
+apps/api/.bin/
+apps/api/.cache/
+/release/
+/update-server/releases/
+/apps/desktop/build/
+/apps/desktop/extra/bin/
+*.tsbuildinfo

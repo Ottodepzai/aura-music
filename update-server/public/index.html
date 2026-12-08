@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuraMix Ultimate — Trung Tâm Tải Về &amp; Quản Trị Tự Động Cập Nhật</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">A</div>
+          <div>
+            <h1>AuraMix Release &amp; Auto-Update Portal</h1>
+            <p>Nguồn Web phân phối bộ cài Windows (.exe) &amp; tự động cập nhật Delta đa thiết bị</p>
+          </div>
+        </div>
+
+        <nav class="nav-pills">
+          <button type="button" class="nav-pill active" data-tab="public">
+            ⬇ Trang Tải App
+          </button>
+          <button type="button" class="nav-pill" data-tab="admin">
+            ⚙ Quản Trị &amp; Sửa Bản Cập Nhật
+          </button>
+          <button type="button" class="nav-pill" data-tab="deploy">
+            ☁ Đưa Lên Mạng (Deploy)
+          </button>
+        </nav>
+      </header>
+
+      <!-- TAB 1: PUBLIC DOWNLOAD & FEED PORTAL -->
+      <main id="tab-public" class="grid-2">
+        <section class="card">
+          <div class="badge-row">
+            <span class="badge live" id="pub-version-badge">● Phiên bản v1.0.0</span>
+            <span class="badge delta" id="pub-delta-badge">⚡ Hỗ trợ Delta Auto-Update</span>
+          </div>
+
+          <h2 class="hero-title" id="pub-title">AuraMix Ultimate Studio Noir</h2>
+          <p class="hero-sub">
+            Ứng dụng nghe nhạc &amp; Live Dual-Deck DJ Mixing chuyên nghiệp với 8D Spatial Audio chạy nền,
+            TikTok Music/Video Studio, Discord Rich Presence &amp; tự động cập nhật ngầm trên mọi máy tính.
+          </p>
+
+          <div class="cta-row">
+            <a id="pub-download-btn" href="/releases/AuraMix-Setup-1.0.0.exe?download=1" class="btn btn-primary">
+              ⬇ Tải AuraMix cho Windows (.exe)
+            </a>
+            <a href="/releases/latest.yml" target="_blank" rel="noreferrer" class="btn btn-ghost">
+              📄 Xem Manifest (latest.yml)
+            </a>
+          </div>
+
+          <div style="font-size: 12px; font-weight: 700; color: #cbd5e1;">
+            URL Nguồn Tự Động Cập Nhật (Dán vào AuraMix &rarr; Cài đặt &rarr; Cập nhật tự động):
+          </div>
+          <div class="feed-box">
+            <code id="pub-feed-url">http://localhost:4010/releases/</code>
+            <button type="button" id="copy-feed-btn" class="btn btn-ghost btn-sm">Sao chép URL</button>
+          </div>
+
+          <div style="margin-top: 20px;">
+            <div class="section-title">
+              <span>Nội dung bản cập nhật mới nhất</span>
+              <span id="pub-date" style="font-size: 11.5px; color: var(--muted); font-weight: 600;"></span>
+            </div>
+            <div class="notes-box" id="pub-notes">Đang tải thông tin phiên bản...</div>
+          </div>
+        </section>
+
+        <aside class="card">
+          <div class="section-title">Thông số gói cài đặt &amp; Xác thực</div>
+          <div class="meta-list">
+            <div class="meta-item">
+              <span>Tên file bộ cài</span>
+              <strong id="meta-exe">AuraMix-Setup-1.0.0.exe</strong>
+            </div>
+            <div class="meta-item">
+              <span>Dung lượng</span>
+              <strong id="meta-size">-- MB</strong>
+            </div>
+            <div class="meta-item">
+              <span>Cập nhật vi sai (.blockmap)</span>
+              <strong id="meta-blockmap">Đang kiểm tra...</strong>
+            </div>
+            <div class="meta-item">
+              <span>Mã băm SHA-512 (Base64)</span>
+              <strong id="meta-sha512" style="font-size: 10.5px;">--</strong>
+            </div>
+          </div>
+
+          <div style="margin-top: 22px;">
+            <div class="section-title">Danh sách tệp đang phát hành (/releases/)</div>
+            <div class="file-table" id="pub-files-list"></div>
+          </div>
+        </aside>
+      </main>
+
+      <!-- TAB 2: LIVE RELEASE & AUTO-UPDATE EDITOR -->
+      <section id="tab-admin" class="grid-2 hidden">
+        <div class="card">
+          <div class="section-title">
+            <span>Chỉnh sửa &amp; Phát hành phiên bản mới</span>
+            <button type="button" id="sync-local-btn" class="btn btn-ghost btn-sm">
+              🔄 Đồng bộ từ thư mục ./release
+            </button>
+          </div>
+
+          <div id="token-field-wrap" class="field hidden">
+            <label for="inp-token">Mã quản trị (ADMIN_TOKEN trên máy chủ Cloud)</label>
+            <input id="inp-token" type="password" class="input" placeholder="Nhập ADMIN_TOKEN..." />
+          </div>
+
+          <div class="field">
+            <label for="inp-version">
+              <span>Số phiên bản phát hành (SemVer) — nâng số này để mọi máy tự cập nhật</span>
+              <span style="display: inline-flex; gap: 6px;">
+                <button type="button" id="bump-patch-btn" class="btn btn-ghost btn-sm" style="padding: 3px 8px;">
+                  +0.0.1 (Patch)
+                </button>
+                <button type="button" id="bump-minor-btn" class="btn btn-ghost btn-sm" style="padding: 3px 8px;">
+                  +0.1.0 (Minor)
+                </button>
+              </span>
+            </label>
+            <input id="inp-version" type="text" class="input" placeholder="Ví dụ: 1.0.1" />
+          </div>
+
+          <div class="field">
+            <label for="inp-title">Tiêu đề trang tải về</label>
+            <input id="inp-title" type="text" class="input" placeholder="AuraMix Ultimate Studio Noir" />
+          </div>
+
+          <div class="field">
+            <label for="inp-notes">Nội dung cập nhật (Release Notes hiển thị trong App)</label>
+            <textarea
+              id="inp-notes"
+              class="textarea"
+              placeholder="• Tính năng mới...&#10;• Cải thiện chất lượng âm thanh..."
+            ></textarea>
+          </div>
+
+          <div class="field">
+            <label for="inp-public-url">URL Nguồn Cập Nhật Công Khai (Gắn mặc định cho các máy tải App)</label>
+            <div style="display: flex; gap: 8px;">
+              <input
+                id="inp-public-url"
+                type="text"
+                class="input"
+                placeholder="https://ten-mien-cua-ban.com/releases/"
+              />
+              <button type="button" id="bind-app-btn" class="btn btn-ghost btn-sm" style="white-space: nowrap;">
+                📌 Gắn vào cấu hình App
+              </button>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px;">
+            <button type="button" id="save-release-btn" class="btn btn-emerald">
+              🚀 Lưu &amp; Xuất Bản Lên Kênh Tự Động Cập Nhật
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">Tải lên bộ cài mới (.exe &amp; .blockmap)</div>
+          <div id="upload-dropzone" class="dropzone">
+            <div style="font-weight: 800; font-size: 14px; margin-bottom: 4px;">
+              Kéo thả file <code>AuraMix-Setup-X.Y.Z.exe</code> hoặc <code>.blockmap</code> vào đây
+            </div>
+            <div style="font-size: 12px; color: var(--muted);">
+              Hệ thống tự động tính mã băm chuẩn SHA-512 Base64, dung lượng byte và sinh file <code>latest.yml</code>
+            </div>
+            <input id="file-picker" type="file" multiple accept=".exe,.blockmap,.yml" class="hidden" />
+          </div>
+
+          <div id="upload-progress-wrap" class="progress-wrap">
+            <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px;">
+              <span id="upload-filename">Đang tải lên...</span>
+              <span id="upload-pct">0%</span>
+            </div>
+            <div class="progress-bar">
+              <div id="upload-fill" class="progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top: 22px;">
+            <label for="inp-yml">
+              <span>Trình sửa trực tiếp Manifest <code>latest.yml</code> (Nâng cao)</span>
+              <span style="font-size: 11px; color: var(--muted); font-weight: 500;">
+                Để trống nếu muốn hệ thống tự sinh chuẩn từ thông tin bên trái
+              </span>
+            </label>
+            <textarea id="inp-yml" class="textarea code-editor" spellcheck="false"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CLOUD DEPLOYMENT & MULTI-MACHINE GUIDE -->
+      <section id="tab-deploy" class="card hidden">
+        <div class="section-title">Hướng dẫn đưa Nguồn Web Auto-Update lên mạng cho mọi máy tính tự cập nhật</div>
+        <div style="display: grid; gap: 16px; font-size: 13.5px; color: #d5dbe7;">
+          <div class="notes-box">
+            <strong>Cách 1 — Chạy hoặc Đưa thẳng thư mục <code>update-server/</code> lên Web Host (Render / Railway / VPS / Cloudflare Tunnel)</strong>
+            1. Toàn bộ mã nguồn trang web này nằm gọn trong thư mục <code>e:\nhacnheo\update-server\</code> (0 thư viện ngoài, có sẵn <code>Dockerfile</code> &amp; <code>render.yaml</code>).
+            2. Chạy trên máy hoặc VPS bằng 1 lệnh: <code>node update-server/server.mjs</code> (hoặc nhấp đúp <code>Khởi động Web Update Server.cmd</code>).
+            3. Khi đưa lên Render / Railway / VPS (ví dụ địa chỉ <code>https://auramix-update.onrender.com</code>):
+               • Mở tab <strong>Quản Trị &amp; Sửa Bản Cập Nhật</strong>, dán <code>https://auramix-update.onrender.com/releases/</code> vào ô URL Nguồn Cập Nhật và bấm <strong>📌 Gắn vào cấu hình App</strong> trước khi đóng gói bộ cài <code>.exe</code>.
+               • Từ đó về sau, bất kỳ máy tính nào cài <code>AuraMix-Setup.exe</code> sẽ tự động kiểm tra địa chỉ Web của bạn mỗi lần mở máy; chỉ cần bạn kéo thả bản <code>.exe</code> mới hoặc nâng số phiên bản trên trang Web này là tất cả các máy tự tải &amp; cập nhật theo!
+          </div>
+
+          <div class="notes-box">
+            <strong>Cách 2 — Cập nhật qua GitHub Releases</strong>
+            1. Tạo kho GitHub công khai có README. Thay <code>TEN-BAN/auramix-releases</code> bằng tên kho của bạn.
+            2. Chạy <code>node scripts/release-update.mjs 1.0.2 --repo TEN-BAN/auramix-releases</code> để gắn sẵn kho vào bộ cài.
+            3. Tạo release với tag <code>v1.0.2</code>, đính kèm <code>AuraMix-Setup-1.0.2.exe</code>, <code>AuraMix-Setup-1.0.2.exe.blockmap</code> và <code>latest.yml</code> từ thư mục <code>release/</code> rồi chọn <strong>Publish release</strong>.
+            4. Với bộ cài chưa gắn kho, mở <strong>Cài đặt → Cập nhật tự động → GitHub Releases</strong>, nhập tên kho rồi lưu. Nếu đưa mã nguồn lên GitHub, bạn có thể phát hành các phiên bản sau từ <strong>Actions → Build &amp; Publish AuraMix Auto-Update Release → Run workflow</strong>.
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="toast" class="toast">Đã lưu thay đổi!</div>
+    <script src="/app.js"></script>
+  </body>
+</html>

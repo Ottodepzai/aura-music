@@ -1,0 +1,48 @@
+{
+  "appId": "com.auramix.ultimate",
+  "productName": "AuraMix",
+  "copyright": "Copyright © 2026 AuraMix Studio",
+  "asar": true,
+  "npmRebuild": false,
+  "electronVersion": "35.7.5",
+  "directories": {
+    "output": "../../release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "package.json",
+    "!node_modules/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "extra/bin",
+      "to": "bin",
+      "filter": ["**/*"]
+    },
+    {
+      "from": "build/update-config.json",
+      "to": "update-config.json"
+    }
+  ],
+  "win": {
+    "icon": "build/icon.ico",
+    "artifactName": "AuraMix-Setup-${version}.${ext}",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "AuraMix",
+    "deleteAppDataOnUninstall": false,
+    "runAfterFinish": true
+  }
+}

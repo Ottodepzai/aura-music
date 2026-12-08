@@ -1,0 +1,358 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --aura-bg: #08080A;
+    --aura-glass: rgba(17, 17, 21, 0.90);
+    --aura-glass-strong: rgba(24, 24, 30, 0.96);
+    --aura-border: rgba(255, 255, 255, 0.065);
+    --aura-border-bright: rgba(255, 255, 255, 0.13);
+    --aura-accent: #EABD6C;
+    --aura-accent-rgb: 234, 189, 108;
+    --aura-accent-2: #60A5FA;
+    --aura-accent-2-rgb: 96, 165, 250;
+    --aura-next-accent: #60A5FA;
+    --aura-next-accent-rgb: 96, 165, 250;
+    --aura-on-accent: #08080A;
+    --aura-glow-1: rgba(234, 189, 108, 0.12);
+    --aura-glow-2: rgba(96, 165, 250, 0.08);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  /* Zero-Overflow Spatial Viewport Containment (no 100vw scrollbar/DWM fringe overflow) */
+  html,
+  body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+    background-color: var(--aura-bg);
+    color: #F5F7FC;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    transition: background-color 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  #root {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+
+  ::selection {
+    background: rgba(var(--aura-accent-rgb), 0.34);
+    color: #ffffff;
+  }
+}
+
+/* Editorial Luxury Typography */
+.font-editorial {
+  font-family: "Syne", "Outfit", "Plus Jakarta Sans", sans-serif;
+  letter-spacing: -0.028em;
+}
+
+.font-clock {
+  font-family: "Fraunces", "Syne", Georgia, serif;
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.font-display {
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-dsp {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Matte Studio Noir × Smoked-Glass Surfaces */
+.aura-glass {
+  background: var(--aura-glass);
+  backdrop-filter: blur(16px) saturate(125%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  border: 1px solid var(--aura-border);
+  box-shadow:
+    0 16px 40px -22px rgba(0, 0, 0, 0.88),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.aura-glass-strong {
+  background: var(--aura-glass-strong);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid var(--aura-border-bright);
+  box-shadow:
+    0 24px 58px -16px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10);
+}
+
+/* Centered Floating Pill Console Capsule (Bottom Player Dock — Image 1 & Image 2 aesthetic) */
+.aura-console-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 30, 36, 0.86) 0%,
+    rgba(19, 19, 24, 0.94) 100%
+  );
+  backdrop-filter: blur(26px) saturate(155%);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 24px 64px -10px rgba(0, 0, 0, 0.92),
+    0 6px 20px -4px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Native Browser Virtualization for 100+ Track Lists (skips off-screen layout/paint) */
+.aura-track-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 74px;
+}
+
+.aura-prism-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--aura-accent-rgb), 0.17) 0%,
+    rgba(var(--aura-accent-2-rgb), 0.10) 100%
+  );
+  border: 1px solid rgba(var(--aura-accent-rgb), 0.36);
+  box-shadow:
+    0 0 24px -8px rgba(var(--aura-accent-rgb), 0.45),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+.aura-frosted-pill {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.16s ease;
+}
+
+.aura-frosted-pill:hover {
+  background: rgba(255, 255, 255, 0.095);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.aura-accent-btn {
+  background: linear-gradient(
+    135deg,
+    var(--aura-accent) 0%,
+    color-mix(in srgb, var(--aura-accent) 66%, var(--aura-accent-2)) 100%
+  );
+  color: var(--aura-on-accent);
+  box-shadow:
+    0 10px 28px -6px rgba(var(--aura-accent-rgb), 0.62),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.38);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, filter 0.25s ease;
+}
+
+.aura-accent-btn:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 14px 34px -4px rgba(var(--aura-accent-rgb), 0.78),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5);
+}
+
+/* Zero-Lag Cursor-Following Specular Glass Spotlight on Track Rows */
+.aura-row-spotlight {
+  position: relative;
+}
+
+.aura-row-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(var(--aura-accent-rgb), 0.12),
+    rgba(255, 255, 255, 0.035) 38%,
+    transparent 74%
+  );
+}
+
+.aura-row-spotlight:hover::before {
+  opacity: 1;
+}
+
+/* Subtle Concentric Vinyl Groove Sheen Overlay for Glass Avatar Cards */
+.aura-vinyl-sheen {
+  background:
+    conic-gradient(
+      from 35deg,
+      transparent 0deg,
+      rgba(255, 255, 255, 0.16) 38deg,
+      transparent 80deg,
+      transparent 180deg,
+      rgba(255, 255, 255, 0.13) 220deg,
+      transparent 265deg
+    ),
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+/* Ultra-Slow Living Ambient Chromatic Nebula Drift */
+@keyframes auraNebulaDrift {
+  0% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(26px, -18px, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(-20px, 22px, 0) scale(0.97);
+  }
+}
+
+.aura-nebula-layer {
+  animation: auraNebulaDrift 28s ease-in-out infinite alternate;
+  transition: background 1.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.2s ease;
+}
+
+.aura-nebula-layer-slow {
+  animation: auraNebulaDrift 36s ease-in-out infinite alternate-reverse;
+  transition: background 1.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.2s ease;
+}
+
+@keyframes auraPrismSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.aura-prism-sheen {
+  animation: auraPrismSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes auraOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.aura-orbit-ring {
+  animation: auraOrbitSpin var(--aura-orbit-period, 2s) linear infinite;
+}
+
+@keyframes auraBpmPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 8px 24px -4px rgba(var(--aura-accent-rgb), 0.55),
+      0 0 0 0 rgba(var(--aura-accent-rgb), 0.32),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.42);
+  }
+  50% {
+    box-shadow:
+      0 10px 30px -2px rgba(var(--aura-accent-rgb), 0.78),
+      0 0 0 6px rgba(var(--aura-accent-rgb), 0),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.52);
+  }
+}
+
+.aura-bpm-orb {
+  animation: auraBpmPulse var(--aura-beat-period, 0.5s) ease-out infinite;
+}
+
+/* Respect Reduce Motion toggle & OS accessibility preference */
+html[data-reduce-motion="true"] .aura-orbit-ring,
+html[data-reduce-motion="true"] .aura-prism-sheen,
+html[data-reduce-motion="true"] .aura-nebula-layer,
+html[data-reduce-motion="true"] .aura-nebula-layer-slow,
+html[data-reduce-motion="true"] .aura-bpm-orb {
+  animation: none !important;
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  transition-duration: 0.08s !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Slim Refractive Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.13);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--aura-accent-rgb), 0.55);
+}
+
+/* Range Input Styling */
+input[type="range"].aura-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.15);
+  height: 4px;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+input[type="range"].aura-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(var(--aura-accent-rgb), 0.75), 0 2px 6px rgba(0, 0, 0, 0.6);
+  transition: transform 0.14s ease, background-color 0.18s ease;
+}
+
+input[type="range"].aura-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.2);
+  background: var(--aura-accent);
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@auramix/desktop",
+  "version": "1.0.2",
+  "description": "AuraMix Ultimate — Standalone Music Streaming, Dual-Deck Live DJ Studio & Reactive Lyrics Desktop App",
+  "author": "AuraMix Studio",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "prepare:bundle": "node scripts/prepare-bundle.mjs",
+    "start": "npm run prepare:bundle && electron .",
+    "pack:dir": "npm run prepare:bundle && electron-builder --win --dir --config build/electron-builder.generated.json --publish never",
+    "dist:win": "npm run prepare:bundle && electron-builder --win nsis --config build/electron-builder.generated.json --publish never",
+    "publish:win": "node ../../scripts/release-update.mjs --publish"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "@auramix/shared": "*",
+    "@types/node": "^22.13.0",
+    "electron": "35.7.5",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.2"
+  }
+}

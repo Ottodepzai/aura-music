@@ -1,0 +1,36 @@
+name: Build & Publish AuraMix Auto-Update Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Phiên bản ổn định, ví dụ 1.0.2'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auramix-release-${{ startsWith(inputs.version, 'v') && inputs.version || inputs.version && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace=@auramix/desktop
+      - name: Build, verify and publish Windows x64
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AURAMIX_GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+        run: node scripts/release-update.mjs "$env:RELEASE_VERSION" --publish

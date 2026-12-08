@@ -1,0 +1,3031 @@
+import {
+  camelotWheelDistance,
+  createPresetTransition,
+  cueOutGuardFloor,
+  getHarmonicCompatibility,
+  parseCamelot,
+  transitionGuardFloor,
+  type AbLoopRange,
+  type AlchemyRecipe,
+  type AutoEqHeadphoneId,
+  type CamelotKey,
+  type ClickMixStyle,
+  type DspState,
+  type ReverbSpacePreset,
+  type SponsorSegment,
+  type Track,
+  type TrackAnalysis,
+  type TransitionConfig,
+} from '@auramix/shared';
+import { AmbientNoiseEngine } from './AmbientNoiseEngine';
+
+export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
+
+export const AUTOEQ_HEADPHONE_CURVES: Record<
+  AutoEqHeadphoneId,
+  { name: string; gains: readonly [number, number, number, number, number, number, number, number, number, number] }
+> = {
+  none: { name: 'Choose headphone (Off)', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  airpods_pro_2: {
+    name: 'Apple AirPods Pro 2',
+    gains: [1.2, 0.6, -0.5, -0.8, 0.2, 0.8, -0.6, 1.4, 2.2, 1.5],
+  },
+  sony_wh1000xm5: {
+    name: 'Sony WH-1000XM5',
+    gains: [-3.2, -3.8, -2.5, -1.2, 0.5, 1.4, 2.1, 1.6, 2.4, 1.8],
+  },
+  sennheiser_hd650: {
+    name: 'Sennheiser HD 650',
+    gains: [4.8, 2.8, 0.4, -0.8, -0.4, 0.2, 0.6, 1.5, 2.1, 2.8],
+  },
+  ath_m50x: {
+    name: 'Audio-Technica ATH-M50x',
+    gains: [-1.5, -2.4, -1.6, 0.6, 1.4, 0.4, -1.2, -2.1, 0.8, 1.2],
+  },
+  dt990_pro: {
+    name: 'Beyerdynamic DT 990 Pro',
+    gains: [2.2, -1.4, -2.2, -0.8, 0.6, 0.8, -0.5, -3.8, -5.2, -2.5],
+  },
+  moondrop_aria: {
+    name: 'Moondrop Aria / Chu II',
+    gains: [0.8, 0.2, -0.6, -0.4, 0.3, 0.6, -0.8, 1.2, 1.8, 2.4],
+  },
+  apple_earpods: {
+    name: 'Apple EarPods',
+    gains: [6.0, 4.2, 1.2, -1.5, -1.7, -0.4, 1.2, 2.4, 3.0, 3.8],
+  },
+  bose_qc_ultra: {
+    name: 'Bose QuietComfort Ultra',
+    gains: [-2.4, -2.8, -1.5, -0.4, 0.6, 1.2, 1.8, 0.8, 1.6, 2.0],
+  },
+};
+
+/** Clean -2.38 dBFS per-deck ceiling (<= 0.82) so dual-deck summing + FX never clip or slam limiters */
+export const DECK_NOMINAL_GAIN = 0.76;
+/** Strictly positive floor preventing Web Audio exponential/curve zero-crossing clicks */
+const MIN_GAIN = 0.0001;
+/** Hard maximum wet send gain for ConvolverNode sends (<= 0.22) */
+export const MAX_REVERB_WET = 0.18;
+/** High-resolution 256-sample automation curves for click-free setValueCurveAtTime windows */
+const CURVE_POINTS = 256;
+/** 60ms click-free micro-envelope for Play / Pause / Seek */
+const MICRO_FADE_SEC = 0.06;
+
+export interface LiveTransitionSnapshot {
+  active: boolean;
+  cueing: boolean;
+  held: boolean;
+  progress: number;
+  recipe: AlchemyRecipe | null;
+  trackA: Track | null;
+  trackB: Track | null;
+}
+
+interface DeckChain {
+  id: 'A' | 'B';
+  audio: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
+  gain: GainNode;
+  eqLow: BiquadFilterNode;
+  eqMid: BiquadFilterNode;
+  eqHigh: BiquadFilterNode;
+  /** Dedicated high-pass filter (always 'highpass', parked at 20 Hz, Q=0.707 — never switches .type live) */
+  hpFilter: BiquadFilterNode;
+  /** Dedicated low-pass filter (always 'lowpass', parked at 20000 Hz, Q=0.707 — never switches .type live) */
+  lpFilter: BiquadFilterNode;
+  // Mono echo (classic echo_out)
+  delaySend: GainNode;
+  delayNode: DelayNode;
+  delayFeedback: GainNode;
+  // Stereo Ping-Pong Dub Delay (420Hz-2.6kHz band-passed, 3/8 dotted note, feedback 0.34)
+  dubSend: GainNode;
+  dubDelayL: DelayNode;
+  dubDelayR: DelayNode;
+  dubFeedbackL: GainNode;
+  dubFeedbackR: GainNode;
+  // Single shared Schroeder-diffused 3200Hz-damped studio reverb sends (capped <= 0.18)
+  reverbSend: GainNode;
+  shimmerSend: GainNode;
+  /** Pre-fader RMS level sensor so early song fade-outs / YouTube silent tails trigger immediately */
+  meter: AnalyserNode;
+  peakRms: number;
+  lowRmsTicks: number;
+  loadedTrack: Track | null;
+}
+
+interface ActiveDreamPad {
+  oscRoot: OscillatorNode;
+  oscFifth: OscillatorNode;
+  gain: GainNode;
+  filter: BiquadFilterNode;
+}
+
+function makeCurve(length: number, fn: (t: number) => number): Float32Array {
+  const arr = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    arr[i] = fn(i / (length - 1));
+  }
+  return arr;
+}
+
+function smoothStep(p: number): number {
+  const c = Math.max(0, Math.min(1, p));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Click-free AudioParam hold: freezes current interpolated value at `now` and cancels future
+ * scheduled events without a sample discontinuity jump.
+ */
+function holdParam(param: AudioParam, now: number): number {
+  const anyParam = param as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+  if (typeof anyParam.cancelAndHoldAtTime === 'function') {
+    anyParam.cancelAndHoldAtTime(now);
+    return param.value;
+  }
+  const current = param.value;
+  param.cancelScheduledValues(now);
+  param.setValueAtTime(current, now);
+  return current;
+}
+
+/**
+ * In-memory RBJ 2nd-order Biquad filter applied offline to impulse response Float32Array buffers
+ * so ConvolverNode NEVER receives raw unfiltered white noise or sub-bass rumble.
+ */
+function applyOfflineBiquad(
+  buf: Float32Array,
+  type: 'lowpass' | 'highpass',
+  freqHz: number,
+  sampleRate: number,
+  q = 0.7071
+): void {
+  const f = Math.max(20, Math.min(freqHz, sampleRate * 0.45));
+  const w0 = (2 * Math.PI * f) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+
+  const b0 = (type === 'lowpass' ? (1 - cosW0) / 2 : (1 + cosW0) / 2) / a0;
+  const b1 = (type === 'lowpass' ? 1 - cosW0 : -(1 + cosW0)) / a0;
+  const b2 = b0;
+  const a1 = (-2 * cosW0) / a0;
+  const a2 = (1 - alpha) / a0;
+
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const x0 = buf[i]!;
+    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x0;
+    y2 = y1;
+    y1 = y0;
+    buf[i] = y0;
+  }
+}
+
+/**
+ * Offline Schroeder All-Pass Diffuser: smears discrete random noise spikes into dense,
+ * silky modal reflections so sustained vocals NEVER exhibit granular comb-filter fizz (`rè rè`).
+ */
+function applyOfflineSchroederAllpass(buf: Float32Array, delaySamples: number, g = 0.62): void {
+  const d = Math.max(16, delaySamples);
+  const delayLine = new Float32Array(d);
+  let ptr = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const x = buf[i]!;
+    const delayed = delayLine[ptr]!;
+    const v = x + g * delayed;
+    const y = delayed - g * v;
+    delayLine[ptr] = v;
+    ptr = (ptr + 1) % d;
+    buf[i] = y;
+  }
+}
+
+function camelotRootHz(key?: CamelotKey): number {
+  const { num, mode } = parseCamelot(key ?? '8A');
+  const fifthSteps = num - 8;
+  const semitonesFromAnchor = (((fifthSteps * 7) % 12) + 12) % 12;
+  const anchorMidi = mode === 'A' ? 45 : 48;
+  let midi = anchorMidi + semitonesFromAnchor;
+  while (midi > 53) midi -= 12;
+  while (midi < 40) midi += 12;
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function inferRecipe(cfg: TransitionConfig): AlchemyRecipe {
+  if (cfg.recipe) return cfg.recipe;
+  if (cfg.fxMode === 'ping_pong_dub') return 'cosmic_dub_tail';
+  if (cfg.fxMode === 'vinyl_brake') return 'vinyl_brake_drop';
+  if (cfg.fxMode === 'dreamscape_pad') return 'dreamscape_ambient_bridge';
+  if (cfg.fxMode === 'shimmer_wash') return 'velvet_ethereal_wash';
+  if (cfg.filterMode === 'band_sweep') return 'air_bridge_lift';
+  if (cfg.eqMode === 'center_bass_swap') return 'liquid_harmonic_morph';
+  return 'velvet_ethereal_wash';
+}
+
+/**
+ * Studio-Grade Zero-Crackle Dual-Deck Web Audio DSP Engine for AuraMix Ultimate.
+ */
+export class DualDeckAudioEngine {
+  private ctx: AudioContext | null = null;
+  private deckA: DeckChain | null = null;
+  private deckB: DeckChain | null = null;
+  private activeDeckId: 'A' | 'B' = 'A';
+
+  private directAudio: HTMLAudioElement;
+
+  // Master DSP Chain Nodes
+  private decksMixBus: GainNode | null = null;
+  private sharedDeckReverb: ConvolverNode | null = null;
+  private dryGain: GainNode | null = null;
+  private karaokeWetGain: GainNode | null = null;
+  private preampGain: GainNode | null = null;
+  private masterEqNodes: BiquadFilterNode[] = [];
+  private lastMasterEqOut: AudioNode | null = null;
+  private postReverbDryGain: GainNode | null = null;
+  private masterReverbConvolver: ConvolverNode | null = null;
+  private masterRevLp: BiquadFilterNode | null = null;
+  private masterReverbConnected = false;
+  private masterReverbWet: GainNode | null = null;
+  private reverbImpulseCache: Partial<Record<ReverbSpacePreset, AudioBuffer>> = {};
+  private activeReverbSpace: ReverbSpacePreset = 'hall';
+  // Master Stereo Delay Nodes (Slapback / Quarter / Dub)
+  private masterDelaySend: GainNode | null = null;
+  private masterDelayConnected = false;
+  private masterDelayL: DelayNode | null = null;
+  private masterDelayR: DelayNode | null = null;
+  private masterDelayFbL: GainNode | null = null;
+  private masterDelayFbR: GainNode | null = null;
+  private masterDelayWet: GainNode | null = null;
+  // 8D Binaural Rotating Stereo Panner + Head-Shadow Presence Shelf (C++ Audio-Thread LFOs!)
+  private spatialPanner: StereoPannerNode | null = null;
+  private spatialPresenceShelf: BiquadFilterNode | null = null;
+  private spatialPanLfo: OscillatorNode | null = null;
+  private spatialPanDepthGain: GainNode | null = null;
+  private spatialShadowLfo: OscillatorNode | null = null;
+  private spatialShadowDepthGain: GainNode | null = null;
+  private bgHeartbeatWorker: Worker | null = null;
+  private bgHeartbeatUrl: string | null = null;
+  private normalizerComp: DynamicsCompressorNode | null = null;
+  private normalizerBypassGain: GainNode | null = null;
+  private normalizerWetGain: GainNode | null = null;
+  private safetyLimiter: DynamicsCompressorNode | null = null;
+  private masterVolumeGain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private ambientEngine: AmbientNoiseEngine | null = null;
+  private fftData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(128));
+  private meterTimeBuf: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
+
+  // Scheduling & Live Alchemy Telemetry
+  private prebufferedNextTrackId: string | null = null;
+  private prebufferPromise: Promise<void> | null = null;
+  private transitionInProgress = false;
+  private transitionLaunching = false;
+  private transitionHeld = false;
+  private manualMixProgress: number | null = null;
+  private staticIncomingBeatmatchActive = false;
+  private mixSeq = 0;
+  private nearTransitionWindow = false;
+  private transitionStartCtxTime = 0;
+  private transitionDurationSec = 0;
+  private activeRecipe: AlchemyRecipe | null = null;
+  private outgoingTransitionTrack: Track | null = null;
+  private incomingTransitionTrack: Track | null = null;
+  private transitionEndTimer: ReturnType<typeof setTimeout> | null = null;
+  private pauseMicroTimer: ReturnType<typeof setTimeout> | null = null;
+  private seekMicroTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeDreamPad: ActiveDreamPad | null = null;
+  private auditionMode = false;
+  private isBuffering = false;
+  private loadSeq = 0;
+  private rafId: number | null = null;
+  private currentVolume = 0.85;
+  private currentDsp: DspState | null = null;
+  private directFallbackTrack: Track | null = null;
+  private playStartWallMs: number | null = null;
+  private skippedSponsorKeys = new Set<string>();
+  private lastTrackedTrackKey: string | null = null;
+  private lastLoopSeekWallMs = 0;
+  private resolveStreamUrlFn: (track: Track) => Promise<string>;
+
+  // Reusable zero-GC snapshot read by DualCoverFusionStage at 60/120fps
+  private liveSnapshot: LiveTransitionSnapshot = {
+    active: false,
+    cueing: false,
+    held: false,
+    progress: 0,
+    recipe: null,
+    trackA: null,
+    trackB: null,
+  };
+
+  private callbacks: {
+    onTelemetry: (data: {
+      currentTime: number;
+      duration: number;
+      isPlaying: boolean;
+      isBuffering: boolean;
+      activeDeck: 'A' | 'B';
+      isTransitioning: boolean;
+      transitionHeld: boolean;
+      transitionProgress: number;
+      activeRecipe: AlchemyRecipe | null;
+      outgoingTrack: Track | null;
+      incomingTrack: Track | null;
+      upcomingTransition: TransitionConfig | null;
+    }) => void;
+    getNextContext: () => {
+      nextTrack: Track | null;
+      transition: TransitionConfig | null;
+      mixMode: boolean;
+      sleepEndOfTrack: boolean;
+      abLoop?: AbLoopRange | null;
+      sponsorBlockEnabled?: boolean;
+      sponsorSegments?: SponsorSegment[];
+    };
+    onAdvanceQueue: (nextTrack: Track, liveCurrentTime?: number) => void;
+    onPromoteMidMix?: (promotedTrack: Track) => void;
+    onTrackEndedNoTransition: () => void;
+    onRecordHistory: (track: Track, secondsPlayed: number) => void;
+    onSleepTriggered: () => void;
+    onSponsorSkipped?: (seg: SponsorSegment) => void;
+    onPlaybackStarted?: (track: Track) => void;
+    onPlaybackError: (track: Track, message: string) => void;
+  };
+
+  constructor(
+    resolveStreamUrlFn: (track: Track) => Promise<string>,
+    callbacks: DualDeckAudioEngine['callbacks']
+  ) {
+    this.resolveStreamUrlFn = resolveStreamUrlFn;
+    this.callbacks = callbacks;
+
+    this.directAudio = new Audio();
+    this.directAudio.preload = 'auto';
+    this.bindDirectAudioEvents();
+
+    this.startTelemetryLoop();
+  }
+
+  /**
+   * Zero-allocation O(1) live snapshot for 60fps/120fps requestAnimationFrame animations
+   * so DualCoverFusionStage never waits on React state updates.
+   */
+  public getLiveTransitionSnapshot(): LiveTransitionSnapshot {
+    if (this.transitionLaunching && !this.transitionInProgress) {
+      this.liveSnapshot.active = true;
+      this.liveSnapshot.cueing = true;
+      this.liveSnapshot.held = false;
+      this.liveSnapshot.progress = 0.02;
+      this.liveSnapshot.recipe = this.activeRecipe;
+      this.liveSnapshot.trackA =
+        this.outgoingTransitionTrack ?? this.getActiveDeck()?.loadedTrack ?? null;
+      this.liveSnapshot.trackB = this.incomingTransitionTrack;
+      return this.liveSnapshot;
+    }
+
+    if (!this.transitionInProgress || !this.ctx) {
+      this.liveSnapshot.active = false;
+      this.liveSnapshot.cueing = false;
+      this.liveSnapshot.held = false;
+      this.liveSnapshot.progress = 0;
+      return this.liveSnapshot;
+    }
+
+    const p =
+      this.manualMixProgress !== null
+        ? Math.max(0, Math.min(1, this.manualMixProgress))
+        : this.transitionDurationSec > 0
+          ? Math.max(
+              0,
+              Math.min(
+                1,
+                (this.ctx.currentTime - this.transitionStartCtxTime) / this.transitionDurationSec
+              )
+            )
+          : 0;
+
+    this.liveSnapshot.active = true;
+    this.liveSnapshot.cueing = false;
+    this.liveSnapshot.held = this.transitionHeld;
+    this.liveSnapshot.progress = p;
+    this.liveSnapshot.recipe = this.activeRecipe;
+    this.liveSnapshot.trackA =
+      this.outgoingTransitionTrack ?? this.getActiveDeck()?.loadedTrack ?? null;
+    this.liveSnapshot.trackB = this.incomingTransitionTrack;
+    return this.liveSnapshot;
+  }
+
+  /** Returns true when a song is actively playing so clicking a new track can DJ-mix live! */
+  public canLiveMixNow(): boolean {
+    if (this.isDirectMode()) return false;
+    if (this.transitionInProgress) return true;
+    const active = this.getActiveDeck();
+    return Boolean(
+      active &&
+        active.loadedTrack &&
+        !active.audio.paused &&
+        !active.audio.ended &&
+        active.audio.currentTime > 0.35
+    );
+  }
+
+  /** Used by background audio analyzer to stay completely idle when a transition is near or active. */
+  public isBusyOrNearTransition(): boolean {
+    return this.transitionInProgress || this.transitionLaunching || this.nearTransitionWindow;
+  }
+
+  private bindDirectAudioEvents(): void {
+    this.directAudio.addEventListener('playing', () => {
+      if (!this.isDirectMode()) return;
+      this.isBuffering = false;
+      if (this.directFallbackTrack) {
+        this.callbacks.onPlaybackStarted?.(this.directFallbackTrack);
+      }
+    });
+    this.directAudio.addEventListener('waiting', () => {
+      if (!this.isDirectMode()) return;
+      this.isBuffering = true;
+    });
+    this.directAudio.addEventListener('ended', () => {
+      if (!this.isDirectMode()) return;
+      this.flushTrackHistory(this.directFallbackTrack);
+      this.callbacks.onTrackEndedNoTransition();
+    });
+  }
+
+  private isDirectMode(): boolean {
+    return Boolean(this.currentDsp?.directAudioFallback);
+  }
+
+  private ensureGraphAndUnlockGesture(): Promise<void> {
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx({ latencyHint: 'playback' });
+      this.ctx = ctx;
+
+      this.decksMixBus = ctx.createGain();
+      this.decksMixBus.gain.value = 1.0;
+
+      // Single ultra-clean studio-damped reverb return:
+      // 135 Hz High-Pass -> 2600 Hz Low-Pass -> 0.36 headroom trim (compensates ConvolverNode normalize=true boost!)
+      const reverbReturnHp = ctx.createBiquadFilter();
+      reverbReturnHp.type = 'highpass';
+      reverbReturnHp.frequency.value = 135;
+      reverbReturnHp.Q.value = 0.707;
+
+      const reverbReturnLp = ctx.createBiquadFilter();
+      reverbReturnLp.type = 'lowpass';
+      reverbReturnLp.frequency.value = 2600;
+      reverbReturnLp.Q.value = 0.707;
+
+      const reverbReturnPad = ctx.createGain();
+      reverbReturnPad.gain.value = 0.36;
+
+      this.sharedDeckReverb = ctx.createConvolver();
+      this.sharedDeckReverb.normalize = true;
+      this.sharedDeckReverb.buffer = this.createSilkyDampedImpulse(ctx, 1.55, 3.1);
+      this.sharedDeckReverb.connect(reverbReturnHp);
+      reverbReturnHp.connect(reverbReturnLp);
+      reverbReturnLp.connect(reverbReturnPad);
+      reverbReturnPad.connect(this.decksMixBus);
+
+      this.deckA = this.createDeckChain(ctx, 'A', this.decksMixBus, this.sharedDeckReverb);
+      this.deckB = this.createDeckChain(ctx, 'B', this.decksMixBus, this.sharedDeckReverb);
+
+      // Mid-Side Vocal Reduction Network
+      const afterKaraokeBus = ctx.createGain();
+      this.dryGain = ctx.createGain();
+      this.dryGain.gain.value = 1.0;
+      this.karaokeWetGain = ctx.createGain();
+      this.karaokeWetGain.gain.value = 0.0;
+
+      this.decksMixBus.connect(this.dryGain);
+      this.dryGain.connect(afterKaraokeBus);
+
+      const splitter = ctx.createChannelSplitter(2);
+      const invR = ctx.createGain();
+      invR.gain.value = -1.0;
+      const sideDiff = ctx.createGain();
+      sideDiff.gain.value = 0.8;
+      const invSideForR = ctx.createGain();
+      invSideForR.gain.value = -1.0;
+
+      const lowKeepFilter = ctx.createBiquadFilter();
+      lowKeepFilter.type = 'lowpass';
+      lowKeepFilter.frequency.value = 145;
+      lowKeepFilter.Q.value = 0.707;
+
+      const merger = ctx.createChannelMerger(2);
+
+      this.decksMixBus.connect(splitter);
+      splitter.connect(sideDiff, 0);
+      splitter.connect(invR, 1);
+      invR.connect(sideDiff);
+
+      this.decksMixBus.connect(lowKeepFilter);
+
+      sideDiff.connect(merger, 0, 0);
+      sideDiff.connect(invSideForR);
+      invSideForR.connect(merger, 0, 1);
+      lowKeepFilter.connect(merger, 0, 0);
+      lowKeepFilter.connect(merger, 0, 1);
+
+      merger.connect(this.karaokeWetGain);
+      this.karaokeWetGain.connect(afterKaraokeBus);
+
+      // Preamp (-12 dB .. +12 dB) + 10-Band Parametric Master EQ
+      this.preampGain = ctx.createGain();
+      this.preampGain.gain.value = 1.0;
+      afterKaraokeBus.connect(this.preampGain);
+
+      let prevEqNode: AudioNode = this.preampGain;
+      this.masterEqNodes = EQ_FREQUENCIES.map((freq, idx) => {
+        const f = ctx.createBiquadFilter();
+        f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+        f.frequency.value = freq;
+        f.Q.value = idx === 0 || idx === EQ_FREQUENCIES.length - 1 ? 0.707 : 1.1;
+        f.gain.value = 0;
+        prevEqNode.connect(f);
+        prevEqNode = f;
+        return f;
+      });
+      this.lastMasterEqOut = prevEqNode;
+
+      const postReverbBus = ctx.createGain();
+      this.postReverbDryGain = ctx.createGain();
+      this.postReverbDryGain.gain.value = 1.0;
+      prevEqNode.connect(this.postReverbDryGain);
+      this.postReverbDryGain.connect(postReverbBus);
+
+      // Master 4-Space Studio Reverb Convolver (Room / Hall / Plate / Cathedral) — LAZILY connected!
+      this.masterReverbConvolver = ctx.createConvolver();
+      this.masterReverbConvolver.normalize = true;
+      this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, 'hall');
+      this.activeReverbSpace = 'hall';
+      const masterRevHp = ctx.createBiquadFilter();
+      masterRevHp.type = 'highpass';
+      masterRevHp.frequency.value = 135;
+      masterRevHp.Q.value = 0.707;
+      this.masterRevLp = ctx.createBiquadFilter();
+      this.masterRevLp.type = 'lowpass';
+      this.masterRevLp.frequency.value = 2650;
+      this.masterRevLp.Q.value = 0.707;
+      this.masterReverbWet = ctx.createGain();
+      this.masterReverbWet.gain.value = 0;
+      this.masterReverbConvolver.connect(masterRevHp);
+      masterRevHp.connect(this.masterRevLp);
+      this.masterRevLp.connect(this.masterReverbWet);
+      this.masterReverbWet.connect(postReverbBus);
+      this.masterReverbConnected = false;
+
+      // Master Studio Stereo Delay (Slapback / Quarter / Dub) — LAZILY connected!
+      this.masterDelaySend = ctx.createGain();
+      this.masterDelaySend.gain.value = 0;
+      const delayHp = ctx.createBiquadFilter();
+      delayHp.type = 'highpass';
+      delayHp.frequency.value = 240;
+      delayHp.Q.value = 0.707;
+      const delayLp = ctx.createBiquadFilter();
+      delayLp.type = 'lowpass';
+      delayLp.frequency.value = 3000;
+      delayLp.Q.value = 0.707;
+      this.masterDelayL = ctx.createDelay(2.5);
+      this.masterDelayR = ctx.createDelay(2.5);
+      this.masterDelayL.delayTime.value = 0.4;
+      this.masterDelayR.delayTime.value = 0.4;
+      this.masterDelayFbL = ctx.createGain();
+      this.masterDelayFbR = ctx.createGain();
+      this.masterDelayFbL.gain.value = 0.45;
+      this.masterDelayFbR.gain.value = 0.45;
+      const delayMerger = ctx.createChannelMerger(2);
+      this.masterDelayWet = ctx.createGain();
+      this.masterDelayWet.gain.value = 0;
+
+      this.masterDelaySend.connect(delayHp);
+      delayHp.connect(delayLp);
+      delayLp.connect(this.masterDelayL);
+      this.masterDelayL.connect(this.masterDelayFbL);
+      this.masterDelayFbL.connect(this.masterDelayR);
+      this.masterDelayR.connect(this.masterDelayFbR);
+      this.masterDelayFbR.connect(this.masterDelayL);
+      this.masterDelayL.connect(delayMerger, 0, 0);
+      this.masterDelayR.connect(delayMerger, 0, 1);
+      delayMerger.connect(this.masterDelayWet);
+      this.masterDelayWet.connect(postReverbBus);
+      this.masterDelayConnected = false;
+
+      // 8D Binaural Rotating Stereo Panner + Psychoacoustic Front/Back Head-Shadow Shelf
+      // Driven 100% natively on the C++ Web Audio Render Thread (48,000 Hz) via phase-locked
+      // Sine/Cosine PeriodicWave OscillatorNodes so 8D Audio NEVER stops or stutters when
+      // switching to another browser tab, minimizing the window, or running in the background!
+      this.spatialPresenceShelf = ctx.createBiquadFilter();
+      this.spatialPresenceShelf.type = 'highshelf';
+      this.spatialPresenceShelf.frequency.value = 3600;
+      this.spatialPresenceShelf.gain.value = 0;
+
+      this.spatialPanner = ctx.createStereoPanner();
+      this.spatialPanner.pan.value = 0;
+
+      const initPeriod = Math.max(3, Math.min(30, this.currentDsp?.spatial8DPeriodSec ?? 10));
+      const initFreq = 1 / initPeriod;
+      const initDirSign = this.currentDsp?.spatial8DDirection === 'rtl' ? -1 : 1;
+      const init8DOn = Boolean(this.currentDsp?.spatial8D);
+
+      const sinWave = ctx.createPeriodicWave(new Float32Array([0, 0]), new Float32Array([0, 1]), {
+        disableNormalization: true,
+      });
+      const cosWave = ctx.createPeriodicWave(new Float32Array([0, 1]), new Float32Array([0, 0]), {
+        disableNormalization: true,
+      });
+
+      this.spatialPanLfo = ctx.createOscillator();
+      this.spatialPanLfo.setPeriodicWave(sinWave);
+      this.spatialPanLfo.frequency.value = initFreq;
+
+      this.spatialPanDepthGain = ctx.createGain();
+      this.spatialPanDepthGain.gain.value = init8DOn ? 0.92 * initDirSign : 0;
+
+      this.spatialShadowLfo = ctx.createOscillator();
+      this.spatialShadowLfo.setPeriodicWave(cosWave);
+      this.spatialShadowLfo.frequency.value = initFreq;
+
+      this.spatialShadowDepthGain = ctx.createGain();
+      this.spatialShadowDepthGain.gain.value = init8DOn ? 1.9 : 0;
+
+      this.spatialPanLfo.connect(this.spatialPanDepthGain);
+      this.spatialPanDepthGain.connect(this.spatialPanner.pan);
+
+      this.spatialShadowLfo.connect(this.spatialShadowDepthGain);
+      this.spatialShadowDepthGain.connect(this.spatialPresenceShelf.gain);
+
+      const lfoStartAt = ctx.currentTime + 0.01;
+      this.spatialPanLfo.start(lfoStartAt);
+      this.spatialShadowLfo.start(lfoStartAt);
+
+      postReverbBus.connect(this.spatialPresenceShelf);
+      this.spatialPresenceShelf.connect(this.spatialPanner);
+
+      // Slow, Ultra-Transparent Loudness Glue Compressor (45ms attack so bass NEVER intermodulates vocals!)
+      const preLimiterBus = ctx.createGain();
+      this.normalizerComp = ctx.createDynamicsCompressor();
+      this.normalizerComp.threshold.value = -13;
+      this.normalizerComp.knee.value = 24;
+      this.normalizerComp.ratio.value = 1.65;
+      this.normalizerComp.attack.value = 0.045;
+      this.normalizerComp.release.value = 0.42;
+
+      this.normalizerWetGain = ctx.createGain();
+      this.normalizerWetGain.gain.value = 1;
+      this.normalizerBypassGain = ctx.createGain();
+      this.normalizerBypassGain.gain.value = 0;
+
+      this.spatialPanner.connect(this.normalizerComp);
+      this.normalizerComp.connect(this.normalizerWetGain);
+      this.normalizerWetGain.connect(preLimiterBus);
+
+      this.spatialPanner.connect(this.normalizerBypassGain);
+      this.normalizerBypassGain.connect(preLimiterBus);
+
+      // Transparent Master Mastering Limiter (threshold -2.5 dB, knee 6, ratio 12, attack 0.002, release 0.12)
+      this.safetyLimiter = ctx.createDynamicsCompressor();
+      this.safetyLimiter.threshold.value = -2.5;
+      this.safetyLimiter.knee.value = 6.0;
+      this.safetyLimiter.ratio.value = 12.0;
+      this.safetyLimiter.attack.value = 0.002;
+      this.safetyLimiter.release.value = 0.12;
+
+      this.masterVolumeGain = ctx.createGain();
+      this.masterVolumeGain.gain.value = this.currentVolume;
+
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.82;
+      this.fftData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+
+      preLimiterBus.connect(this.safetyLimiter);
+      this.safetyLimiter.connect(this.analyser);
+      this.analyser.connect(this.masterVolumeGain);
+
+      this.ambientEngine = new AmbientNoiseEngine(ctx, preLimiterBus);
+      this.masterVolumeGain.connect(ctx.destination);
+
+      if (this.currentDsp) {
+        this.syncDsp(this.currentDsp);
+      }
+    }
+
+    if (this.ctx.state !== 'running') {
+      return this.ctx.resume().catch(() => {});
+    }
+    return Promise.resolve();
+  }
+
+  private getOrCreateReverbSpaceBuffer(
+    ctx: AudioContext,
+    space: ReverbSpacePreset
+  ): AudioBuffer {
+    const cached = this.reverbImpulseCache[space];
+    if (cached) return cached;
+    const spec =
+      space === 'room'
+        ? { dur: 0.78, decay: 3.9 }
+        : space === 'plate'
+          ? { dur: 1.48, decay: 2.35 }
+          : space === 'cathedral'
+            ? { dur: 3.1, decay: 1.95 }
+            : { dur: 1.95, decay: 2.7 };
+    const buf = this.createSilkyDampedImpulse(ctx, spec.dur, spec.decay);
+    this.reverbImpulseCache[space] = buf;
+    return buf;
+  }
+
+  /**
+   * Generates a Schroeder all-pass diffused, 3200Hz/2400Hz-damped stereo impulse response:
+   *  - 4 cascaded Schroeder all-pass diffusers eliminate random-noise comb-filter grain (`rè rè`)
+   *  - Low-passed at 3200 Hz & 2500 Hz + high-passed at 120 Hz for pure warm velvet decay
+   */
+  private createSilkyDampedImpulse(
+    ctx: AudioContext,
+    durationSec: number,
+    decay: number
+  ): AudioBuffer {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * durationSec);
+    const buf = ctx.createBuffer(2, len, sr);
+    const L = buf.getChannelData(0);
+    const R = buf.getChannelData(1);
+
+    let seedL = 0x13579bdf;
+    let seedR = 0x2468ace1;
+    const nextRandL = () => {
+      seedL = (seedL * 1664525 + 1013904223) >>> 0;
+      return seedL / 2147483648 - 1;
+    };
+    const nextRandR = () => {
+      seedR = (seedR * 22695477 + 1) >>> 0;
+      return seedR / 2147483648 - 1;
+    };
+
+    const attackSec = 0.05;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const attack = Math.min(1, t / attackSec);
+      const env = attack * Math.pow(1 - i / len, decay);
+      L[i] = nextRandL() * env;
+      R[i] = nextRandR() * env;
+    }
+
+    // 4-stage Schroeder all-pass diffusion per channel -> dense, grain-free modal tail
+    const scale = sr / 48000;
+    for (const d of [227, 347, 461, 577]) {
+      applyOfflineSchroederAllpass(L, Math.round(d * scale), 0.62);
+    }
+    for (const d of [239, 359, 479, 593]) {
+      applyOfflineSchroederAllpass(R, Math.round(d * scale), 0.62);
+    }
+
+    // Damped 3200 Hz + 2500 Hz low-pass cascade + 120 Hz bass cut
+    applyOfflineBiquad(L, 'lowpass', 3200, sr, 0.7071);
+    applyOfflineBiquad(L, 'lowpass', 2500, sr, 0.7071);
+    applyOfflineBiquad(L, 'highpass', 120, sr, 0.7071);
+
+    applyOfflineBiquad(R, 'lowpass', 3200, sr, 0.7071);
+    applyOfflineBiquad(R, 'lowpass', 2500, sr, 0.7071);
+    applyOfflineBiquad(R, 'highpass', 120, sr, 0.7071);
+
+    const tailSamples = Math.min(len, Math.floor(sr * 0.04));
+    for (let i = 0; i < tailSamples; i++) {
+      const g = i / tailSamples;
+      const idx = len - 1 - i;
+      L[idx] = (L[idx] ?? 0) * g;
+      R[idx] = (R[idx] ?? 0) * g;
+    }
+
+    let peak = 0.0001;
+    for (let i = 0; i < len; i++) {
+      const aL = Math.abs(L[i]!);
+      const aR = Math.abs(R[i]!);
+      if (aL > peak) peak = aL;
+      if (aR > peak) peak = aR;
+    }
+    const normScale = 0.5 / peak;
+    for (let i = 0; i < len; i++) {
+      L[i] = L[i]! * normScale;
+      R[i] = R[i]! * normScale;
+    }
+
+    return buf;
+  }
+
+  private createDeckChain(
+    ctx: AudioContext,
+    id: 'A' | 'B',
+    mixBus: GainNode,
+    sharedReverb: ConvolverNode
+  ): DeckChain {
+    const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
+    audio.preload = 'auto';
+
+    const source = ctx.createMediaElementSource(audio);
+
+    const eqLow = ctx.createBiquadFilter();
+    eqLow.type = 'lowshelf';
+    eqLow.frequency.value = 110;
+    eqLow.gain.value = 0;
+
+    const eqMid = ctx.createBiquadFilter();
+    eqMid.type = 'peaking';
+    eqMid.frequency.value = 1100;
+    eqMid.Q.value = 0.707;
+    eqMid.gain.value = 0;
+
+    const eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = 'highshelf';
+    eqHigh.frequency.value = 4800;
+    eqHigh.gain.value = 0;
+
+    const hpFilter = ctx.createBiquadFilter();
+    hpFilter.type = 'highpass';
+    hpFilter.frequency.value = 20;
+    hpFilter.Q.value = 0.707;
+
+    const lpFilter = ctx.createBiquadFilter();
+    lpFilter.type = 'lowpass';
+    lpFilter.frequency.value = 20000;
+    lpFilter.Q.value = 0.707;
+
+    const gain = ctx.createGain();
+    gain.gain.value = id === 'A' ? DECK_NOMINAL_GAIN : 0;
+
+    const delaySend = ctx.createGain();
+    delaySend.gain.value = 0;
+    const delayNode = ctx.createDelay(2.0);
+    delayNode.delayTime.value = 0.375;
+    const delayFeedback = ctx.createGain();
+    delayFeedback.gain.value = 0.32;
+    const delayFilter = ctx.createBiquadFilter();
+    delayFilter.type = 'lowpass';
+    delayFilter.frequency.value = 2200;
+    delayFilter.Q.value = 0.707;
+
+    const dubSend = ctx.createGain();
+    dubSend.gain.value = 0;
+    const dubHp = ctx.createBiquadFilter();
+    dubHp.type = 'highpass';
+    dubHp.frequency.value = 420;
+    dubHp.Q.value = 0.707;
+    const dubLp = ctx.createBiquadFilter();
+    dubLp.type = 'lowpass';
+    dubLp.frequency.value = 2600;
+    dubLp.Q.value = 0.707;
+    const dubDelayL = ctx.createDelay(2.5);
+    const dubDelayR = ctx.createDelay(2.5);
+    dubDelayL.delayTime.value = 0.375;
+    dubDelayR.delayTime.value = 0.375;
+    const dubFeedbackL = ctx.createGain();
+    const dubFeedbackR = ctx.createGain();
+    dubFeedbackL.gain.value = 0.34;
+    dubFeedbackR.gain.value = 0.34;
+    const dubMerger = ctx.createChannelMerger(2);
+    const dubOutGain = ctx.createGain();
+    dubOutGain.gain.value = 0.65;
+
+    const reverbSend = ctx.createGain();
+    reverbSend.gain.value = 0;
+    const shimmerSend = ctx.createGain();
+    shimmerSend.gain.value = 0;
+
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 256;
+    meter.smoothingTimeConstant = 0.25;
+
+    source.connect(eqLow);
+    eqLow.connect(eqMid);
+    eqMid.connect(eqHigh);
+    eqHigh.connect(hpFilter);
+    hpFilter.connect(lpFilter);
+    lpFilter.connect(meter);
+    lpFilter.connect(gain);
+    gain.connect(mixBus);
+
+    lpFilter.connect(delaySend);
+    delaySend.connect(delayNode);
+    delayNode.connect(delayFilter);
+    delayFilter.connect(delayFeedback);
+    delayFeedback.connect(delayNode);
+    delayFilter.connect(mixBus);
+
+    lpFilter.connect(dubSend);
+    dubSend.connect(dubHp);
+    dubHp.connect(dubLp);
+    dubLp.connect(dubDelayL);
+    dubDelayL.connect(dubFeedbackL);
+    dubFeedbackL.connect(dubDelayR);
+    dubDelayR.connect(dubFeedbackR);
+    dubFeedbackR.connect(dubDelayL);
+    dubDelayL.connect(dubMerger, 0, 0);
+    dubDelayR.connect(dubMerger, 0, 1);
+    dubMerger.connect(dubOutGain);
+    dubOutGain.connect(mixBus);
+
+    lpFilter.connect(reverbSend);
+    reverbSend.connect(sharedReverb);
+    lpFilter.connect(shimmerSend);
+    shimmerSend.connect(sharedReverb);
+
+    audio.addEventListener('playing', () => {
+      if (this.getActiveDeck()?.id === id) {
+        this.isBuffering = false;
+        if (this.ctx && this.ctx.state === 'suspended') {
+          void this.ctx.resume();
+        }
+        if (this.getActiveDeck()?.loadedTrack) {
+          this.callbacks.onPlaybackStarted?.(this.getActiveDeck()!.loadedTrack!);
+        }
+      }
+    });
+
+    audio.addEventListener('waiting', () => {
+      if (this.getActiveDeck()?.id === id && !audio.paused) {
+        this.isBuffering = true;
+      }
+    });
+
+    audio.addEventListener('canplay', () => {
+      if (this.getActiveDeck()?.id === id) {
+        this.isBuffering = false;
+      }
+    });
+
+    audio.addEventListener('ended', () => {
+      const activeDeck = this.getActiveDeck();
+      if (
+        activeDeck?.id === id &&
+        !this.transitionInProgress &&
+        !this.transitionLaunching &&
+        !this.auditionMode &&
+        !audio.error &&
+        audio.currentTime > 0.5
+      ) {
+        this.flushTrackHistory(activeDeck.loadedTrack);
+        const nextCtx = this.callbacks.getNextContext();
+        if (nextCtx.sleepEndOfTrack) {
+          this.callbacks.onSleepTriggered();
+          return;
+        }
+        this.callbacks.onTrackEndedNoTransition();
+      }
+    });
+
+    return {
+      id,
+      audio,
+      source,
+      gain,
+      eqLow,
+      eqMid,
+      eqHigh,
+      hpFilter,
+      lpFilter,
+      delaySend,
+      delayNode,
+      delayFeedback,
+      dubSend,
+      dubDelayL,
+      dubDelayR,
+      dubFeedbackL,
+      dubFeedbackR,
+      reverbSend,
+      shimmerSend,
+      meter,
+      peakRms: 0.14,
+      lowRmsTicks: 0,
+      loadedTrack: null,
+    };
+  }
+
+  private getActiveDeck(): DeckChain | null {
+    return this.activeDeckId === 'A' ? this.deckA : this.deckB;
+  }
+
+  private getInactiveDeck(): DeckChain | null {
+    return this.activeDeckId === 'A' ? this.deckB : this.deckA;
+  }
+
+  /**
+   * Temporarily bypasses the normalizer compressor during dual-deck transitions so Deck B's bass
+   * NEVER amplitude-modulates Deck A's vocal (0% intermodulation distortion).
+   */
+  private setTransitionCompressorBypass(bypass: boolean): void {
+    if (!this.ctx || !this.normalizerWetGain || !this.normalizerBypassGain) return;
+    const now = this.ctx.currentTime;
+    const userWantsNorm = this.currentDsp?.loudnessNormalization ?? true;
+    const wet = bypass ? 0 : userWantsNorm ? 1 : 0;
+    const dry = 1 - wet;
+    holdParam(this.normalizerWetGain.gain, now);
+    holdParam(this.normalizerBypassGain.gain, now);
+    this.normalizerWetGain.gain.setTargetAtTime(wet, now, 0.06);
+    this.normalizerBypassGain.gain.setTargetAtTime(dry, now, 0.06);
+  }
+
+  private stopDreamscapePad(): void {
+    const pad = this.activeDreamPad;
+    this.activeDreamPad = null;
+    if (!pad) return;
+    try {
+      pad.oscRoot.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      pad.oscFifth.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      pad.oscRoot.disconnect();
+      pad.oscFifth.disconnect();
+      pad.filter.disconnect();
+      pad.gain.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+
+  private triggerDreamscapePad(key: CamelotKey | undefined, t0: number, durationSec: number): void {
+    if (!this.ctx || !this.decksMixBus) return;
+    this.stopDreamscapePad();
+
+    const ctx = this.ctx;
+    const rootHz = camelotRootHz(key);
+
+    const oscRoot = ctx.createOscillator();
+    oscRoot.type = 'sine';
+    oscRoot.frequency.setValueAtTime(rootHz, t0);
+    oscRoot.detune.setValueAtTime(-3, t0);
+
+    const oscFifth = ctx.createOscillator();
+    oscFifth.type = 'sine';
+    oscFifth.frequency.setValueAtTime(rootHz * 1.4983, t0);
+    oscFifth.detune.setValueAtTime(3, t0);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(460, t0);
+    filter.frequency.linearRampToValueAtTime(720, t0 + durationSec * 0.5);
+    filter.frequency.linearRampToValueAtTime(420, t0 + durationSec);
+    filter.Q.setValueAtTime(0.707, t0);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(MIN_GAIN, t0);
+    gain.gain.setValueCurveAtTime(
+      makeCurve(CURVE_POINTS, (p) => Math.max(MIN_GAIN, Math.sin(p * Math.PI) * 0.026)),
+      t0,
+      durationSec
+    );
+
+    oscRoot.connect(filter);
+    oscFifth.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.decksMixBus);
+
+    oscRoot.start(t0);
+    oscFifth.start(t0);
+    const stopAt = t0 + durationSec + 0.15;
+    oscRoot.stop(stopAt);
+    oscFifth.stop(stopAt);
+
+    const handle: ActiveDreamPad = { oscRoot, oscFifth, gain, filter };
+    this.activeDreamPad = handle;
+    oscRoot.onended = () => {
+      if (this.activeDreamPad === handle) {
+        this.stopDreamscapePad();
+      }
+    };
+  }
+
+  /**
+   * Click-free parameter park/reset.
+   * When `glideSec === 0` (silent deck preparation before `setValueCurveAtTime`), uses pure
+   * `cancelScheduledValues` + `setValueAtTime` so NO unfinished ramp ever collides with a curve!
+   */
+  private resetDeckAutomation(
+    deck: DeckChain,
+    targetGain: number,
+    preserveRate = false,
+    glideSec = 0.035
+  ): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const safeTarget = Math.max(0, Math.min(DECK_NOMINAL_GAIN, targetGain));
+
+    if (glideSec <= 0.002) {
+      deck.gain.gain.cancelScheduledValues(0);
+      deck.gain.gain.setValueAtTime(safeTarget, now);
+
+      deck.eqLow.gain.cancelScheduledValues(0);
+      deck.eqLow.frequency.setValueAtTime(110, now);
+      deck.eqLow.gain.setValueAtTime(0, now);
+
+      deck.eqMid.gain.cancelScheduledValues(0);
+      deck.eqMid.gain.setValueAtTime(0, now);
+
+      deck.eqHigh.gain.cancelScheduledValues(0);
+      deck.eqHigh.gain.setValueAtTime(0, now);
+
+      deck.hpFilter.frequency.cancelScheduledValues(0);
+      deck.hpFilter.Q.cancelScheduledValues(0);
+      deck.hpFilter.Q.setValueAtTime(0.707, now);
+      deck.hpFilter.frequency.setValueAtTime(20, now);
+
+      deck.lpFilter.frequency.cancelScheduledValues(0);
+      deck.lpFilter.Q.cancelScheduledValues(0);
+      deck.lpFilter.Q.setValueAtTime(0.707, now);
+      deck.lpFilter.frequency.setValueAtTime(20000, now);
+
+      for (const send of [deck.delaySend, deck.dubSend, deck.reverbSend, deck.shimmerSend]) {
+        send.gain.cancelScheduledValues(0);
+        send.gain.setValueAtTime(0, now);
+      }
+    } else {
+      holdParam(deck.gain.gain, now);
+      deck.gain.gain.linearRampToValueAtTime(safeTarget, now + glideSec);
+
+      holdParam(deck.eqLow.gain, now);
+      deck.eqLow.frequency.setValueAtTime(110, now);
+      deck.eqLow.gain.linearRampToValueAtTime(0, now + glideSec);
+
+      holdParam(deck.eqMid.gain, now);
+      deck.eqMid.gain.linearRampToValueAtTime(0, now + glideSec);
+
+      holdParam(deck.eqHigh.gain, now);
+      deck.eqHigh.gain.linearRampToValueAtTime(0, now + glideSec);
+
+      holdParam(deck.hpFilter.frequency, now);
+      deck.hpFilter.Q.setValueAtTime(0.707, now);
+      deck.hpFilter.frequency.exponentialRampToValueAtTime(20, now + glideSec);
+
+      holdParam(deck.lpFilter.frequency, now);
+      deck.lpFilter.Q.setValueAtTime(0.707, now);
+      deck.lpFilter.frequency.exponentialRampToValueAtTime(20000, now + glideSec);
+
+      for (const send of [deck.delaySend, deck.dubSend, deck.reverbSend, deck.shimmerSend]) {
+        holdParam(send.gain, now);
+        send.gain.linearRampToValueAtTime(0, now + glideSec);
+      }
+    }
+
+    if (!preserveRate) {
+      this.applyBaseSpeedToElement(deck.audio);
+    }
+  }
+
+  private applyBaseSpeedToElement(audio: HTMLAudioElement): void {
+    const dsp = this.currentDsp;
+    const desiredRate = dsp?.slowedReverb ? 0.85 : dsp?.nightcore ? 1.2 : 1.0;
+    const desiredPreserve = !(dsp?.slowedReverb || dsp?.nightcore);
+    if (audio.preservesPitch !== desiredPreserve) {
+      audio.preservesPitch = desiredPreserve;
+    }
+    if (Math.abs(audio.playbackRate - desiredRate) > 0.001) {
+      audio.playbackRate = desiredRate;
+    }
+  }
+
+  private clearMicroTimers(): void {
+    if (this.pauseMicroTimer) {
+      clearTimeout(this.pauseMicroTimer);
+      this.pauseMicroTimer = null;
+    }
+    if (this.seekMicroTimer) {
+      clearTimeout(this.seekMicroTimer);
+      this.seekMicroTimer = null;
+    }
+  }
+
+  private flushTrackHistory(track: Track | null): void {
+    if (!track || !this.playStartWallMs) return;
+    const elapsedSec = (Date.now() - this.playStartWallMs) / 1000;
+    this.playStartWallMs = Date.now();
+    if (elapsedSec >= 6) {
+      this.callbacks.onRecordHistory(track, Math.round(elapsedSec));
+    }
+  }
+
+  private async diagnoseStreamFailure(streamUrl: string, fallbackErr: unknown): Promise<string> {
+    try {
+      const resp = await fetch(streamUrl, { headers: { Range: 'bytes=0-1023' } });
+      if (!resp.ok && resp.status !== 206) {
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const json = (await resp.json()) as { error?: string };
+          if (json.error) return `Stream failed (${resp.status}): ${json.error}`;
+        }
+        return `Stream failed (${resp.status})`;
+      }
+    } catch {
+      return 'Backend stream server unreachable (:3001)';
+    }
+    return fallbackErr instanceof Error ? fallbackErr.message : 'Unable to decode audio stream';
+  }
+
+  /**
+   * Pre-buffer readiness gate: waits until `audio.readyState >= 3` (`HAVE_FUTURE_DATA`)
+   * so Deck B has buffered future audio frames and NEVER stutters during the first 2s of a transition.
+   */
+  private waitForFutureDataReady(audio: HTMLAudioElement, maxWaitMs = 3200): Promise<boolean> {
+    if (audio.readyState >= 3) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        audio.removeEventListener('canplay', onReadyCheck);
+        audio.removeEventListener('canplaythrough', onReadyCheck);
+        audio.removeEventListener('loadeddata', onReadyCheck);
+        audio.removeEventListener('error', onError);
+        resolve(audio.readyState >= 3 || audio.readyState >= 2);
+      };
+      const onReadyCheck = () => {
+        if (audio.readyState >= 3) {
+          done();
+        }
+      };
+      const onError = () => done();
+      audio.addEventListener('canplay', onReadyCheck);
+      audio.addEventListener('canplaythrough', onReadyCheck);
+      audio.addEventListener('loadeddata', onReadyCheck);
+      audio.addEventListener('error', onError, { once: true });
+      setTimeout(done, maxWaitMs);
+    });
+  }
+
+  public async loadAndPlay(track: Track): Promise<void> {
+    const seq = ++this.loadSeq;
+    this.isBuffering = true;
+    this.clearMicroTimers();
+
+    const resumePromise = this.isDirectMode()
+      ? Promise.resolve()
+      : this.ensureGraphAndUnlockGesture();
+
+    this.stopAudition();
+    this.stopDreamscapePad();
+
+    const prevActive = this.getActiveDeck();
+    const canMicroCrossfade =
+      !this.isDirectMode() &&
+      !this.transitionInProgress &&
+      !this.transitionLaunching &&
+      Boolean(prevActive && !prevActive.audio.paused && prevActive.audio.currentTime > 0.35);
+
+    if (!canMicroCrossfade) {
+      this.cancelInFlightTransition();
+    }
+
+    const streamUrl = await this.resolveStreamUrlFn(track);
+    if (seq !== this.loadSeq) return;
+
+    if (this.isDirectMode()) {
+      this.deckA?.audio.pause();
+      this.deckB?.audio.pause();
+      this.flushTrackHistory(this.directFallbackTrack);
+      this.directFallbackTrack = track;
+      this.directAudio.volume = this.currentVolume;
+      this.directAudio.src = streamUrl;
+      this.directAudio.load();
+      this.playStartWallMs = Date.now();
+      try {
+        await this.directAudio.play();
+        if (seq !== this.loadSeq) return;
+        this.isBuffering = false;
+        this.updateMediaSession(track);
+      } catch (err) {
+        if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) return;
+        this.isBuffering = false;
+        const reason = await this.diagnoseStreamFailure(streamUrl, err);
+        this.callbacks.onPlaybackError(track, reason);
+      }
+      return;
+    }
+
+    this.directAudio.pause();
+    await resumePromise;
+    if (seq !== this.loadSeq) return;
+
+    if (canMicroCrossfade && prevActive && this.ctx) {
+      const nextDeck = this.getInactiveDeck();
+      if (nextDeck) {
+        this.flushTrackHistory(prevActive.loadedTrack);
+        nextDeck.loadedTrack = track;
+        nextDeck.audio.muted = false;
+        nextDeck.audio.volume = 1.0;
+        const absUrl = new URL(streamUrl, window.location.origin).href;
+        if (nextDeck.audio.src !== absUrl) {
+          nextDeck.audio.src = streamUrl;
+          nextDeck.audio.load();
+        }
+        this.applyBaseSpeedToElement(nextDeck.audio);
+        await this.waitForFutureDataReady(nextDeck.audio, 1400);
+        if (seq !== this.loadSeq) return;
+
+        if (track.cueIn && track.cueIn > 0.1 && nextDeck.audio.readyState >= 1) {
+          nextDeck.audio.currentTime = track.cueIn;
+        }
+
+        this.resetDeckAutomation(nextDeck, MIN_GAIN, false, 0);
+        try {
+          if (this.ctx.state !== 'running') await this.ctx.resume();
+          await nextDeck.audio.play();
+          if (seq !== this.loadSeq) {
+            nextDeck.audio.pause();
+            return;
+          }
+
+          const now = this.ctx.currentTime;
+          const prevStart = Math.max(MIN_GAIN, holdParam(prevActive.gain.gain, now));
+          holdParam(nextDeck.gain.gain, now);
+          const t0 = now + 0.015;
+          const fadeSec = 0.28;
+
+          prevActive.gain.gain.setValueCurveAtTime(
+            makeCurve(CURVE_POINTS, (p) =>
+              Math.max(MIN_GAIN, prevStart * Math.pow(Math.cos(smoothStep(p) * (Math.PI / 2)), 1.25))
+            ),
+            t0,
+            fadeSec
+          );
+          nextDeck.gain.gain.setValueCurveAtTime(
+            makeCurve(CURVE_POINTS, (p) =>
+              Math.max(MIN_GAIN, DECK_NOMINAL_GAIN * Math.pow(Math.sin(smoothStep(p) * (Math.PI / 2)), 1.25))
+            ),
+            t0,
+            fadeSec
+          );
+
+          this.activeDeckId = nextDeck.id;
+          this.isBuffering = false;
+          this.prebufferedNextTrackId = null;
+          this.prebufferPromise = null;
+          this.playStartWallMs = Date.now();
+          this.updateMediaSession(track);
+
+          setTimeout(() => {
+            if (this.activeDeckId === nextDeck.id && !this.transitionInProgress) {
+              prevActive.audio.pause();
+              this.resetDeckAutomation(prevActive, 0, false, 0);
+              this.resetDeckAutomation(nextDeck, DECK_NOMINAL_GAIN, false, 0);
+            }
+          }, 320);
+          return;
+        } catch (err) {
+          if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) return;
+        }
+      }
+    }
+
+    const active = this.getActiveDeck();
+    const inactive = this.getInactiveDeck();
+    if (!active || !inactive || !this.ctx) return;
+
+    this.flushTrackHistory(active.loadedTrack);
+
+    inactive.audio.pause();
+    this.resetDeckAutomation(inactive, 0, false, 0);
+    this.resetDeckAutomation(active, MIN_GAIN, false, 0);
+
+    active.loadedTrack = track;
+    active.peakRms = 0.14;
+    active.lowRmsTicks = 0;
+    active.audio.muted = false;
+    active.audio.volume = 1.0;
+    active.audio.src = streamUrl;
+    active.audio.load();
+    this.applyBaseSpeedToElement(active.audio);
+    this.prebufferedNextTrackId = null;
+    this.prebufferPromise = null;
+    this.playStartWallMs = Date.now();
+
+    try {
+      if (this.ctx.state !== 'running') {
+        await this.ctx.resume();
+      }
+      if (track.cueIn && track.cueIn > 0.1) {
+        active.audio.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (active.loadedTrack?.id === track.id && active.audio.currentTime < 0.2) {
+              active.audio.currentTime = track.cueIn!;
+            }
+          },
+          { once: true }
+        );
+      }
+      await active.audio.play();
+      if (seq !== this.loadSeq) return;
+      const now = this.ctx.currentTime;
+      holdParam(active.gain.gain, now);
+      active.gain.gain.linearRampToValueAtTime(DECK_NOMINAL_GAIN, now + MICRO_FADE_SEC);
+      this.isBuffering = false;
+      this.updateMediaSession(track);
+    } catch (err) {
+      if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
+      this.isBuffering = false;
+      const reason = await this.diagnoseStreamFailure(streamUrl, err);
+      this.callbacks.onPlaybackError(track, reason);
+    }
+  }
+
+  public togglePlay(fallbackTrack?: Track | null): void {
+    if (this.isDirectMode()) {
+      if (!this.directFallbackTrack || !this.directAudio.src) {
+        if (fallbackTrack) void this.loadAndPlay(fallbackTrack);
+        return;
+      }
+      if (this.directAudio.paused) {
+        this.playStartWallMs = Date.now();
+        void this.directAudio.play().catch((err) => {
+          if (this.directFallbackTrack) {
+            this.callbacks.onPlaybackError(this.directFallbackTrack, String(err));
+          }
+        });
+      } else {
+        this.directAudio.pause();
+      }
+      return;
+    }
+
+    void this.ensureGraphAndUnlockGesture();
+    const active = this.getActiveDeck();
+    if (!active) return;
+
+    if (!active.loadedTrack || !active.audio.src) {
+      if (fallbackTrack) {
+        void this.loadAndPlay(fallbackTrack);
+      }
+      return;
+    }
+
+    this.clearMicroTimers();
+
+    if (active.audio.paused) {
+      this.playStartWallMs = Date.now();
+      this.isBuffering = true;
+      if (this.ctx && !this.transitionInProgress) {
+        const now = this.ctx.currentTime;
+        holdParam(active.gain.gain, now);
+        active.gain.gain.setValueAtTime(MIN_GAIN, now);
+      }
+      void active.audio.play().then(
+        () => {
+          this.isBuffering = false;
+          if (this.ctx && !this.transitionInProgress) {
+            const now = this.ctx.currentTime;
+            holdParam(active.gain.gain, now);
+            active.gain.gain.linearRampToValueAtTime(DECK_NOMINAL_GAIN, now + MICRO_FADE_SEC);
+          }
+        },
+        async (err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          this.isBuffering = false;
+          const reason = await this.diagnoseStreamFailure(active.audio.src, err);
+          if (active.loadedTrack) {
+            this.callbacks.onPlaybackError(active.loadedTrack, reason);
+          }
+        }
+      );
+    } else {
+      this.isBuffering = false;
+      if (this.ctx && !this.transitionInProgress) {
+        const now = this.ctx.currentTime;
+        holdParam(active.gain.gain, now);
+        active.gain.gain.linearRampToValueAtTime(MIN_GAIN, now + MICRO_FADE_SEC);
+        this.pauseMicroTimer = setTimeout(() => {
+          this.pauseMicroTimer = null;
+          active.audio.pause();
+        }, Math.round(MICRO_FADE_SEC * 1000) + 6);
+      } else {
+        active.audio.pause();
+        if (this.transitionInProgress) {
+          this.getInactiveDeck()?.audio.pause();
+        }
+      }
+    }
+  }
+
+  public seek(sec: number): void {
+    if (this.isDirectMode()) {
+      const maxDur = Number.isFinite(this.directAudio.duration) ? this.directAudio.duration : sec + 1;
+      this.directAudio.currentTime = Math.max(0, Math.min(maxDur - 0.1, sec));
+      return;
+    }
+
+    const active = this.getActiveDeck();
+    if (!active || !active.audio.src) return;
+    if (this.transitionInProgress || this.transitionLaunching) {
+      this.cancelInFlightTransition();
+    }
+    this.clearMicroTimers();
+
+    const maxDur = Number.isFinite(active.audio.duration) ? active.audio.duration : sec + 1;
+    const targetSec = Math.max(0, Math.min(maxDur - 0.1, sec));
+    active.lowRmsTicks = 0;
+
+    if (this.ctx && !active.audio.paused) {
+      const now = this.ctx.currentTime;
+      holdParam(active.gain.gain, now);
+      active.gain.gain.linearRampToValueAtTime(MIN_GAIN, now + 0.025);
+      this.seekMicroTimer = setTimeout(() => {
+        this.seekMicroTimer = null;
+        active.audio.currentTime = targetSec;
+        if (this.ctx) {
+          const t1 = this.ctx.currentTime;
+          holdParam(active.gain.gain, t1);
+          active.gain.gain.linearRampToValueAtTime(DECK_NOMINAL_GAIN, t1 + MICRO_FADE_SEC);
+        }
+      }, 28);
+    } else {
+      active.audio.currentTime = targetSec;
+    }
+  }
+
+  private resolveSafeTransition(
+    fromTrack: Track,
+    toTrack: Track,
+    raw: TransitionConfig | null
+  ): TransitionConfig {
+    const harm = getHarmonicCompatibility(fromTrack.camelotKey, toTrack.camelotKey);
+    if (!raw || (raw.preset === 'Auto' && !raw.recipe)) {
+      return createPresetTransition('live', fromTrack, toTrack, 'Auto');
+    }
+    if (harm.label === 'Clash Risk' && raw.eqMode === 'center_bass_swap') {
+      return createPresetTransition('live', fromTrack, toTrack, 'Velvet Wash');
+    }
+    return raw;
+  }
+
+  /**
+   * Immediately updates in-engine loadedTrack pointers when background Web Worker PCM analysis
+   * finishes (~3-5s into playback), so the currently playing song uses its exact smartCueOut!
+   */
+  public syncTrackAnalysis(streamId: string, analysis: TrackAnalysis): void {
+    const patch = (deck: DeckChain | null) => {
+      if (!deck?.loadedTrack) return;
+      if (deck.loadedTrack.streamId === streamId || deck.loadedTrack.id === streamId) {
+        deck.loadedTrack = {
+          ...deck.loadedTrack,
+          bpm: analysis.bpm,
+          camelotKey: analysis.camelotKey,
+          cueIn: analysis.cueIn,
+          cueOut: analysis.cueOut,
+          realEnd: analysis.realEnd,
+          bpmConfidence: analysis.bpmConfidence,
+          energy: analysis.energy,
+          analyzed: true,
+        };
+      }
+    };
+    patch(this.deckA);
+    patch(this.deckB);
+  }
+
+  private sampleDeckPreFaderRms(deck: DeckChain): number {
+    deck.meter.getFloatTimeDomainData(this.meterTimeBuf);
+    let sum = 0;
+    for (let i = 0; i < this.meterTimeBuf.length; i += 2) {
+      const s = this.meterTimeBuf[i] ?? 0;
+      sum += s * s;
+    }
+    return Math.sqrt(sum / (this.meterTimeBuf.length / 2));
+  }
+
+  private getEffectiveCueOut(track: Track | null, decodedDur: number): number {
+    if (track?.analyzed && track.cueOut && track.cueOut <= decodedDur) {
+      const analyzedFloor = track.realEnd
+        ? cueOutGuardFloor(decodedDur, track.realEnd)
+        : decodedDur > 90
+          ? Math.max(decodedDur * 0.80, decodedDur - 34)
+          : decodedDur * 0.74;
+      if (track.cueOut >= analyzedFloor) {
+        return Math.min(decodedDur - 0.25, track.cueOut);
+      }
+    }
+    // Unanalyzed fallback tailored to song length & softness (never waits until dead -2.0s end!)
+    const floor = cueOutGuardFloor(decodedDur);
+    const combined = `${track?.title ?? ''} ${track?.artist ?? ''}`.toLowerCase();
+    const isSoft =
+      /lofi|lo-fi|ballad|acoustic|chill|ost|piano|slow|buồn|mưa/.test(combined) ||
+      (track?.bpm !== undefined && track.bpm < 96);
+    const pad = decodedDur > 150 ? (isSoft ? 7.6 : 6.6) : decodedDur > 90 ? 5.2 : 1.8;
+    return Math.max(floor, decodedDur - pad);
+  }
+
+  private computeTriggerPoint(
+    fromTrack: Track | null,
+    toTrack: Track | null,
+    decodedDur: number,
+    cfg: TransitionConfig
+  ): number {
+    const cueOut = this.getEffectiveCueOut(fromTrack, decodedDur);
+    const guard = transitionGuardFloor(decodedDur, fromTrack?.realEnd);
+    const latestSafe = Math.max(3, decodedDur - Math.min(cfg.overlapSeconds, 6) - 0.5);
+    let trigger = Math.max(3, guard, cueOut - cfg.overlapSeconds);
+    trigger = Math.min(trigger, Math.max(guard, latestSafe));
+
+    if (
+      cfg.snapToBeat &&
+      fromTrack &&
+      toTrack &&
+      fromTrack.analyzed &&
+      (fromTrack.bpmConfidence ?? 0) >= 0.52 &&
+      camelotWheelDistance(fromTrack.camelotKey, toTrack.camelotKey) <= 2.0
+    ) {
+      const beatSec = 60 / Math.max(65, Math.min(180, fromTrack.bpm || 120));
+      const barSec = beatSec * 4;
+      const anchor = fromTrack.beatOffset ?? fromTrack.cueIn ?? 0;
+      const nearestBar = anchor + Math.round((trigger - anchor) / barSec) * barSec;
+      const nudge = nearestBar - trigger;
+      if (Math.abs(nudge) <= 1.5 && nearestBar >= guard && nearestBar < decodedDur - 1.5) {
+        trigger = nearestBar;
+      }
+    }
+
+    return trigger;
+  }
+
+  public jumpToTransitionPreview(): boolean {
+    const active = this.getActiveDeck();
+    if (!active || !active.loadedTrack || !active.audio.src) return false;
+
+    const nextCtx = this.callbacks.getNextContext();
+    if (!nextCtx.nextTrack) return false;
+
+    const cfg = this.resolveSafeTransition(active.loadedTrack, nextCtx.nextTrack, nextCtx.transition);
+
+    const decodedDur =
+      Number.isFinite(active.audio.duration) && active.audio.duration > 0
+        ? active.audio.duration
+        : active.loadedTrack.duration || 0;
+    if (decodedDur < 12) return false;
+
+    const triggerPoint = this.computeTriggerPoint(active.loadedTrack, nextCtx.nextTrack, decodedDur, cfg);
+    const previewSeek = Math.max(0, triggerPoint - 4.5);
+
+    void this.prebufferIncomingTrack(nextCtx.nextTrack);
+    this.seek(previewSeek);
+    if (active.audio.paused) {
+      this.togglePlay();
+    }
+    return true;
+  }
+
+  public setVolume(vol: number): void {
+    this.currentVolume = Math.max(0, Math.min(1, vol));
+    this.directAudio.volume = this.currentVolume;
+    if (this.ctx && this.masterVolumeGain) {
+      const now = this.ctx.currentTime;
+      holdParam(this.masterVolumeGain.gain, now);
+      this.masterVolumeGain.gain.setTargetAtTime(this.currentVolume, now, 0.025);
+    }
+  }
+
+  public fadeOutAndPause(durationSec = 3.5): void {
+    if (this.isDirectMode() || !this.ctx || !this.masterVolumeGain) {
+      this.directAudio.pause();
+      this.getActiveDeck()?.audio.pause();
+      return;
+    }
+    const now = this.ctx.currentTime;
+    holdParam(this.masterVolumeGain.gain, now);
+    this.masterVolumeGain.gain.linearRampToValueAtTime(MIN_GAIN, now + durationSec);
+    setTimeout(() => {
+      this.getActiveDeck()?.audio.pause();
+      this.getInactiveDeck()?.audio.pause();
+      if (this.ctx && this.masterVolumeGain) {
+        const t1 = this.ctx.currentTime;
+        holdParam(this.masterVolumeGain.gain, t1);
+        this.masterVolumeGain.gain.setValueAtTime(this.currentVolume, t1);
+      }
+    }, durationSec * 1000 + 80);
+  }
+
+  public syncDsp(dsp: DspState): void {
+    const prevDirect = Boolean(this.currentDsp?.directAudioFallback);
+    const nextDirect = Boolean(dsp.directAudioFallback);
+    this.currentDsp = dsp;
+
+    if (prevDirect !== nextDirect) {
+      const currentPos = prevDirect
+        ? this.directAudio.currentTime
+        : (this.getActiveDeck()?.audio.currentTime ?? 0);
+      const track = prevDirect ? this.directFallbackTrack : (this.getActiveDeck()?.loadedTrack ?? null);
+      const wasPlaying = prevDirect
+        ? !this.directAudio.paused
+        : Boolean(this.getActiveDeck() && !this.getActiveDeck()!.audio.paused);
+
+      if (track && wasPlaying) {
+        void this.loadAndPlay(track).then(() => {
+          if (currentPos > 0.5) this.seek(currentPos);
+        });
+      }
+    }
+
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const k = Math.max(0, Math.min(1, dsp.karaokeLevel));
+    this.dryGain?.gain.setTargetAtTime(1 - k, now, 0.04);
+    this.karaokeWetGain?.gain.setTargetAtTime(k, now, 0.04);
+
+    // 1. Preamp + 10-Band EQ + Headphone AutoEq Compensation
+    const eqActive = dsp.eqEnabled !== false;
+    const preampDb = eqActive ? Math.max(-12, Math.min(12, dsp.preampDb ?? 0)) : 0;
+    const preampLinear = Math.pow(10, preampDb / 20);
+    this.preampGain?.gain.setTargetAtTime(preampLinear, now, 0.04);
+
+    const autoEqKey: AutoEqHeadphoneId = dsp.autoEqProfile ?? 'none';
+    const autoEqOffsets = AUTOEQ_HEADPHONE_CURVES[autoEqKey]?.gains ?? AUTOEQ_HEADPHONE_CURVES.none.gains;
+
+    this.masterEqNodes.forEach((node, i) => {
+      const userDb = eqActive ? (dsp.eqBands[i] ?? 0) : 0;
+      const autoDb = eqActive ? (autoEqOffsets[i] ?? 0) : 0;
+      const totalDb = Math.max(-15, Math.min(15, userDb + autoDb));
+      node.gain.setTargetAtTime(totalDb, now, 0.04);
+    });
+
+    // 2. Master 4-Space Studio Reverb (Room / Hall / Plate / Cathedral + Slowed+Reverb)
+    const reverbOn = Boolean(dsp.reverbEnabled || dsp.slowedReverb);
+    const targetSpace: ReverbSpacePreset = dsp.reverbPreset ?? 'hall';
+    if (
+      reverbOn &&
+      this.masterReverbConvolver &&
+      targetSpace !== this.activeReverbSpace
+    ) {
+      this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(this.ctx, targetSpace);
+      this.activeReverbSpace = targetSpace;
+    }
+    if (this.masterRevLp) {
+      const lpHz =
+        targetSpace === 'plate'
+          ? 4100
+          : targetSpace === 'room'
+            ? 2950
+            : targetSpace === 'cathedral'
+              ? 2350
+              : 2650;
+      this.masterRevLp.frequency.setTargetAtTime(lpHz, now, 0.05);
+    }
+
+    if (this.lastMasterEqOut && this.masterReverbConvolver) {
+      if (reverbOn && !this.masterReverbConnected) {
+        this.lastMasterEqOut.connect(this.masterReverbConvolver);
+        this.masterReverbConnected = true;
+      } else if (!reverbOn && this.masterReverbConnected) {
+        try {
+          this.lastMasterEqOut.disconnect(this.masterReverbConvolver);
+        } catch {
+          // ignore
+        }
+        this.masterReverbConnected = false;
+      }
+    }
+    const rawRevMix = dsp.reverbEnabled ? Math.max(0, Math.min(1, dsp.reverbMix ?? 0.35)) : dsp.slowedReverb ? 0.45 : 0;
+    const safeRevWet = reverbOn ? rawRevMix * 0.34 : 0;
+    const revDryTrim = reverbOn ? 1 - rawRevMix * 0.14 : 1;
+    this.masterReverbWet?.gain.setTargetAtTime(safeRevWet, now, 0.08);
+    this.postReverbDryGain?.gain.setTargetAtTime(revDryTrim, now, 0.08);
+
+    // 3. Master Studio Delay (Slapback / Quarter / Dub — lazily connected!)
+    const delayOn = Boolean(dsp.delayEnabled);
+    if (this.lastMasterEqOut && this.masterDelaySend) {
+      if (delayOn && !this.masterDelayConnected) {
+        this.lastMasterEqOut.connect(this.masterDelaySend);
+        this.masterDelayConnected = true;
+      } else if (!delayOn && this.masterDelayConnected) {
+        try {
+          this.lastMasterEqOut.disconnect(this.masterDelaySend);
+        } catch {
+          // ignore
+        }
+        this.masterDelayConnected = false;
+      }
+    }
+    const delaySec = Math.max(0.04, Math.min(1.2, (dsp.delayTimeMs ?? 400) / 1000));
+    const isDubDelay = (dsp.delayPreset ?? 'quarter') === 'dub';
+    this.masterDelayL?.delayTime.setTargetAtTime(delaySec, now, 0.04);
+    this.masterDelayR?.delayTime.setTargetAtTime(isDubDelay ? delaySec * 0.75 : delaySec, now, 0.04);
+    const delayFb = Math.max(0, Math.min(0.82, dsp.delayFeedback ?? 0.45));
+    this.masterDelayFbL?.gain.setTargetAtTime(delayFb, now, 0.04);
+    this.masterDelayFbR?.gain.setTargetAtTime(delayFb, now, 0.04);
+    const delayMix = delayOn ? Math.max(0, Math.min(0.8, dsp.delayMix ?? 0.23)) : 0;
+    this.masterDelaySend?.gain.setTargetAtTime(delayOn ? 1 : 0, now, 0.04);
+    this.masterDelayWet?.gain.setTargetAtTime(delayMix * 0.56, now, 0.05);
+
+    if (!this.transitionInProgress) {
+      if (this.deckA) this.applyBaseSpeedToElement(this.deckA.audio);
+      if (this.deckB) this.applyBaseSpeedToElement(this.deckB.audio);
+    }
+
+    // 4. Audio-Thread Native 8D Spatial Orbit (Left->Right / Right->Left, 3s..30s revolution)
+    // Runs on Web Audio C++ render thread — immune to background tab throttling!
+    const period8D = Math.max(3, Math.min(30, dsp.spatial8DPeriodSec ?? 10));
+    const freq8D = 1 / period8D;
+    const dirSign8D = dsp.spatial8DDirection === 'rtl' ? -1 : 1;
+    this.spatialPanLfo?.frequency.setTargetAtTime(freq8D, now, 0.05);
+    this.spatialShadowLfo?.frequency.setTargetAtTime(freq8D, now, 0.05);
+    this.spatialPanDepthGain?.gain.setTargetAtTime(dsp.spatial8D ? 0.92 * dirSign8D : 0, now, 0.06);
+    this.spatialShadowDepthGain?.gain.setTargetAtTime(dsp.spatial8D ? 1.9 : 0, now, 0.06);
+    if (!dsp.spatial8D) {
+      this.spatialPanner?.pan.setTargetAtTime(0, now, 0.06);
+      this.spatialPresenceShelf?.gain.setTargetAtTime(0, now, 0.06);
+    }
+
+    if (!this.transitionInProgress) {
+      this.normalizerWetGain?.gain.setTargetAtTime(dsp.loudnessNormalization ? 1 : 0, now, 0.05);
+      this.normalizerBypassGain?.gain.setTargetAtTime(dsp.loudnessNormalization ? 0 : 1, now, 0.05);
+    }
+
+    this.ambientEngine?.setLevels(dsp.ambient);
+  }
+
+  /**
+   * Pre-loads Deck B >= 18-24 seconds ahead of `smartCueOut`, parks it at `cueIn` while paused,
+   * and lets Chromium pre-decode its PCM ringbuffer to `readyState >= 3` (`HAVE_FUTURE_DATA`).
+   */
+  private prebufferIncomingTrack(nextTrack: Track): Promise<void> {
+    if (this.isDirectMode()) return Promise.resolve();
+    const incoming = this.getInactiveDeck();
+    if (!incoming) return Promise.resolve();
+    if (this.prebufferedNextTrackId === nextTrack.id && this.prebufferPromise) {
+      return this.prebufferPromise;
+    }
+
+    this.prebufferedNextTrackId = nextTrack.id;
+    this.prebufferPromise = (async () => {
+      const url = await this.resolveStreamUrlFn(nextTrack);
+      incoming.loadedTrack = nextTrack;
+      incoming.audio.preload = 'auto';
+      const absUrl = new URL(url, window.location.origin).href;
+      if (incoming.audio.src !== absUrl) {
+        incoming.audio.src = url;
+        incoming.audio.load();
+      }
+      await this.waitForFutureDataReady(incoming.audio, 3200);
+      const cueOffset = Math.max(0, nextTrack.cueIn ?? 0);
+      if (cueOffset > 0.15 && incoming.audio.readyState >= 1 && incoming.audio.paused) {
+        try {
+          incoming.audio.currentTime = cueOffset;
+          await this.waitForFutureDataReady(incoming.audio, 1800);
+        } catch {
+          // ignore
+        }
+      }
+    })();
+
+    return this.prebufferPromise;
+  }
+
+  private cancelInFlightTransition(): void {
+    this.mixSeq++;
+    if (this.transitionEndTimer) {
+      clearTimeout(this.transitionEndTimer);
+      this.transitionEndTimer = null;
+    }
+    this.stopDreamscapePad();
+    this.transitionInProgress = false;
+    this.transitionLaunching = false;
+    this.transitionHeld = false;
+    this.manualMixProgress = null;
+    this.staticIncomingBeatmatchActive = false;
+    this.transitionDurationSec = 0;
+    this.activeRecipe = null;
+    this.outgoingTransitionTrack = null;
+    this.incomingTransitionTrack = null;
+    this.setTransitionCompressorBypass(false);
+    const active = this.getActiveDeck();
+    const inactive = this.getInactiveDeck();
+    if (active) this.resetDeckAutomation(active, DECK_NOMINAL_GAIN, false, 0.04);
+    if (inactive) {
+      inactive.audio.pause();
+      this.resetDeckAutomation(inactive, 0, false, 0);
+    }
+  }
+
+  private buildClickMixTransitionConfig(
+    fromTrack: Track,
+    toTrack: Track,
+    style: ClickMixStyle
+  ): TransitionConfig {
+    const harm = getHarmonicCompatibility(fromTrack.camelotKey, toTrack.camelotKey);
+    const cueInOffset = Number(Math.max(0, Math.min(12, toTrack.cueIn ?? 0)).toFixed(2));
+
+    if (style === 'silk') {
+      const base = createPresetTransition('click-live', fromTrack, toTrack, 'Velvet Wash');
+      return { ...base, overlapSeconds: 2.6, snapToBeat: false, offsetSeconds: cueInOffset };
+    }
+    if (style === 'club') {
+      const preset = harm.label === 'Clash Risk' ? 'Air-Bridge' : 'Liquid Morph';
+      const base = createPresetTransition('click-live', fromTrack, toTrack, preset);
+      return { ...base, overlapSeconds: 4.2, snapToBeat: false, offsetSeconds: cueInOffset };
+    }
+    if (style === 'dub') {
+      const base = createPresetTransition('click-live', fromTrack, toTrack, 'Cosmic Dub');
+      return { ...base, overlapSeconds: 3.2, snapToBeat: false, offsetSeconds: cueInOffset };
+    }
+    if (style === 'vinyl') {
+      const base = createPresetTransition('click-live', fromTrack, toTrack, 'Vinyl Brake');
+      return { ...base, overlapSeconds: 2.1, snapToBeat: false, offsetSeconds: cueInOffset };
+    }
+
+    // 'auto' — Smart Harmonic Click-Mix (snappy 2.8s - 4.0s live blend)
+    const auto = createPresetTransition('click-live', fromTrack, toTrack, 'Auto');
+    const snappyOverlap = Number(
+      Math.min(4.0, Math.max(2.8, auto.overlapSeconds * 0.7)).toFixed(1)
+    );
+    return {
+      ...auto,
+      overlapSeconds: snappyOverlap,
+      snapToBeat: false,
+      offsetSeconds: cueInOffset,
+    };
+  }
+
+  /**
+   * Instant On-Click Live DJ Mix: seamlessly blends the song currently playing into `targetTrack`
+   * using Dual-Deck Alchemy DSP + Dual-Avatar Vinyl Choreography (supports rapid mid-mix retargeting!).
+   */
+  public async mixToTrackNow(
+    targetTrack: Track,
+    opts?: { style?: ClickMixStyle; hotDrop?: boolean }
+  ): Promise<boolean> {
+    const style = opts?.style ?? 'auto';
+    if (style === 'off' || !this.canLiveMixNow()) {
+      await this.loadAndPlay(targetTrack);
+      return false;
+    }
+
+    await this.ensureGraphAndUnlockGesture();
+    if (!this.ctx) {
+      await this.loadAndPlay(targetTrack);
+      return false;
+    }
+
+    this.loadSeq++;
+    const token = ++this.mixSeq;
+
+    // Smoothly handle mid-mix retargeting if user clicks another song while a mix is already running!
+    if (this.transitionInProgress || this.transitionLaunching) {
+      if (this.transitionEndTimer) {
+        clearTimeout(this.transitionEndTimer);
+        this.transitionEndTimer = null;
+      }
+      this.stopDreamscapePad();
+      const snap = this.getLiveTransitionSnapshot();
+      const curActive = this.getActiveDeck();
+      const curInactive = this.getInactiveDeck();
+
+      if (this.transitionInProgress && snap.progress >= 0.48 && curActive && curInactive?.loadedTrack) {
+        // Incoming deck is already dominant -> promote it to become the new outgoing deck!
+        this.flushTrackHistory(curActive.loadedTrack);
+        curActive.audio.pause();
+        this.resetDeckAutomation(curActive, 0, false, 0);
+        this.resetDeckAutomation(curInactive, DECK_NOMINAL_GAIN, false, 0.045);
+        this.activeDeckId = curInactive.id;
+        this.playStartWallMs = Date.now();
+        this.callbacks.onPromoteMidMix?.(curInactive.loadedTrack);
+      } else {
+        if (curInactive) {
+          curInactive.audio.pause();
+          this.resetDeckAutomation(curInactive, 0, false, 0);
+        }
+        if (curActive) {
+          this.resetDeckAutomation(curActive, DECK_NOMINAL_GAIN, false, 0.045);
+        }
+      }
+
+      this.transitionInProgress = false;
+      this.transitionLaunching = false;
+      this.transitionHeld = false;
+      this.manualMixProgress = null;
+      this.staticIncomingBeatmatchActive = false;
+      this.transitionDurationSec = 0;
+    }
+
+    const outgoing = this.getActiveDeck();
+    const incoming = this.getInactiveDeck();
+    if (!outgoing || !incoming || !outgoing.loadedTrack) {
+      await this.loadAndPlay(targetTrack);
+      return false;
+    }
+
+    if (outgoing.loadedTrack.id === targetTrack.id) {
+      return false;
+    }
+
+    const cfg = this.buildClickMixTransitionConfig(outgoing.loadedTrack, targetTrack, style);
+    const recipe = inferRecipe(cfg);
+
+    // Mount DualCoverFusionStage in 0ms while Deck B buffers!
+    this.outgoingTransitionTrack = outgoing.loadedTrack;
+    this.incomingTransitionTrack = targetTrack;
+    this.activeRecipe = recipe;
+    this.transitionLaunching = true;
+    this.emitTelemetryNow();
+
+    await this.executeDeckTransition(outgoing, incoming, targetTrack, cfg, false, {
+      hotDrop: Boolean(opts?.hotDrop),
+      preAnnouncedToken: token,
+    });
+    return true;
+  }
+
+  /**
+   * Live Hardware-Style Manual Crossfader Scrubbing (0.0 = 100% Deck A, 1.0 = 100% Deck B).
+   */
+  public setManualTransitionMix(ratio: number): void {
+    if (!this.transitionInProgress || !this.ctx) return;
+    const outgoing = this.getActiveDeck();
+    const incoming = this.getInactiveDeck();
+    if (!outgoing || !incoming) return;
+
+    if (this.transitionEndTimer) {
+      clearTimeout(this.transitionEndTimer);
+      this.transitionEndTimer = null;
+    }
+
+    const p = Math.max(0.01, Math.min(0.99, ratio));
+    this.transitionHeld = true;
+    this.manualMixProgress = p;
+
+    const now = this.ctx.currentTime;
+    const gainA = Math.max(
+      MIN_GAIN,
+      DECK_NOMINAL_GAIN * Math.pow(Math.cos((p * Math.PI) / 2), 1.28)
+    );
+    const gainB = Math.max(
+      MIN_GAIN,
+      DECK_NOMINAL_GAIN * Math.pow(Math.sin((p * Math.PI) / 2), 1.28)
+    );
+
+    holdParam(outgoing.gain.gain, now);
+    holdParam(incoming.gain.gain, now);
+    outgoing.gain.gain.setTargetAtTime(gainA, now, 0.022);
+    incoming.gain.gain.setTargetAtTime(gainB, now, 0.022);
+
+    // Clean sub-bass balance so dual-deck manual hold never muddies low-end
+    holdParam(outgoing.eqLow.gain, now);
+    holdParam(incoming.eqLow.gain, now);
+    outgoing.eqLow.gain.setTargetAtTime(-10 * p, now, 0.03);
+    incoming.eqLow.gain.setTargetAtTime(-10 * (1 - p), now, 0.03);
+  }
+
+  /**
+   * "Hold Mashup ∞": Freezes both songs playing together in a balanced harmonic mashup,
+   * or smoothly releases & finishes blending into Song B over 1.9s when toggled off!
+   */
+  public toggleTransitionHold(): boolean {
+    if (!this.transitionInProgress || !this.ctx) return false;
+    const outgoing = this.getActiveDeck();
+    const incoming = this.getInactiveDeck();
+    if (!outgoing || !incoming) return false;
+
+    if (!this.transitionHeld) {
+      const snap = this.getLiveTransitionSnapshot();
+      const mashupPoint = Math.max(0.38, Math.min(0.62, snap.progress));
+      this.setManualTransitionMix(mashupPoint);
+      this.emitTelemetryNow();
+      return true;
+    }
+
+    // Release hold -> glide cleanly from current manualMixProgress to 100% Song B over 1.9s!
+    const startP = this.manualMixProgress ?? 0.5;
+    const releaseDur = Math.max(0.7, (1 - startP) * 2.6);
+    const now = this.ctx.currentTime;
+    const t0 = now + 0.02;
+
+    this.transitionHeld = false;
+    this.manualMixProgress = null;
+    this.transitionDurationSec = releaseDur / Math.max(0.08, 1 - startP);
+    this.transitionStartCtxTime = t0 - startP * this.transitionDurationSec;
+
+    const outStart = Math.max(MIN_GAIN, holdParam(outgoing.gain.gain, now));
+    const inStart = Math.max(MIN_GAIN, holdParam(incoming.gain.gain, now));
+    holdParam(outgoing.eqLow.gain, now);
+    holdParam(incoming.eqLow.gain, now);
+
+    outgoing.gain.gain.setValueCurveAtTime(
+      makeCurve(CURVE_POINTS, (u) =>
+        Math.max(MIN_GAIN, outStart * Math.pow(Math.cos(smoothStep(u) * (Math.PI / 2)), 1.25))
+      ),
+      t0,
+      releaseDur
+    );
+    incoming.gain.gain.setValueCurveAtTime(
+      makeCurve(CURVE_POINTS, (u) =>
+        Math.max(MIN_GAIN, inStart + (DECK_NOMINAL_GAIN - inStart) * smoothStep(u))
+      ),
+      t0,
+      releaseDur
+    );
+    incoming.eqLow.gain.linearRampToValueAtTime(0, t0 + releaseDur * 0.7);
+
+    const nextTrack = this.incomingTransitionTrack ?? incoming.loadedTrack;
+    if (nextTrack) {
+      this.scheduleTransitionCompletion(outgoing, incoming, nextTrack, false, releaseDur * 1000 + 45);
+    }
+    this.emitTelemetryNow();
+    return false;
+  }
+
+  /**
+   * "Drop Now ⚡": Completes the active transition into Song B immediately with a 220ms click-free drop!
+   */
+  public completeTransitionNow(): void {
+    if (!this.transitionInProgress || !this.ctx) return;
+    const outgoing = this.getActiveDeck();
+    const incoming = this.getInactiveDeck();
+    const nextTrack = this.incomingTransitionTrack ?? incoming?.loadedTrack;
+    if (!outgoing || !incoming || !nextTrack) return;
+
+    if (this.transitionEndTimer) {
+      clearTimeout(this.transitionEndTimer);
+      this.transitionEndTimer = null;
+    }
+
+    this.transitionHeld = false;
+    const startP = this.getLiveTransitionSnapshot().progress;
+    const dropDur = 0.22;
+    const now = this.ctx.currentTime;
+    this.manualMixProgress = null;
+    this.transitionDurationSec = dropDur / Math.max(0.08, 1 - startP);
+    this.transitionStartCtxTime = now - startP * this.transitionDurationSec;
+
+    holdParam(outgoing.gain.gain, now);
+    holdParam(incoming.gain.gain, now);
+    outgoing.gain.gain.linearRampToValueAtTime(MIN_GAIN, now + dropDur);
+    incoming.gain.gain.linearRampToValueAtTime(DECK_NOMINAL_GAIN, now + dropDur);
+
+    holdParam(incoming.eqLow.gain, now);
+    incoming.eqLow.gain.linearRampToValueAtTime(0, now + dropDur);
+    holdParam(incoming.hpFilter.frequency, now);
+    incoming.hpFilter.frequency.exponentialRampToValueAtTime(20, now + dropDur);
+
+    this.scheduleTransitionCompletion(outgoing, incoming, nextTrack, false, dropDur * 1000 + 35);
+    this.emitTelemetryNow();
+  }
+
+  /**
+   * Live Performance FX Pads on the Fusion Portal ('dub' | 'air' | 'velvet').
+   */
+  public triggerLiveTransitionFx(fx: 'dub' | 'air' | 'velvet'): void {
+    if (!this.transitionInProgress || !this.ctx) return;
+    const outgoing = this.getActiveDeck();
+    if (!outgoing) return;
+    const now = this.ctx.currentTime;
+
+    if (fx === 'dub') {
+      const outBpm = outgoing.loadedTrack?.bpm || 120;
+      const dotted = Math.max(0.18, Math.min(1.0, (60 / Math.max(70, outBpm)) * 0.75));
+      outgoing.dubDelayL.delayTime.setValueAtTime(dotted, now);
+      outgoing.dubDelayR.delayTime.setValueAtTime(dotted, now);
+      holdParam(outgoing.dubSend.gain, now);
+      outgoing.dubSend.gain.linearRampToValueAtTime(0.18, now + 0.08);
+      outgoing.dubSend.gain.linearRampToValueAtTime(0, now + 1.6);
+    } else if (fx === 'air') {
+      holdParam(outgoing.hpFilter.frequency, now);
+      outgoing.hpFilter.Q.setValueAtTime(0.707, now);
+      outgoing.hpFilter.frequency.exponentialRampToValueAtTime(380, now + 0.55);
+      holdParam(outgoing.reverbSend.gain, now);
+      outgoing.reverbSend.gain.linearRampToValueAtTime(0.14, now + 0.12);
+      outgoing.reverbSend.gain.linearRampToValueAtTime(0, now + 1.5);
+    } else if (fx === 'velvet') {
+      holdParam(outgoing.lpFilter.frequency, now);
+      outgoing.lpFilter.Q.setValueAtTime(0.707, now);
+      outgoing.lpFilter.frequency.exponentialRampToValueAtTime(3200, now + 0.55);
+      holdParam(outgoing.shimmerSend.gain, now);
+      outgoing.shimmerSend.gain.linearRampToValueAtTime(0.16, now + 0.12);
+      outgoing.shimmerSend.gain.linearRampToValueAtTime(0, now + 1.6);
+    }
+  }
+
+  private scheduleTransitionCompletion(
+    outgoing: DeckChain,
+    incoming: DeckChain,
+    nextTrack: Track,
+    isAudition: boolean,
+    delayMs: number
+  ): void {
+    if (this.transitionEndTimer) {
+      clearTimeout(this.transitionEndTimer);
+    }
+    const token = this.mixSeq;
+    this.transitionEndTimer = setTimeout(() => {
+      if (token !== this.mixSeq || this.transitionHeld) return;
+      this.transitionEndTimer = null;
+      this.stopDreamscapePad();
+      outgoing.audio.pause();
+      this.resetDeckAutomation(outgoing, 0, false, 0);
+      this.resetDeckAutomation(
+        incoming,
+        DECK_NOMINAL_GAIN,
+        this.staticIncomingBeatmatchActive,
+        0.04
+      );
+      this.setTransitionCompressorBypass(false);
+
+      if (isAudition) {
+        this.auditionMode = false;
+        this.transitionInProgress = false;
+        this.transitionHeld = false;
+        this.manualMixProgress = null;
+        this.staticIncomingBeatmatchActive = false;
+        this.transitionDurationSec = 0;
+        this.activeRecipe = null;
+        this.outgoingTransitionTrack = null;
+        this.incomingTransitionTrack = null;
+        incoming.audio.pause();
+        this.applyBaseSpeedToElement(incoming.audio);
+        this.emitTelemetryNow();
+        return;
+      }
+
+      this.flushTrackHistory(outgoing.loadedTrack);
+      this.activeDeckId = incoming.id;
+      incoming.peakRms = 0.14;
+      incoming.lowRmsTicks = 0;
+      this.transitionInProgress = false;
+      this.transitionHeld = false;
+      this.manualMixProgress = null;
+      this.staticIncomingBeatmatchActive = false;
+      this.transitionDurationSec = 0;
+      this.activeRecipe = null;
+      this.outgoingTransitionTrack = null;
+      this.incomingTransitionTrack = null;
+      this.prebufferedNextTrackId = null;
+      this.prebufferPromise = null;
+      this.playStartWallMs = Date.now();
+      this.updateMediaSession(nextTrack);
+      this.callbacks.onAdvanceQueue(nextTrack, incoming.audio.currentTime || 0);
+      this.emitTelemetryNow();
+    }, delayMs);
+  }
+
+  private async executeDeckTransition(
+    outgoing: DeckChain,
+    incoming: DeckChain,
+    nextTrack: Track,
+    rawCfg: TransitionConfig,
+    isAudition = false,
+    extra?: { hotDrop?: boolean; preAnnouncedToken?: number }
+  ): Promise<void> {
+    const preAnnounced = extra?.preAnnouncedToken !== undefined;
+    if (!this.ctx || this.transitionInProgress || (!preAnnounced && this.transitionLaunching)) {
+      return;
+    }
+    const token = extra?.preAnnouncedToken ?? ++this.mixSeq;
+    this.transitionLaunching = true;
+
+    const cfg = outgoing.loadedTrack
+      ? this.resolveSafeTransition(outgoing.loadedTrack, nextTrack, rawCfg)
+      : rawCfg;
+    const recipe = inferRecipe(cfg);
+    this.activeRecipe = recipe;
+    this.outgoingTransitionTrack = outgoing.loadedTrack;
+    this.incomingTransitionTrack = nextTrack;
+
+    const url = await this.resolveStreamUrlFn(nextTrack);
+    if (token !== this.mixSeq || !this.transitionLaunching || !this.ctx) return;
+
+    incoming.loadedTrack = nextTrack;
+    incoming.audio.preload = 'auto';
+    const absUrl = new URL(url, window.location.origin).href;
+    if (incoming.audio.src !== absUrl) {
+      incoming.audio.src = url;
+      incoming.audio.load();
+    }
+
+    // Pre-Buffer Gate: wait for Deck B to reach readyState >= 3 (`HAVE_FUTURE_DATA`)
+    await this.waitForFutureDataReady(incoming.audio, preAnnounced ? 2200 : 3200);
+    if (token !== this.mixSeq || !this.transitionLaunching || !this.ctx) return;
+
+    const overlap = Math.max(2.0, Math.min(24, cfg.overlapSeconds || 5));
+    const baseCueIn = Math.max(0, cfg.offsetSeconds > 0 ? cfg.offsetSeconds : (nextTrack.cueIn ?? 0));
+    const inDur =
+      Number.isFinite(incoming.audio.duration) && incoming.audio.duration > 0
+        ? incoming.audio.duration
+        : nextTrack.duration || 0;
+    const inStartOffset =
+      extra?.hotDrop && inDur > 75
+        ? Math.min(28, Math.max(baseCueIn + 12, Number((inDur * 0.18).toFixed(2))))
+        : baseCueIn;
+
+    // Only seek if not already parked near inStartOffset during prebuffer (preserves warm PCM ringbuffer!)
+    if (incoming.audio.readyState >= 1 && Math.abs(incoming.audio.currentTime - inStartOffset) > 0.35) {
+      try {
+        incoming.audio.currentTime = inStartOffset;
+      } catch {
+        // ignore
+      }
+      await this.waitForFutureDataReady(incoming.audio, 1200);
+    }
+    if (token !== this.mixSeq || !this.transitionLaunching || !this.ctx) return;
+
+    const outBpm = outgoing.loadedTrack?.bpm || 120;
+    const inBpm = nextTrack.bpm || 120;
+    const relDelta = Math.abs(outBpm - inBpm) / Math.max(60, outBpm);
+
+    // STRICT ZERO-CRACKLE TIMESTRETCH RULE:
+    // Keep playbackRate = 1.0 locked by default. Never modulate rates dynamically mid-fade.
+    let staticIncomingBeatmatch = false;
+    if (
+      cfg.beatmatch &&
+      relDelta <= 0.03 &&
+      !this.currentDsp?.slowedReverb &&
+      !this.currentDsp?.nightcore
+    ) {
+      staticIncomingBeatmatch = true;
+      incoming.audio.preservesPitch = true;
+      incoming.audio.playbackRate = Math.max(0.97, Math.min(1.03, outBpm / inBpm));
+    } else {
+      this.applyBaseSpeedToElement(incoming.audio);
+    }
+
+    // Instant silent reset (glideSec = 0 => zero pending ramps that could collide with curves!)
+    this.resetDeckAutomation(incoming, MIN_GAIN, staticIncomingBeatmatch, 0);
+
+    // Bypass normalizer compressor during dual-deck overlap so Deck B bass never modulates Deck A vocals!
+    this.setTransitionCompressorBypass(true);
+
+    try {
+      await incoming.audio.play();
+    } catch (err) {
+      this.transitionLaunching = false;
+      this.cancelInFlightTransition();
+      const reason = await this.diagnoseStreamFailure(url, err);
+      this.callbacks.onPlaybackError(nextTrack, reason);
+      return;
+    }
+
+    if (!this.ctx || !this.transitionLaunching || token !== this.mixSeq) {
+      incoming.audio.pause();
+      return;
+    }
+
+    this.transitionLaunching = false;
+    this.transitionInProgress = true;
+    this.transitionHeld = false;
+    this.manualMixProgress = null;
+    this.staticIncomingBeatmatchActive = staticIncomingBeatmatch;
+    this.activeRecipe = recipe;
+    this.outgoingTransitionTrack = outgoing.loadedTrack;
+    this.incomingTransitionTrack = nextTrack;
+
+    const now = this.ctx.currentTime;
+    const outStartGain = Math.max(MIN_GAIN, Math.min(DECK_NOMINAL_GAIN, holdParam(outgoing.gain.gain, now)));
+    incoming.gain.gain.cancelScheduledValues(0);
+    incoming.gain.gain.setValueAtTime(MIN_GAIN, now);
+
+    const t0 = now + 0.025;
+    this.transitionStartCtxTime = t0;
+    this.transitionDurationSec = overlap;
+    const N = CURVE_POINTS;
+    const G = DECK_NOMINAL_GAIN;
+
+    // =========================================================================
+    // 1. STUDIO -4.2dB MIDPOINT S-CURVE CROSSFADE (Zero Clipping & Zero Loudness Dip!)
+    // =========================================================================
+    let outVolCurve: Float32Array;
+    let inVolCurve: Float32Array;
+
+    if (cfg.fxMode === 'vinyl_brake') {
+      const dropFrac = Math.min(0.68, 0.95 / overlap);
+      outVolCurve = makeCurve(N, (p) => {
+        if (p >= dropFrac) return MIN_GAIN;
+        return Math.max(
+          MIN_GAIN,
+          outStartGain * Math.pow(Math.cos(smoothStep(p / dropFrac) * (Math.PI / 2)), 1.25)
+        );
+      });
+      inVolCurve = makeCurve(N, (p) => {
+        const entry = dropFrac * 0.62;
+        if (p < entry) return MIN_GAIN;
+        const local = Math.min(1, (p - entry) / Math.max(0.1, 1 - entry));
+        return Math.max(MIN_GAIN, G * Math.pow(Math.sin(smoothStep(local) * (Math.PI / 2)), 1.2));
+      });
+    } else if (recipe === 'velvet_ethereal_wash') {
+      outVolCurve = makeCurve(N, (p) =>
+        Math.max(MIN_GAIN, outStartGain * Math.pow(Math.cos(smoothStep(p) * (Math.PI / 2)), 1.32))
+      );
+      inVolCurve = makeCurve(N, (p) =>
+        Math.max(MIN_GAIN, G * Math.pow(Math.sin(smoothStep(p) * (Math.PI / 2)), 1.28))
+      );
+    } else if (cfg.volumeCurve === 'linear') {
+      outVolCurve = makeCurve(N, (p) => Math.max(MIN_GAIN, outStartGain * (1 - smoothStep(p))));
+      inVolCurve = makeCurve(N, (p) => Math.max(MIN_GAIN, G * smoothStep(p)));
+    } else if (cfg.volumeCurve === 'fast_cut') {
+      outVolCurve = makeCurve(N, (p) =>
+        p < 0.3
+          ? outStartGain
+          : p > 0.76
+            ? MIN_GAIN
+            : Math.max(
+                MIN_GAIN,
+                outStartGain * Math.pow(Math.cos(smoothStep((p - 0.3) / 0.46) * (Math.PI / 2)), 1.25)
+              )
+      );
+      inVolCurve = makeCurve(N, (p) =>
+        p < 0.3
+          ? Math.max(MIN_GAIN, G * Math.pow(Math.sin(smoothStep(p / 0.3) * (Math.PI / 2)), 1.25))
+          : G
+      );
+    } else if (cfg.volumeCurve === 'full_overlap') {
+      outVolCurve = makeCurve(N, (p) =>
+        p < 0.5
+          ? outStartGain
+          : Math.max(
+              MIN_GAIN,
+              outStartGain * Math.pow(Math.cos(smoothStep((p - 0.5) / 0.5) * (Math.PI / 2)), 1.28)
+            )
+      );
+      inVolCurve = makeCurve(N, (p) =>
+        p < 0.5
+          ? Math.max(MIN_GAIN, G * Math.pow(Math.sin(smoothStep(p / 0.5) * (Math.PI / 2)), 1.28))
+          : G
+      );
+    } else {
+      // Studio -4.2 dB Midpoint S-Curve Window (Pioneer/Xone hybrid equal-power law)
+      outVolCurve = makeCurve(N, (p) =>
+        Math.max(MIN_GAIN, outStartGain * Math.pow(Math.cos(smoothStep(p) * (Math.PI / 2)), 1.28))
+      );
+      inVolCurve = makeCurve(N, (p) =>
+        Math.max(MIN_GAIN, G * Math.pow(Math.sin(smoothStep(p) * (Math.PI / 2)), 1.28))
+      );
+    }
+
+    outgoing.gain.gain.setValueCurveAtTime(outVolCurve, t0, overlap);
+    incoming.gain.gain.setValueCurveAtTime(inVolCurve, t0, overlap);
+
+    // =========================================================================
+    // 2. SUBTLE HARMONIC SUB-BASS HANDOFF (<= 110 Hz, -10 dB — zero vocal hollowing)
+    // =========================================================================
+    holdParam(outgoing.eqLow.gain, now);
+    incoming.eqLow.gain.cancelScheduledValues(0);
+    incoming.eqLow.gain.setValueAtTime(0, now);
+
+    if (cfg.eqMode === 'center_bass_swap') {
+      outgoing.eqLow.frequency.setValueAtTime(110, now);
+      incoming.eqLow.frequency.setValueAtTime(110, now);
+      const outLow = makeCurve(N, (p) => {
+        if (p < 0.34) return 0;
+        if (p > 0.66) return -10;
+        return -10 * smoothStep((p - 0.34) / 0.32);
+      });
+      const inLow = makeCurve(N, (p) => {
+        if (p < 0.34) return -10;
+        if (p > 0.66) return 0;
+        return -10 * (1 - smoothStep((p - 0.34) / 0.32));
+      });
+      outgoing.eqLow.gain.setValueCurveAtTime(outLow, t0, overlap);
+      incoming.eqLow.gain.setValueCurveAtTime(inLow, t0, overlap);
+    } else if (cfg.eqMode === 'smooth_bass_fade') {
+      outgoing.eqLow.gain.setValueCurveAtTime(makeCurve(N, (p) => -9 * smoothStep(p)), t0, overlap);
+      incoming.eqLow.gain.setValueCurveAtTime(makeCurve(N, (p) => -9 * (1 - smoothStep(p))), t0, overlap);
+    } else if (cfg.eqMode === 'high_mid_blend') {
+      holdParam(outgoing.eqMid.gain, now);
+      incoming.eqHigh.gain.cancelScheduledValues(0);
+      incoming.eqHigh.gain.setValueAtTime(0, now);
+      outgoing.eqMid.gain.setValueCurveAtTime(makeCurve(N, (p) => -5 * smoothStep(p)), t0, overlap);
+      incoming.eqHigh.gain.setValueCurveAtTime(makeCurve(N, (p) => -6 * (1 - smoothStep(p))), t0, overlap);
+    }
+
+    // =========================================================================
+    // 3. BUTTERWORTH-SMOOTH DEDICATED FILTER GLIDES (Q = 0.707, zero .type flips!)
+    // =========================================================================
+    if (cfg.fxMode === 'vinyl_brake') {
+      holdParam(outgoing.lpFilter.frequency, now);
+      outgoing.lpFilter.Q.setValueAtTime(0.707, now);
+      outgoing.lpFilter.frequency.setValueAtTime(18000, t0);
+      outgoing.lpFilter.frequency.exponentialRampToValueAtTime(180, t0 + Math.min(overlap, 0.9));
+    } else if (cfg.filterMode === 'low_pass_out') {
+      // Velvet Ethereal Wash: natural warm low-pass glide 18 kHz -> 4.5 kHz (Q = 0.707)
+      const targetLpHz = recipe === 'dreamscape_ambient_bridge' ? 4000 : 4500;
+      holdParam(outgoing.lpFilter.frequency, now);
+      outgoing.lpFilter.Q.setValueAtTime(0.707, now);
+      outgoing.lpFilter.frequency.setValueAtTime(18000, t0);
+      outgoing.lpFilter.frequency.exponentialRampToValueAtTime(targetLpHz, t0 + overlap);
+    } else if (cfg.filterMode === 'high_pass_in') {
+      incoming.hpFilter.frequency.cancelScheduledValues(0);
+      incoming.hpFilter.Q.setValueAtTime(0.707, now);
+      incoming.hpFilter.frequency.setValueAtTime(580, t0);
+      incoming.hpFilter.frequency.exponentialRampToValueAtTime(20, t0 + overlap * 0.85);
+    } else if (cfg.filterMode === 'band_sweep') {
+      holdParam(outgoing.hpFilter.frequency, now);
+      outgoing.hpFilter.Q.setValueAtTime(0.707, now);
+      outgoing.hpFilter.frequency.setValueAtTime(20, t0);
+      outgoing.hpFilter.frequency.exponentialRampToValueAtTime(300, t0 + overlap);
+    }
+
+    // =========================================================================
+    // 4. WHISPER-SILKY SCHROEDER-DIFFUSED SPATIAL FX (ALL WET SENDS <= 0.18)
+    // =========================================================================
+    if (cfg.fxMode === 'shimmer_wash') {
+      holdParam(outgoing.shimmerSend.gain, now);
+      outgoing.shimmerSend.gain.setValueCurveAtTime(
+        makeCurve(N, (p) => Math.min(MAX_REVERB_WET, 0.15 * Math.sin(smoothStep(p) * Math.PI))),
+        t0,
+        overlap
+      );
+    } else if (cfg.fxMode === 'ping_pong_dub') {
+      const beatSec = 60 / Math.max(70, Math.min(175, outBpm));
+      const dottedEighth = Math.max(0.18, Math.min(1.05, beatSec * 0.75));
+      holdParam(outgoing.dubSend.gain, now);
+      outgoing.dubDelayL.delayTime.setValueAtTime(dottedEighth, t0);
+      outgoing.dubDelayR.delayTime.setValueAtTime(dottedEighth, t0);
+      outgoing.dubFeedbackL.gain.setValueAtTime(0.34, t0);
+      outgoing.dubFeedbackR.gain.setValueAtTime(0.34, t0);
+      outgoing.dubSend.gain.setValueCurveAtTime(
+        makeCurve(N, (p) => (p < 0.65 ? Math.sin((p / 0.65) * Math.PI) * 0.18 : 0)),
+        t0,
+        overlap
+      );
+    } else if (cfg.fxMode === 'reverb_wash') {
+      const peakWet = Math.min(MAX_REVERB_WET, recipe === 'air_bridge_lift' ? 0.13 : 0.16);
+      holdParam(outgoing.reverbSend.gain, now);
+      outgoing.reverbSend.gain.setValueCurveAtTime(
+        makeCurve(N, (p) => Math.sin(p * Math.PI) * peakWet),
+        t0,
+        overlap
+      );
+    } else if (cfg.fxMode === 'echo_out') {
+      const beatSec = 60 / Math.max(70, outBpm);
+      holdParam(outgoing.delaySend.gain, now);
+      outgoing.delayNode.delayTime.setValueAtTime(Math.min(1.1, beatSec * 0.5), t0);
+      outgoing.delaySend.gain.setValueCurveAtTime(
+        makeCurve(N, (p) => Math.sin(p * Math.PI) * 0.18),
+        t0,
+        overlap
+      );
+    } else if (cfg.fxMode === 'dreamscape_pad') {
+      this.triggerDreamscapePad(nextTrack.camelotKey ?? outgoing.loadedTrack?.camelotKey, t0, overlap);
+      holdParam(outgoing.shimmerSend.gain, now);
+      outgoing.shimmerSend.gain.setValueCurveAtTime(
+        makeCurve(N, (p) => Math.min(MAX_REVERB_WET, Math.sin(p * Math.PI) * 0.13)),
+        t0,
+        overlap
+      );
+    }
+
+    // Immediately notify store once that transition has begun so DualCoverFusionStage mounts
+    this.emitTelemetryNow();
+
+    this.scheduleTransitionCompletion(outgoing, incoming, nextTrack, isAudition, overlap * 1000 + 50);
+  }
+
+  public async auditionTransition(
+    fromTrack: Track,
+    toTrack: Track,
+    config: TransitionConfig
+  ): Promise<void> {
+    await this.ensureGraphAndUnlockGesture();
+    this.cancelInFlightTransition();
+    this.auditionMode = true;
+
+    const deckA = this.deckA!;
+    const deckB = this.deckB!;
+    this.activeDeckId = 'A';
+
+    const urlA = await this.resolveStreamUrlFn(fromTrack);
+    deckA.loadedTrack = fromTrack;
+    deckA.audio.src = urlA;
+    deckA.audio.load();
+
+    await this.waitForFutureDataReady(deckA.audio, 2400);
+
+    const durA =
+      Number.isFinite(deckA.audio.duration) && deckA.audio.duration > 0
+        ? deckA.audio.duration
+        : fromTrack.duration || 48;
+    const safeCfg = this.resolveSafeTransition(fromTrack, toTrack, config);
+    const triggerA = this.computeTriggerPoint(fromTrack, toTrack, durA, safeCfg);
+    const leadIn = 2.5;
+    const startPos = Math.max(0, triggerA - leadIn);
+
+    void this.prebufferIncomingTrack(toTrack);
+
+    this.resetDeckAutomation(deckA, MIN_GAIN, false, 0);
+    this.resetDeckAutomation(deckB, 0, false, 0);
+    deckA.audio.currentTime = startPos;
+    await deckA.audio.play();
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      holdParam(deckA.gain.gain, now);
+      deckA.gain.gain.linearRampToValueAtTime(DECK_NOMINAL_GAIN, now + MICRO_FADE_SEC);
+    }
+
+    this.transitionEndTimer = setTimeout(() => {
+      if (!this.auditionMode) return;
+      void this.executeDeckTransition(deckA, deckB, toTrack, safeCfg, true);
+    }, leadIn * 1000);
+  }
+
+  public stopAudition(): void {
+    if (!this.auditionMode) return;
+    this.auditionMode = false;
+    this.cancelInFlightTransition();
+    this.deckA?.audio.pause();
+    this.deckB?.audio.pause();
+  }
+
+  public getActiveCurrentTime(): number {
+    if (this.isDirectMode()) {
+      return this.directAudio.currentTime || 0;
+    }
+    if (this.transitionInProgress) {
+      const incoming = this.getInactiveDeck();
+      if (incoming && !incoming.audio.paused && incoming.audio.currentTime > 1.5) {
+        return incoming.audio.currentTime;
+      }
+    }
+    return this.getActiveDeck()?.audio.currentTime ?? 0;
+  }
+
+  public getFrequencyData(): Uint8Array {
+    if (!this.analyser) return this.fftData;
+    this.analyser.getByteFrequencyData(this.fftData);
+    return this.fftData;
+  }
+
+  public getBassEnergy(): number {
+    if (!this.analyser) return 0;
+    this.analyser.getByteFrequencyData(this.fftData);
+    let sum = 0;
+    const bins = Math.min(10, this.fftData.length);
+    for (let i = 0; i < bins; i++) {
+      sum += this.fftData[i] ?? 0;
+    }
+    return sum / (bins * 255);
+  }
+
+  private updateMediaSession(track: Track): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        artwork: [{ src: track.coverUrl, sizes: '512x512', type: 'image/png' }],
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  public bindMediaSessionHandlers(handlers: {
+    onPlay: () => void;
+    onPause: () => void;
+    onPrev: () => void;
+    onNext: () => void;
+    onSeek: (sec: number) => void;
+  }): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler('play', handlers.onPlay);
+      navigator.mediaSession.setActionHandler('pause', handlers.onPause);
+      navigator.mediaSession.setActionHandler('previoustrack', handlers.onPrev);
+      navigator.mediaSession.setActionHandler('nexttrack', handlers.onNext);
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          handlers.onSeek(details.seekTime);
+        }
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emitTelemetryNow(upcomingOverride?: TransitionConfig | null): void {
+    if (this.isDirectMode()) {
+      const cur = this.directAudio.currentTime || 0;
+      const dur =
+        Number.isFinite(this.directAudio.duration) && this.directAudio.duration > 0
+          ? this.directAudio.duration
+          : this.directFallbackTrack?.duration || 0;
+      const isPlaying =
+        !this.directAudio.paused && !this.directAudio.ended && this.directAudio.readyState >= 2;
+      this.callbacks.onTelemetry({
+        currentTime: cur,
+        duration: dur,
+        isPlaying,
+        isBuffering: this.isBuffering,
+        activeDeck: 'A',
+        isTransitioning: false,
+        transitionHeld: false,
+        transitionProgress: 0,
+        activeRecipe: null,
+        outgoingTrack: null,
+        incomingTrack: null,
+        upcomingTransition: null,
+      });
+      return;
+    }
+
+    const active = this.getActiveDeck();
+    if (!active) return;
+    const cur = active.audio.currentTime || 0;
+    const decodedDur =
+      Number.isFinite(active.audio.duration) && active.audio.duration > 0
+        ? active.audio.duration
+        : 0;
+    const dur = decodedDur || active.loadedTrack?.duration || 0;
+    const isTrulyPlaying =
+      (!active.audio.paused && !active.audio.ended && active.audio.readyState >= 2) ||
+      this.transitionInProgress ||
+      this.transitionLaunching;
+
+    const snap = this.getLiveTransitionSnapshot();
+    this.callbacks.onTelemetry({
+      currentTime: cur,
+      duration: dur,
+      isPlaying: isTrulyPlaying,
+      isBuffering: this.isBuffering,
+      activeDeck: this.activeDeckId,
+      isTransitioning: this.transitionInProgress || this.transitionLaunching,
+      transitionHeld: this.transitionHeld,
+      transitionProgress: snap.progress,
+      activeRecipe: this.activeRecipe,
+      outgoingTrack: this.outgoingTransitionTrack,
+      incomingTrack: this.incomingTransitionTrack,
+      upcomingTransition: upcomingOverride ?? null,
+    });
+  }
+
+  private startTelemetryLoop(): void {
+    let lastSchedulerTick = 0;
+    let lastStoreTick = 0;
+    let prevIsPlaying = false;
+    let prevIsTransitioning = false;
+    let prevIsBuffering = false;
+
+    const runSchedulerStep = (ts: number) => {
+      // High-accuracy scheduler runs strictly at ~12.5 Hz (every 80ms) both in foreground (rAF)
+      // AND in background tabs (unthrottled Web Worker heartbeat) so DJ crossfades, A-B Loop,
+      // SponsorBlock auto-skip, and timers NEVER freeze when switching browser tabs!
+      if (ts - lastSchedulerTick < 80) return;
+      lastSchedulerTick = ts;
+
+      if (this.auditionMode) return;
+
+      if (this.isDirectMode()) {
+        if (ts - lastStoreTick >= 250) {
+          lastStoreTick = ts;
+          this.emitTelemetryNow();
+        }
+        return;
+      }
+
+      const active = this.getActiveDeck();
+      if (!active) return;
+
+      const cur = active.audio.currentTime || 0;
+      const decodedDur =
+        Number.isFinite(active.audio.duration) && active.audio.duration > 0
+          ? active.audio.duration
+          : 0;
+      const isTrulyPlaying =
+        (!active.audio.paused && !active.audio.ended && active.audio.readyState >= 2) ||
+        this.transitionInProgress;
+
+      // Track song body peak RMS (15%..80%) so real-time fade-out sensor adapts to each track's mastering level
+      let liveRms = 0;
+      if (isTrulyPlaying && !this.transitionInProgress && decodedDur > 30) {
+        liveRms = this.sampleDeckPreFaderRms(active);
+        if (cur > decodedDur * 0.15 && cur < decodedDur * 0.80 && liveRms > active.peakRms) {
+          active.peakRms = Math.min(0.65, liveRms);
+        }
+      }
+
+      const nextCtx = this.callbacks.getNextContext();
+      const activeTrackKey = active.loadedTrack?.id || active.loadedTrack?.streamId || null;
+      if (activeTrackKey !== this.lastTrackedTrackKey) {
+        this.lastTrackedTrackKey = activeTrackKey;
+        this.skippedSponsorKeys.clear();
+      }
+
+      // 1. Seamless A-B Section Loop Trainer ([A -> B])
+      const ab = nextCtx.abLoop;
+      const abActive = Boolean(ab && ab.end !== null && ab.end > ab.start + 0.5);
+      if (
+        isTrulyPlaying &&
+        !this.transitionInProgress &&
+        !this.transitionLaunching &&
+        ab &&
+        ab.end !== null &&
+        ab.end > ab.start + 0.5
+      ) {
+        if (cur >= ab.end - 0.06 && Date.now() - this.lastLoopSeekWallMs > 280) {
+          this.lastLoopSeekWallMs = Date.now();
+          this.seek(ab.start);
+          return;
+        }
+      }
+
+      // 2. SponsorBlock Non-Music / Intro / Skit Auto-Skip
+      if (
+        isTrulyPlaying &&
+        !abActive &&
+        !this.transitionInProgress &&
+        !this.transitionLaunching &&
+        nextCtx.sponsorBlockEnabled &&
+        nextCtx.sponsorSegments &&
+        nextCtx.sponsorSegments.length > 0 &&
+        activeTrackKey
+      ) {
+        for (const seg of nextCtx.sponsorSegments) {
+          if (cur >= seg.start && cur < seg.end - 0.65) {
+            const skipKey = `${activeTrackKey}:${seg.start.toFixed(1)}-${seg.end.toFixed(1)}`;
+            if (!this.skippedSponsorKeys.has(skipKey)) {
+              this.skippedSponsorKeys.add(skipKey);
+              const isOutroSegment = decodedDur > 25 && seg.end >= decodedDur - 3.5;
+              if (isOutroSegment && nextCtx.nextTrack && nextCtx.mixMode && active.loadedTrack) {
+                const incoming = this.getInactiveDeck();
+                if (incoming) {
+                  const outroCfg = this.resolveSafeTransition(
+                    active.loadedTrack,
+                    nextCtx.nextTrack,
+                    nextCtx.transition
+                  );
+                  this.callbacks.onSponsorSkipped?.(seg);
+                  void this.executeDeckTransition(
+                    active,
+                    incoming,
+                    nextCtx.nextTrack,
+                    outroCfg,
+                    false
+                  );
+                  return;
+                }
+              }
+              const targetSec =
+                decodedDur > 0 ? Math.min(decodedDur - 0.4, seg.end + 0.05) : seg.end + 0.05;
+              this.seek(targetSec);
+              this.callbacks.onSponsorSkipped?.(seg);
+              return;
+            }
+          }
+        }
+      }
+
+      const effectiveTransition =
+        !abActive && nextCtx.mixMode && nextCtx.nextTrack && active.loadedTrack
+          ? this.resolveSafeTransition(active.loadedTrack, nextCtx.nextTrack, nextCtx.transition)
+          : null;
+
+      this.nearTransitionWindow = false;
+
+      if (
+        isTrulyPlaying &&
+        !this.transitionInProgress &&
+        !this.transitionLaunching &&
+        nextCtx.nextTrack &&
+        effectiveTransition &&
+        cur > 1.5 &&
+        decodedDur > effectiveTransition.overlapSeconds + 6
+      ) {
+        const triggerPoint = this.computeTriggerPoint(
+          active.loadedTrack,
+          nextCtx.nextTrack,
+          decodedDur,
+          effectiveTransition
+        );
+        const remainingToTrigger = triggerPoint - cur;
+        const cueOut = this.getEffectiveCueOut(active.loadedTrack, decodedDur);
+        const remainingToCueOut = cueOut - cur;
+
+        if (remainingToTrigger <= 30 || cur >= decodedDur * 0.78) {
+          this.nearTransitionWindow = true;
+        }
+
+        // Pre-load Deck B early (at 76% of song or 26s before trigger) so even early fade-out tracks are 100% ready!
+        if (
+          (remainingToCueOut <= 28 || remainingToTrigger <= 24 || (decodedDur > 55 && cur >= decodedDur * 0.76)) &&
+          remainingToTrigger > -2
+        ) {
+          void this.prebufferIncomingTrack(nextCtx.nextTrack);
+        }
+
+        // Real-Time Musical Fade-Out Sensor (strictly in final 20% / last 28s so mid-song bridges are 100% protected):
+        // If Track A genuinely fades below 24% (-12 dB) of its body peak for >= ~560ms, launch mix immediately
+        // while warm musical tail is still audible — NEVER wait for dead silence!
+        let liveFadeDetected = false;
+        const fadeZoneStart = Math.max(decodedDur * 0.80, decodedDur - 28);
+        if (decodedDur > 55 && cur >= fadeZoneStart) {
+          const fadeFloor = Math.max(0.020, Math.min(0.052, (active.peakRms || 0.16) * 0.24));
+          if (liveRms < fadeFloor) {
+            active.lowRmsTicks += 1;
+          } else if (liveRms > fadeFloor * 1.25) {
+            active.lowRmsTicks = Math.max(0, active.lowRmsTicks - 2);
+          }
+          if (active.lowRmsTicks >= 7) {
+            liveFadeDetected = true;
+          }
+        } else {
+          active.lowRmsTicks = 0;
+        }
+
+        if ((remainingToTrigger <= 0.16 || liveFadeDetected) && !nextCtx.sleepEndOfTrack) {
+          const incoming = this.getInactiveDeck();
+          if (incoming) {
+            const alreadyPrebuffered = incoming.loadedTrack?.id === nextCtx.nextTrack.id;
+            if (
+              !alreadyPrebuffered ||
+              incoming.audio.readyState >= 3 ||
+              remainingToCueOut <= 1.2 ||
+              liveFadeDetected
+            ) {
+              active.lowRmsTicks = 0;
+              void this.executeDeckTransition(
+                active,
+                incoming,
+                nextCtx.nextTrack,
+                effectiveTransition,
+                false
+              );
+            }
+          }
+        }
+      }
+
+      const stateChanged =
+        prevIsPlaying !== isTrulyPlaying ||
+        prevIsTransitioning !== this.transitionInProgress ||
+        prevIsBuffering !== this.isBuffering;
+
+      if (stateChanged || ts - lastStoreTick >= 250) {
+        lastStoreTick = ts;
+        prevIsPlaying = isTrulyPlaying;
+        prevIsTransitioning = this.transitionInProgress;
+        prevIsBuffering = this.isBuffering;
+        this.emitTelemetryNow(effectiveTransition);
+      }
+    };
+
+    const rafLoop = (ts: number) => {
+      this.rafId = requestAnimationFrame(rafLoop);
+      runSchedulerStep(ts);
+    };
+    this.rafId = requestAnimationFrame(rafLoop);
+
+    // Unthrottled background Web Worker heartbeat keeps scheduler alive at 10 Hz when tab is hidden
+    try {
+      if (typeof Worker !== 'undefined') {
+        const blob = new Blob(['setInterval(function(){postMessage(0);},100);'], {
+          type: 'application/javascript',
+        });
+        this.bgHeartbeatUrl = URL.createObjectURL(blob);
+        this.bgHeartbeatWorker = new Worker(this.bgHeartbeatUrl);
+        this.bgHeartbeatWorker.onmessage = () => {
+          if (typeof document !== 'undefined' && document.hidden) {
+            runSchedulerStep(performance.now());
+          }
+        };
+      }
+    } catch {
+      // Fallback if Worker CSP restricted
+    }
+  }
+
+  public destroy(): void {
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    if (this.bgHeartbeatWorker) {
+      this.bgHeartbeatWorker.terminate();
+      this.bgHeartbeatWorker = null;
+    }
+    if (this.bgHeartbeatUrl) {
+      URL.revokeObjectURL(this.bgHeartbeatUrl);
+      this.bgHeartbeatUrl = null;
+    }
+    try {
+      this.spatialPanLfo?.stop();
+      this.spatialShadowLfo?.stop();
+    } catch {
+      // ignore
+    }
+    this.clearMicroTimers();
+    this.cancelInFlightTransition();
+    this.directAudio.pause();
+    this.deckA?.audio.pause();
+    this.deckB?.audio.pause();
+    void this.ctx?.close();
+  }
+}

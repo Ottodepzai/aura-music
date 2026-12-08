@@ -1,0 +1,70 @@
+import type { LibraryBackupPayload, SystemStorageStatus } from '@auramix/shared';
+import { Hono } from 'hono';
+import { appVersion } from '../appVersion.js';
+import {
+  AURAMIX_DATA_DIR,
+  exportFullLibraryBackup,
+  importFullLibraryBackup,
+  listFavoriteTracks,
+  listPlaylists,
+} from '../db/sqlite.js';
+import {
+  AUDIO_CACHE_DIR,
+  clearAudioDiskCache,
+  getAudioCacheStats,
+} from '../services/audioDiskCache.js';
+import { forceUpdateYtDlpBinary, getYtDlpVersionInfo } from '../services/youtube.js';
+
+export const systemRoutes = new Hono();
+
+systemRoutes.get('/status', async (c) => {
+  const cache = getAudioCacheStats();
+  const ytdlp = await getYtDlpVersionInfo();
+  const payload: SystemStorageStatus = {
+    appVersion,
+    isDesktop: process.env.AURAMIX_DESKTOP === '1',
+    dataDir: AURAMIX_DATA_DIR,
+    audioCacheDir: AUDIO_CACHE_DIR,
+    audioCacheFiles: cache.files,
+    audioCacheBytes: cache.bytes,
+    ytDlpRunner: ytdlp.runner,
+    ytDlpVersion: ytdlp.version,
+  };
+  return c.json(payload);
+});
+
+systemRoutes.post('/clear-cache', (c) => {
+  const res = clearAudioDiskCache();
+  return c.json({ ok: true, ...res });
+});
+
+systemRoutes.post('/update-extractor', async (c) => {
+  const res = await forceUpdateYtDlpBinary();
+  return c.json(res, res.ok ? 200 : 502);
+});
+
+systemRoutes.get('/backup', (c) => {
+  const backup = exportFullLibraryBackup(appVersion);
+  return c.json(backup);
+});
+
+systemRoutes.post('/restore', async (c) => {
+  try {
+    const body = (await c.req.json()) as LibraryBackupPayload;
+    if (!body || (!Array.isArray(body.playlists) && !Array.isArray(body.favorites))) {
+      return c.json({ error: 'Invalid backup JSON file' }, 400);
+    }
+    const report = importFullLibraryBackup(body);
+    return c.json({
+      ok: true,
+      ...report,
+      playlists: listPlaylists(),
+      favorites: listFavoriteTracks(),
+    });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : 'Failed to restore backup' },
+      500
+    );
+  }
+});
