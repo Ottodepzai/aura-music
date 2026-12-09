@@ -26,6 +26,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AUTOEQ_HEADPHONE_CURVES } from '../audio/DualDeckAudioEngine';
 import { EQ_PRESETS, useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { formatDuration } from './CamelotPill';
 
 const FREQ_LABELS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'] as const;
@@ -154,6 +155,7 @@ export const DspVibePopover: React.FC = () => {
     discordStatus,
     setDiscordStatus,
     showToast,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       dspPopoverOpen: s.dspPopoverOpen,
@@ -176,6 +178,7 @@ export const DspVibePopover: React.FC = () => {
       discordStatus: s.discordStatus,
       setDiscordStatus: s.setDiscordStatus,
       showToast: s.showToast,
+      language: s.language,
     }))
   );
 
@@ -277,25 +280,33 @@ export const DspVibePopover: React.FC = () => {
   return (
     <div
       data-testid="studio-fx-modal"
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 select-none"
       onClick={() => setDspPopoverOpen(false)}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[min(780px,calc(100vw-20px))] max-h-[calc(100vh-48px)] bg-[#0E0E12] border border-white/10 rounded-3xl shadow-[0_32px_90px_-12px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden"
+        className="w-[min(780px,calc(100vw-16px))] max-h-[90dvh] bg-[#0E0E12] border border-white/10 rounded-3xl shadow-[0_32px_90px_-12px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden"
       >
         {/* Top Studio Bar */}
-        <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center">
+        <div className="px-4 sm:px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center shrink-0">
               <Sliders className="w-4.5 h-4.5 text-white" />
             </div>
-            <div>
-              <h2 className="font-display text-base font-bold text-white leading-tight">
-                Playback FX, 8D Spatial &amp; Discord Rich Presence
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-bold text-white leading-tight truncate">
+                {tx(
+                  language,
+                  'Bàn Hiệu Ứng DSP, 8D Spatial & Discord Rich Presence',
+                  'Playback FX, 8D Spatial & Discord Rich Presence'
+                )}
               </h2>
-              <p className="text-[11.5px] text-zinc-400">
-                Studio 10-band curve, AutoEq, 8D head-shadow rotation, 4-space Reverb, Delay &amp; Discord IPC
+              <p className="text-[11px] text-zinc-400 truncate">
+                {tx(
+                  language,
+                  'EQ 10 dải, AutoEq tai nghe, âm thanh xoay 8D, Reverb 4 không gian, Delay & Discord IPC',
+                  'Studio 10-band curve, AutoEq, 8D head-shadow rotation, 4-space Reverb, Delay & Discord IPC'
+                )}
               </p>
             </div>
           </div>
@@ -310,7 +321,7 @@ export const DspVibePopover: React.FC = () => {
                   activeTab === 'fx' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Playback &amp; 8D FX
+                {tx(language, 'Âm thanh & 8D', 'Playback & 8D FX')}
               </button>
               <button
                 type="button"
@@ -359,7 +370,11 @@ export const DspVibePopover: React.FC = () => {
                     <div>
                       <div className="text-sm font-bold text-white">Equalizer</div>
                       <div className="text-xs text-zinc-400">
-                        Shape the sound with a ten-band curve
+                        {tx(
+                          language,
+                          'Tinh chỉnh sắc thái âm thanh với đường cong 10 dải tần',
+                          'Shape the sound with a ten-band curve'
+                        )}
                       </div>
                     </div>
                   </div>
@@ -539,9 +554,13 @@ export const DspVibePopover: React.FC = () => {
                   <div className="flex items-center gap-3">
                     <Headphones className="w-5 h-5 text-zinc-200 shrink-0" />
                     <div>
-                      <div className="text-sm font-bold text-white">8D audio</div>
+                      <div className="text-sm font-bold text-white">8D Audio</div>
                       <div className="text-xs text-zinc-400">
-                        Rotating stereo sound. Best with headphones.
+                        {tx(
+                          language,
+                          'Âm thanh vòm xoay quanh đầu (hoạt động cả khi chạy nền). Nghe hay nhất với tai nghe.',
+                          'Rotating stereo sound (stays active in background). Best with headphones.'
+                        )}
                       </div>
                     </div>
                   </div>
@@ -851,7 +870,11 @@ export const DspVibePopover: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Tự động hiển thị bài hát đang nghe, ảnh bìa album, thanh thời gian thực và trạng thái DJ Mixing lên hồ sơ Discord Desktop của bạn.
+                    {tx(
+                      language,
+                      'Tự động hiển thị bài hát đang nghe, ảnh bìa album, thanh thời gian thực và trạng thái DJ Mixing lên hồ sơ Discord Desktop của bạn.',
+                      'Automatically broadcasts your active song, album artwork, real-time progress bar, and DJ Mixing state to your Discord Desktop profile.'
+                    )}
                   </p>
                 </div>
 

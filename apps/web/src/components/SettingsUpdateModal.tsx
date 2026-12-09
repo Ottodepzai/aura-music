@@ -10,6 +10,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Globe,
   HardDrive,
   Keyboard,
   Loader2,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -27,6 +29,7 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore, type SettingsModalTab } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
@@ -99,6 +102,9 @@ export const SettingsUpdateModal: React.FC = () => {
     fetchPlaylists,
     fetchFavorites,
     showToast,
+    language,
+    setLanguage,
+    setMobileConnectOpen,
   } = useAuraStore(
     useShallow((s) => ({
       open: s.settingsModalOpen,
@@ -119,6 +125,9 @@ export const SettingsUpdateModal: React.FC = () => {
       fetchPlaylists: s.fetchPlaylists,
       fetchFavorites: s.fetchFavorites,
       showToast: s.showToast,
+      language: s.language,
+      setLanguage: s.setLanguage,
+      setMobileConnectOpen: s.setMobileConnectOpen,
     }))
   );
 
@@ -181,14 +190,35 @@ export const SettingsUpdateModal: React.FC = () => {
       const st = (await resp.json()) as AppUpdateStatus;
       setUpdateStatus(st);
       if (st.phase === 'available' || st.phase === 'downloading' || st.phase === 'downloaded') {
-        showToast(`Đã tìm thấy bản cập nhật mới v${st.availableVersion}!`);
+        showToast(
+          tx(
+            language,
+            `Đã tìm thấy bản cập nhật mới v${st.availableVersion}!`,
+            `Found new update v${st.availableVersion}!`
+          )
+        );
       } else if (st.phase === 'not-available') {
-        showToast('Ứng dụng đang ở phiên bản mới nhất!');
+        showToast(
+          tx(
+            language,
+            'Ứng dụng đang ở phiên bản mới nhất!',
+            'You are already on the latest version!'
+          )
+        );
       } else if (st.phase === 'error') {
-        showToast(st.errorMessage || 'Không thể kiểm tra cập nhật.');
+        showToast(
+          st.errorMessage ||
+            tx(language, 'Không thể kiểm tra cập nhật.', 'Could not check for updates.')
+        );
       }
     } catch {
-      showToast('Không thể kết nối tới máy chủ cập nhật');
+      showToast(
+        tx(
+          language,
+          'Không thể kết nối tới máy chủ cập nhật',
+          'Could not connect to the update server'
+        )
+      );
     } finally {
       setCheckingUpdate(false);
     }
@@ -336,10 +366,26 @@ export const SettingsUpdateModal: React.FC = () => {
   };
 
   const tabs: Array<{ id: SettingsModalTab; label: string; icon: React.ReactNode }> = [
-    { id: 'updater', label: 'Cập nhật tự động', icon: <RefreshCw className="w-3.5 h-3.5" /> },
-    { id: 'plugins', label: 'Tiện ích (Plugins)', icon: <Puzzle className="w-3.5 h-3.5" /> },
-    { id: 'backup', label: 'Sao lưu & Bộ nhớ', icon: <Database className="w-3.5 h-3.5" /> },
-    { id: 'shortcuts', label: 'Phím tắt', icon: <Keyboard className="w-3.5 h-3.5" /> },
+    {
+      id: 'updater',
+      label: tx(language, 'Cập nhật & Ngôn ngữ', 'Updates & Language'),
+      icon: <RefreshCw className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'plugins',
+      label: tx(language, 'Tiện ích (Plugins)', 'Smart Plugins'),
+      icon: <Puzzle className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'backup',
+      label: tx(language, 'Sao lưu & Bộ nhớ', 'Backup & Storage'),
+      icon: <Database className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'shortcuts',
+      label: tx(language, 'Phím tắt', 'Shortcuts'),
+      icon: <Keyboard className="w-3.5 h-3.5" />,
+    },
   ];
 
   const appVer = updateStatus?.appVersion || storageStatus?.appVersion;
@@ -347,40 +393,85 @@ export const SettingsUpdateModal: React.FC = () => {
   const phase = updateStatus?.phase ?? 'idle';
   const checking = checkingUpdate || phase === 'checking';
   const titles = {
-    idle: updateStatus?.feedTarget ? 'Sẵn sàng kiểm tra cập nhật' : 'Chọn nguồn cập nhật',
-    checking: 'Đang kiểm tra phiên bản…',
-    'not-available': 'Bạn đang dùng phiên bản mới nhất',
-    available: `Có bản cập nhật v${updateStatus?.availableVersion}`,
-    downloading: `Đang tải v${updateStatus?.availableVersion}`,
-    downloaded: `Bản v${updateStatus?.availableVersion} đã sẵn sàng cài đặt`,
-    error: 'Chưa thể cập nhật AuraMix',
+    idle: updateStatus?.feedTarget
+      ? tx(language, 'Sẵn sàng kiểm tra cập nhật', 'Ready to check for updates')
+      : tx(language, 'Chọn nguồn cập nhật', 'Configure update source'),
+    checking: tx(language, 'Đang kiểm tra phiên bản…', 'Checking for updates…'),
+    'not-available': tx(language, 'Bạn đang dùng phiên bản mới nhất', 'AuraMix is up to date'),
+    available: tx(
+      language,
+      `Có bản cập nhật v${updateStatus?.availableVersion}`,
+      `Update v${updateStatus?.availableVersion} is available`
+    ),
+    downloading: tx(
+      language,
+      `Đang tải v${updateStatus?.availableVersion}`,
+      `Downloading v${updateStatus?.availableVersion}`
+    ),
+    downloaded: tx(
+      language,
+      `Bản v${updateStatus?.availableVersion} đã sẵn sàng cài đặt`,
+      `v${updateStatus?.availableVersion} is ready to install`
+    ),
+    error: tx(language, 'Chưa thể cập nhật AuraMix', 'Update check encountered an issue'),
   };
   let releasePage = '';
-  try { releasePage = getReleasePage(feedProviderInput, feedTargetInput); } catch { /* incomplete draft */ }
-  const detail = phase === 'error' ? updateStatus?.errorMessage
-    : !updateStatus?.feedTarget ? 'Nhập tên kho GitHub ở mục Nguồn cập nhật rồi bấm Lưu.'
-    : phase === 'downloaded' && updateStatus.autoInstallOnQuit ? 'Bạn có thể cài ngay hoặc thoát hẳn AuraMix để tự cài.'
-    : checking ? updateStatus.feedTarget
-    : updateStatus.lastCheckedAt ? `Kiểm tra gần nhất lúc ${new Date(updateStatus.lastCheckedAt).toLocaleString('vi-VN')}`
-    : isDesktop ? 'AuraMix kiểm tra khi mở và lặp lại mỗi 30 phút.' : 'Kiểm tra bản phát hành dành cho Windows.';
-
+  try {
+    releasePage = getReleasePage(feedProviderInput, feedTargetInput);
+  } catch {
+    /* incomplete draft */
+  }
+  const detail =
+    phase === 'error'
+      ? updateStatus?.errorMessage
+      : !updateStatus?.feedTarget
+        ? tx(
+            language,
+            'Nhập tên kho GitHub ở mục Nguồn cập nhật rồi bấm Lưu.',
+            'Enter a GitHub repository in Update Source below and click Save.'
+          )
+        : phase === 'downloaded' && updateStatus.autoInstallOnQuit
+          ? tx(
+              language,
+              'Bạn có thể cài ngay hoặc thoát hẳn AuraMix để tự cài.',
+              'Install & restart now, or quit AuraMix to update automatically.'
+            )
+          : checking
+            ? updateStatus.feedTarget
+            : updateStatus.lastCheckedAt
+              ? tx(
+                  language,
+                  `Kiểm tra gần nhất lúc ${new Date(updateStatus.lastCheckedAt).toLocaleString('vi-VN')}`,
+                  `Last checked at ${new Date(updateStatus.lastCheckedAt).toLocaleString('en-US')}`
+                )
+              : isDesktop
+                ? tx(
+                    language,
+                    'AuraMix tự kiểm tra khi mở và lặp lại mỗi 30 phút.',
+                    'AuraMix checks on launch and every 30 minutes automatically.'
+                  )
+                : tx(
+                    language,
+                    'Đang chạy chế độ Web / Di động PWA (iOS & Android).',
+                    'Running in Web / Mobile PWA mode (iOS & Android).'
+                  );
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5 select-none"
       onClick={() => setOpen(false)}
     >
       <div
         data-testid="settings-update-modal"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[88vh] bg-[#0D0D12] border border-white/[0.1] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[90dvh] bg-[#0D0D12] border border-white/[0.1] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
-        <div className="px-5 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-display font-extrabold text-base sm:text-lg text-white">
-                AuraMix Studio Hub &amp; Auto-Update
+        <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display font-extrabold text-sm sm:text-lg text-white">
+                {tx(language, 'Cài đặt AuraMix & Cập nhật', 'AuraMix Studio Hub & Auto-Update')}
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-[10.5px] font-mono-dsp text-[var(--aura-accent)]">
                 {appVer ? `v${appVer}` : '…'}
@@ -392,12 +483,15 @@ export const SettingsUpdateModal: React.FC = () => {
                     : 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
                 }`}
               >
-                {isDesktop ? 'Desktop Native (.exe)' : 'Web / PWA Engine'}
+                {isDesktop ? 'Desktop Native (.exe)' : 'Web / Mobile PWA'}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              Quản lý tự động cập nhật đa thiết bị, tiện ích SponsorBlock, sao lưu dữ liệu &amp; phím
-              tắt
+            <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+              {tx(
+                language,
+                'Ngôn ngữ Tiếng Việt / English, kết nối iOS & Android, tự động cập nhật & sao lưu',
+                'Vietnamese / English language, iOS & Android QR connect, auto-update & backup'
+              )}
             </p>
           </div>
 
@@ -432,9 +526,68 @@ export const SettingsUpdateModal: React.FC = () => {
         </div>
 
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {tab === 'updater' && (
             <>
+              {/* Bilingual Language Switcher + Mobile iOS/Android QR Quick Card */}
+              <div className="p-4 rounded-2xl bg-[#14141A] border border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
+                    <Globe className="w-4.5 h-4.5 text-[var(--aura-accent)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-[13px] font-bold text-white">
+                      {tx(language, 'Ngôn ngữ giao diện & Di động', 'Interface Language & Mobile App')}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {tx(
+                        language,
+                        'Chuyển đổi tức thì Tiếng Việt / English và mở mã QR cho iOS & Android',
+                        'Switch instantly between Tiếng Việt / English and open iOS & Android QR'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="inline-flex p-1 rounded-xl bg-[#1C1C24] border border-white/10">
+                    <button
+                      type="button"
+                      data-testid="settings-lang-vi"
+                      onClick={() => setLanguage('vi')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        language === 'vi' ? 'bg-white text-black shadow' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Tiếng Việt
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-lang-en"
+                      onClick={() => setLanguage('en')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        language === 'en' ? 'bg-white text-black shadow' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      English
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="settings-open-mobile-qr-btn"
+                    onClick={() => {
+                      setOpen(false);
+                      setMobileConnectOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{tx(language, 'QR iOS / Android', 'iOS / Android QR')}</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Current Update Status Card */}
               <div className="p-4 rounded-2xl bg-gradient-to-br from-[#161822] to-[#111116] border border-white/[0.09] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -462,7 +615,9 @@ export const SettingsUpdateModal: React.FC = () => {
                         className="px-4 py-2 rounded-full bg-emerald-400 hover:bg-emerald-300 text-black font-extrabold text-xs inline-flex items-center gap-1.5 shadow-lg transition"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Cài đặt &amp; Khởi động lại</span>
+                        <span>
+                          {tx(language, 'Cài đặt & Khởi động lại', 'Install & Restart')}
+                        </span>
                       </button>
                     ) : updateStatus?.phase === 'available' ? (
                       <button
@@ -471,7 +626,11 @@ export const SettingsUpdateModal: React.FC = () => {
                         className="px-4 py-2 rounded-full bg-white hover:bg-zinc-100 text-black font-bold text-xs inline-flex items-center gap-1.5 shadow transition"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>{isDesktop ? 'Tải bản cập nhật' : 'Mở trang tải bản Windows'}</span>
+                        <span>
+                          {isDesktop
+                            ? tx(language, 'Tải bản cập nhật', 'Download Update')
+                            : tx(language, 'Mở trang tải bản Windows', 'Open Windows Release')}
+                        </span>
                       </button>
                     ) : (
                       <button
@@ -484,7 +643,7 @@ export const SettingsUpdateModal: React.FC = () => {
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
                         />
-                        <span>Kiểm tra cập nhật</span>
+                        <span>{tx(language, 'Kiểm tra cập nhật', 'Check for Updates')}</span>
                       </button>
                     )}
                   </div>
@@ -529,19 +688,29 @@ export const SettingsUpdateModal: React.FC = () => {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold text-white">
-                      Nguồn cập nhật
+                      {tx(language, 'Nguồn cập nhật', 'Update Source')}
                     </div>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
                       {feedProviderInput === 'github'
-                        ? 'Dùng kho GitHub công khai nơi bạn đăng bản phát hành AuraMix.'
-                        : 'Nhập địa chỉ thư mục chứa latest.yml trên máy chủ cập nhật.'}
+                        ? tx(
+                            language,
+                            'Dùng kho GitHub công khai nơi đăng bản phát hành AuraMix.',
+                            'Public GitHub repository hosting official AuraMix releases.'
+                          )
+                        : tx(
+                            language,
+                            'Nhập địa chỉ thư mục chứa latest.yml trên máy chủ cập nhật.',
+                            'Custom server URL hosting latest.yml and installer assets.'
+                          )}
                     </p>
                   </div>
                   {releasePage && (
                     <a href={releasePage} target="_blank" rel="noopener noreferrer"
                       className="text-xs text-emerald-300 inline-flex items-center gap-1.5">
                       <ExternalLink className="w-3.5 h-3.5" />
-                      {feedProviderInput === 'github' ? 'Mở GitHub Releases' : 'Mở Web Portal'}
+                      {feedProviderInput === 'github'
+                        ? tx(language, 'Mở GitHub Releases', 'Open GitHub Releases')
+                        : tx(language, 'Mở Web Portal', 'Open Web Portal')}
                     </a>
                   )}
                 </div>
@@ -586,7 +755,7 @@ export const SettingsUpdateModal: React.FC = () => {
                         }
                         className="rounded accent-white"
                       />
-                      <span>Tự tải nền</span>
+                      <span>{tx(language, 'Tự tải nền', 'Auto-download')}</span>
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -597,7 +766,7 @@ export const SettingsUpdateModal: React.FC = () => {
                         }
                         className="rounded accent-white"
                       />
-                      <span>Tự cài khi thoát app</span>
+                      <span>{tx(language, 'Tự cài khi thoát app', 'Auto-install on quit')}</span>
                     </label>
                   </div>}
 
@@ -611,7 +780,7 @@ export const SettingsUpdateModal: React.FC = () => {
                     }
                     className="px-3.5 py-1.5 rounded-xl bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-xs font-semibold text-white transition"
                   >
-                    Lưu nguồn cập nhật
+                    {tx(language, 'Lưu nguồn cập nhật', 'Save Update Source')}
                   </button>
                 </div>
               </div>
@@ -620,14 +789,23 @@ export const SettingsUpdateModal: React.FC = () => {
               <div className="p-4 rounded-2xl bg-[#14141A] border border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <span>Bộ giải mã luồng nhạc YouTube (yt-dlp Core)</span>
+                    <span>
+                      {tx(
+                        language,
+                        'Bộ giải mã luồng nhạc YouTube (yt-dlp Core)',
+                        'YouTube Audio Stream Extractor (yt-dlp Core)'
+                      )}
+                    </span>
                     <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] font-mono-dsp text-emerald-300">
                       {storageStatus?.ytDlpVersion || 'Active'}
                     </span>
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Tự động cập nhật lõi giải mã âm thanh độc lập giúp phát nhạc luôn mượt kể cả
-                    khi YouTube đổi thuật toán
+                    {tx(
+                      language,
+                      'Tự động cập nhật lõi giải mã âm thanh độc lập giúp phát nhạc luôn mượt kể cả khi YouTube đổi thuật toán',
+                      'Independently updates the audio extractor binary so streaming & downloads stay reliable'
+                    )}
                   </p>
                 </div>
 
@@ -642,7 +820,7 @@ export const SettingsUpdateModal: React.FC = () => {
                   ) : (
                     <Download className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
                   )}
-                  <span>Cập nhật lõi giải mã</span>
+                  <span>{tx(language, 'Cập nhật lõi giải mã', 'Update Extractor')}</span>
                 </button>
               </div>
             </>
@@ -654,7 +832,11 @@ export const SettingsUpdateModal: React.FC = () => {
                 icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}
                 title="SponsorBlock Auto-Skip"
                 badge="sponsor.ajay.app"
-                description="Tự động phát hiện và tua qua đoạn hội thoại đầu MV, quảng cáo hoặc đoạn trống cuối video YouTube (hiển thị vạch xanh lá trên thanh tiến trình)."
+                description={tx(
+                  language,
+                  'Tự động phát hiện và tua qua đoạn hội thoại đầu MV, quảng cáo hoặc đoạn trống cuối video YouTube (hiển thị vạch xanh lá trên thanh tiến trình).',
+                  'Automatically detects and skips non-music intros, sponsors, and silent outros in YouTube MVs (shown in green on the progress bar).'
+                )}
                 checked={sponsorBlockEnabled}
                 onChange={setSponsorBlockEnabled}
               />
@@ -663,7 +845,11 @@ export const SettingsUpdateModal: React.FC = () => {
                 icon={<Radio className="w-4 h-4 text-amber-300" />}
                 title="Endless Vibe Auto-Radio"
                 badge="Automix"
-                description="Khi phát tới bài cuối cùng trong hàng chờ, tự động tìm và DJ-mix liên tục các bài hát cùng tâm trạng, ca sĩ & khóa nhạc."
+                description={tx(
+                  language,
+                  'Khi phát tới bài cuối cùng trong hàng chờ, tự động tìm và DJ-mix liên tục các bài hát cùng tâm trạng, ca sĩ & khóa nhạc.',
+                  'When reaching the end of your queue, automatically discovers and DJ-mixes matching mood, artist & Camelot tracks.'
+                )}
                 checked={vibeRadioEnabled}
                 onChange={setVibeRadioEnabled}
               />
@@ -672,7 +858,11 @@ export const SettingsUpdateModal: React.FC = () => {
                 icon={<Activity className="w-4 h-4 text-cyan-300" />}
                 title="Live 60fps Audio Spectrum"
                 badge="GPU Canvas"
-                description="Hiển thị sóng phổ tần số âm thanh thời gian thực ngay trên thanh phát nhạc với 0% tải CPU khi tạm dừng."
+                description={tx(
+                  language,
+                  'Hiển thị sóng phổ tần số âm thanh thời gian thực ngay trên thanh phát nhạc với 0% tải CPU khi tạm dừng.',
+                  'Renders a real-time 60fps audio spectrum visualizer on the player dock with 0% CPU cost while paused.'
+                )}
                 checked={visualizerEnabled}
                 onChange={setVisualizerEnabled}
               />
@@ -681,7 +871,11 @@ export const SettingsUpdateModal: React.FC = () => {
                 icon={<Sparkles className="w-4 h-4 text-violet-300" />}
                 title="Session Auto-Resume"
                 badge="Persistence"
-                description="Tự động lưu và khôi phục bài hát vừa nghe, hàng chờ, âm lượng và cấu hình EQ/8D/Reverb sau mỗi lần khởi động lại máy."
+                description={tx(
+                  language,
+                  'Tự động lưu và khôi phục bài hát vừa nghe, hàng chờ, âm lượng và cấu hình EQ/8D/Reverb sau mỗi lần mở lại ứng dụng.',
+                  'Automatically saves and restores your last played song, queue, volume, and EQ/8D/Reverb configuration.'
+                )}
                 checked={sessionResumeEnabled}
                 onChange={setSessionResumeEnabled}
               />
@@ -690,7 +884,11 @@ export const SettingsUpdateModal: React.FC = () => {
                 icon={<Volume2 className="w-4 h-4 text-rose-300" />}
                 title="Mastering Loudness Normalization"
                 badge="LUFS"
-                description="Tự động cân bằng độ lớn âm thanh đồng đều giữa các nguồn nhạc khác nhau mà không gây méo tiếng."
+                description={tx(
+                  language,
+                  'Tự động cân bằng độ lớn âm thanh đồng đều giữa các nguồn nhạc khác nhau mà không gây méo tiếng.',
+                  'Balances perceived loudness smoothly across heterogeneous music sources without clipping.'
+                )}
                 checked={loudnessNormalization}
                 onChange={(next) => updateDsp({ loudnessNormalization: next })}
               />
@@ -699,18 +897,34 @@ export const SettingsUpdateModal: React.FC = () => {
                 <>
                   <PluginToggleRow
                     icon={<HardDrive className="w-4 h-4 text-indigo-300" />}
-                    title="Thu nhỏ xuống Khay hệ thống (Minimize to Tray)"
+                    title={tx(
+                      language,
+                      'Thu nhỏ xuống Khay hệ thống (Minimize to Tray)',
+                      'Minimize to System Tray'
+                    )}
                     badge="Desktop"
-                    description="Khi bấm nút Đóng cửa sổ (X), ứng dụng thu gọn xuống khay hệ thống góc phải Windows để nhạc tiếp tục phát."
+                    description={tx(
+                      language,
+                      'Khi bấm nút Đóng cửa sổ (X), ứng dụng thu gọn xuống khay hệ thống góc phải Windows để nhạc tiếp tục phát.',
+                      'Closing the window minimizes AuraMix to the Windows system tray so music keeps playing.'
+                    )}
                     checked={updateStatus?.minimizeToTray ?? true}
                     onChange={(next) => void handleSaveUpdaterConfig({ minimizeToTray: next })}
                   />
 
                   <PluginToggleRow
                     icon={<RefreshCw className="w-4 h-4 text-sky-300" />}
-                    title="Khởi động cùng Windows (Launch on Startup)"
+                    title={tx(
+                      language,
+                      'Khởi động cùng Windows (Launch on Startup)',
+                      'Launch on Windows Startup'
+                    )}
                     badge="Desktop"
-                    description="Tự động mở sẵn AuraMix khi đăng nhập vào máy tính."
+                    description={tx(
+                      language,
+                      'Tự động mở sẵn AuraMix khi đăng nhập vào máy tính.',
+                      'Automatically starts AuraMix when signing in to Windows.'
+                    )}
                     checked={updateStatus?.launchOnStartup ?? false}
                     onChange={(next) => void handleSaveUpdaterConfig({ launchOnStartup: next })}
                   />
@@ -724,11 +938,18 @@ export const SettingsUpdateModal: React.FC = () => {
               <div className="p-4 rounded-2xl bg-[#14141A] border border-white/[0.06] space-y-3">
                 <div>
                   <div className="text-xs font-bold text-white">
-                    Sao lưu &amp; Chuyển máy toàn bộ Thư viện (.auramix.json)
+                    {tx(
+                      language,
+                      'Sao lưu & Chuyển máy toàn bộ Thư viện (.auramix.json)',
+                      'Full Library Backup & Device Migration (.auramix.json)'
+                    )}
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Bao gồm toàn bộ Playlists, điểm cắt chuyển bài DJ Mix tùy chỉnh, danh sách bài
-                    hát Yêu thích và cấu hình âm thanh EQ/FX.
+                    {tx(
+                      language,
+                      'Bao gồm toàn bộ Playlists, điểm cắt chuyển bài DJ Mix tùy chỉnh, danh sách bài hát Yêu thích và cấu hình âm thanh EQ/FX.',
+                      'Includes all Playlists, custom DJ Mix transition cues, Favorite songs, and EQ/FX audio presets.'
+                    )}
                   </p>
                 </div>
 
@@ -739,7 +960,7 @@ export const SettingsUpdateModal: React.FC = () => {
                     className="px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-bold text-xs inline-flex items-center gap-1.5 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Xuất file Sao lưu (.json)</span>
+                    <span>{tx(language, 'Xuất file Sao lưu (.json)', 'Export Backup (.json)')}</span>
                   </button>
 
                   <button
@@ -748,7 +969,7 @@ export const SettingsUpdateModal: React.FC = () => {
                     className="px-4 py-2 rounded-xl bg-[#1F1F28] hover:bg-[#2A2A36] border border-white/12 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition"
                   >
                     <Upload className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-                    <span>Khôi phục từ file Sao lưu</span>
+                    <span>{tx(language, 'Khôi phục từ file Sao lưu', 'Restore from Backup')}</span>
                   </button>
 
                   <input
@@ -771,15 +992,18 @@ export const SettingsUpdateModal: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-bold text-white">
-                      Bộ nhớ đệm Âm thanh tốc độ cao (Disk Stream Cache)
+                      {tx(
+                        language,
+                        'Bộ nhớ đệm Âm thanh tốc độ cao (Disk Stream Cache)',
+                        'High-Speed Disk Audio Cache'
+                      )}
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-0.5">
-                      Đang lưu{' '}
-                      <strong className="text-white">
-                        {storageStatus?.audioCacheFiles ?? 0} bài nhạc
-                      </strong>{' '}
-                      ({formatBytes(storageStatus?.audioCacheBytes ?? 0)} / giới hạn tự dọn 500 MB
-                      LRU) giúp phát lại trong &lt; 10ms.
+                      {tx(
+                        language,
+                        `Đang lưu ${storageStatus?.audioCacheFiles ?? 0} bài nhạc (${formatBytes(storageStatus?.audioCacheBytes ?? 0)} / giới hạn tự dọn 500 MB LRU) giúp phát lại trong < 10ms.`,
+                        `Caching ${storageStatus?.audioCacheFiles ?? 0} tracks (${formatBytes(storageStatus?.audioCacheBytes ?? 0)} / 500 MB auto-pruned LRU) for <10ms instant replay.`
+                      )}
                     </div>
                   </div>
 
@@ -790,13 +1014,14 @@ export const SettingsUpdateModal: React.FC = () => {
                     className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Dọn bộ nhớ đệm</span>
+                    <span>{tx(language, 'Dọn bộ nhớ đệm', 'Clear Cache')}</span>
                   </button>
                 </div>
 
                 {storageStatus?.dataDir && (
                   <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.05] text-[10.5px] font-mono-dsp text-zinc-400 break-all">
-                    Thư mục dữ liệu bền vững: {storageStatus.dataDir}
+                    {tx(language, 'Thư mục dữ liệu bền vững', 'Persistent Data Directory')}:{' '}
+                    {storageStatus.dataDir}
                   </div>
                 )}
               </div>
@@ -806,21 +1031,21 @@ export const SettingsUpdateModal: React.FC = () => {
           {tab === 'shortcuts' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {[
-                ['Space', 'Phát / Tạm dừng nhạc'],
-                ['← / →', 'Tua lùi / Tua tới 5 giây'],
-                ['Shift + ← / →', 'Tua nhanh 15 giây'],
-                ['↑ / ↓', 'Tăng / Giảm âm lượng 5%'],
-                ['M', 'Tắt tiếng / Bật tiếng (Mute)'],
-                ['L', 'Thả tim / Bỏ thích bài đang phát'],
-                ['N / P', 'Chuyển bài kế (Live Mix) / Bài trước'],
-                ['F', 'Bật / Tắt sân khấu Full-Screen Cover-Flow'],
-                ['8', 'Bật / Tắt âm thanh vòm xoay 8D Audio'],
-                ['T', 'Mở TikTok Studio (Nghe & Tải Nhạc/Video TikTok)'],
-                ['E', 'Mở bàn Equalizer, Reverb, Delay & Discord'],
-                ['Q', 'Mở danh sách Hàng chờ & Lịch sử phát'],
-                ['B', 'Đặt điểm lặp đoạn A–B Loop'],
-                ['Ctrl + K', 'Mở bảng lệnh nhanh Command Palette'],
-                ['Media Keys', 'Phím cứng Play/Next/Prev toàn hệ thống'],
+                ['Space', tx(language, 'Phát / Tạm dừng nhạc', 'Play / Pause')],
+                ['← / →', tx(language, 'Tua lùi / Tua tới 5 giây', 'Seek backward / forward 5s')],
+                ['Shift + ← / →', tx(language, 'Tua nhanh 15 giây', 'Fast seek 15s')],
+                ['↑ / ↓', tx(language, 'Tăng / Giảm âm lượng 5%', 'Volume Up / Down 5%')],
+                ['M', tx(language, 'Tắt tiếng / Bật tiếng (Mute)', 'Mute / Unmute')],
+                ['L', tx(language, 'Thả tim / Bỏ thích bài đang phát', 'Like / Unlike current song')],
+                ['N / P', tx(language, 'Chuyển bài kế (Live Mix) / Bài trước', 'Next (Live Mix) / Previous')],
+                ['F', tx(language, 'Bật / Tắt sân khấu Full-Screen', 'Toggle Full-Screen Stage')],
+                ['8', tx(language, 'Bật / Tắt âm thanh xoay 8D Audio', 'Toggle 8D Spatial Audio')],
+                ['T', tx(language, 'Mở TikTok Studio (Nghe & Tải TikTok)', 'Open TikTok Studio')],
+                ['E', tx(language, 'Mở Equalizer, Reverb, Delay & Discord', 'Open EQ, Reverb, Delay & Discord')],
+                ['Q', tx(language, 'Mở Hàng chờ & Lịch sử phát', 'Open Queue & History')],
+                ['B', tx(language, 'Đặt điểm lặp đoạn A–B Loop', 'Cycle A–B Segment Loop')],
+                ['Ctrl + K', tx(language, 'Mở bảng lệnh nhanh Command Palette', 'Open Command Palette')],
+                ['Media Keys', tx(language, 'Phím cứng Play/Next/Prev toàn hệ thống', 'Global OS Media Keys')],
               ].map(([keyLabel, desc]) => (
                 <div
                   key={keyLabel}

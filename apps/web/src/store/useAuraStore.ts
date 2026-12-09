@@ -25,6 +25,7 @@ import {
 } from '@auramix/shared';
 import { create } from 'zustand';
 import { removeTrackFromOfflineVault } from '../storage/offlineVault';
+import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
 
@@ -264,11 +265,17 @@ export interface AuraStoreState {
   sessionResumeEnabled: boolean;
   lyricsOffsetSec: number;
   lyricsTranslateLang: LyricsTranslationLang;
+  language: AppLanguage;
+  mobileConnectOpen: boolean;
+  mobileLibraryOpen: boolean;
   settingsModalOpen: boolean;
   settingsModalTab: SettingsModalTab;
   tiktokModalOpen: boolean;
   updateStatus: AppUpdateStatus | null;
 
+  setLanguage: (lang: AppLanguage) => void;
+  setMobileConnectOpen: (open: boolean) => void;
+  setMobileLibraryOpen: (open: boolean) => void;
   fetchFavorites: () => Promise<void>;
   toggleFavorite: (track: Track) => Promise<void>;
   openFavoritesView: () => void;
@@ -556,10 +563,25 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   lyricsTranslateLang:
     ((typeof window !== 'undefined' &&
       window.localStorage.getItem('auramix.lyricsTranslateLang')) as LyricsTranslationLang) || 'vi',
+  language: getInitialLanguage(),
+  mobileConnectOpen: false,
+  mobileLibraryOpen: false,
   settingsModalOpen: false,
   settingsModalTab: 'updater',
   tiktokModalOpen: false,
   updateStatus: null,
+
+  setLanguage: (lang) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('auramix.language', lang);
+      document.documentElement.lang = lang;
+    }
+    set({ language: lang });
+  },
+
+  setMobileConnectOpen: (open) => set({ mobileConnectOpen: open }),
+
+  setMobileLibraryOpen: (open) => set({ mobileLibraryOpen: open }),
 
   showToast: (msg) => {
     if (toastTimer) clearTimeout(toastTimer);
@@ -612,6 +634,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       centerView: 'playlist',
       navHistory: trimmed,
       navIndex: trimmed.length - 1,
+      mobileLibraryOpen: false,
     });
   },
 
@@ -623,6 +646,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       centerView: 'home',
       navHistory: trimmed,
       navIndex: trimmed.length - 1,
+      mobileLibraryOpen: false,
     });
   },
 
@@ -1252,6 +1276,14 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     }
   },
   handlePlaybackFailure: (track, message) => {
+    if (/AbortError|interrupted by a call to pause|interrupted by a new load request/i.test(message)) {
+      return;
+    }
+    const cur = get().currentTrack;
+    if (get().isPlaying && cur && cur.id !== track.id) {
+      // Another track has already superseded this stale failure — ignore!
+      return;
+    }
     const failures = get().consecutiveFailures + 1;
     const circuitMsg =
       failures >= 2
@@ -1636,8 +1668,16 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     set({ favorites: optimisticList, favoriteKeySet: rebuildSet(optimisticList) });
     get().showToast(
       isLiked
-        ? `Đã bỏ "${track.title}" khỏi Yêu thích`
-        : `♥ Đã thêm "${track.title}" vào Yêu thích`
+        ? tx(
+            get().language,
+            `Đã bỏ "${track.title}" khỏi Yêu thích`,
+            `Removed "${track.title}" from Favorites`
+          )
+        : tx(
+            get().language,
+            `♥ Đã thêm "${track.title}" vào Yêu thích`,
+            `♥ Added "${track.title}" to Favorites`
+          )
     );
 
     try {
@@ -1665,6 +1705,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       centerView: 'favorites',
       navHistory: trimmed,
       navIndex: trimmed.length - 1,
+      mobileLibraryOpen: false,
     });
     void get().fetchFavorites();
   },
@@ -1684,7 +1725,9 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     try {
       await fetch('/api/stats/recent', { method: 'DELETE' });
       set({ recentHistory: [] });
-      get().showToast('Đã xóa lịch sử phát gần đây');
+      get().showToast(
+        tx(get().language, 'Đã xóa lịch sử phát gần đây', 'Cleared recent listening history')
+      );
     } catch {
       // ignore
     }
@@ -1697,7 +1740,11 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     set({ sponsorBlockEnabled: enabled });
     get().showToast(
       enabled
-        ? 'SponsorBlock ON — Tự động bỏ qua đoạn giới thiệu/ngoài nhạc trong MV'
+        ? tx(
+            get().language,
+            'SponsorBlock BẬT — Tự động bỏ qua đoạn giới thiệu/ngoài nhạc trong MV',
+            'SponsorBlock ON — Auto-skipping non-music MV segments'
+          )
         : 'SponsorBlock OFF'
     );
   },
@@ -1705,14 +1752,21 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setCurrentSponsorSegments: (segments) => set({ currentSponsorSegments: segments }),
 
   cycleAbLoop: () => {
-    const { currentTrack, abLoop, currentTime, duration } = get();
+    const { currentTrack, abLoop, currentTime, duration, language } = get();
     if (!currentTrack) return;
     const t = Math.max(0, currentTime);
     const maxDur = Math.max(1, duration || currentTrack.duration || 1);
 
     if (!abLoop) {
+      const stamp = `${Math.floor(t / 60)}:${Math.floor(t % 60).toString().padStart(2, '0')}`;
       set({ abLoop: { start: t, end: null } });
-      get().showToast(`A–B Loop: Đã đặt điểm A (${Math.floor(t / 60)}:${Math.floor(t % 60).toString().padStart(2, '0')}) — Ấn lần nữa để khóa điểm B`);
+      get().showToast(
+        tx(
+          language,
+          `A–B Loop: Đã đặt điểm A (${stamp}) — Ấn lần nữa để khóa điểm B`,
+          `A–B Loop: Point A set (${stamp}) — Tap again to lock Point B`
+        )
+      );
       return;
     }
 
@@ -1720,13 +1774,17 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       const end = t > abLoop.start + 1.0 ? t : Math.min(maxDur, abLoop.start + 12);
       set({ abLoop: { start: abLoop.start, end } });
       get().showToast(
-        `🔁 Đang lặp đoạn A–B (${Math.round(end - abLoop.start)}s)`
+        tx(
+          language,
+          `🔁 Đang lặp đoạn A–B (${Math.round(end - abLoop.start)}s)`,
+          `🔁 Looping A–B segment (${Math.round(end - abLoop.start)}s)`
+        )
       );
       return;
     }
 
     set({ abLoop: null });
-    get().showToast('Đã tắt lặp đoạn A–B');
+    get().showToast(tx(language, 'Đã tắt lặp đoạn A–B', 'A–B Loop turned off'));
   },
 
   clearAbLoop: () => set({ abLoop: null }),
@@ -1768,9 +1826,16 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setUpdateStatus: (status) => set({ updateStatus: status }),
 
   downloadTrackToComputer: (track) => {
+    const lang = get().language;
     const targetId = (track.streamId || track.id || '').trim();
     if (!targetId || targetId.startsWith('local:') || track.source === 'local') {
-      get().showToast('Bài nhạc này đã nằm sẵn trên máy tính của bạn');
+      get().showToast(
+        tx(
+          lang,
+          'Bài nhạc này đã nằm sẵn trên thiết bị của bạn',
+          'This track is already stored locally on your device'
+        )
+      );
       return;
     }
     const safeName =
@@ -1794,12 +1859,25 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    get().showToast(`⏳ Đang tải nhạc "${track.title}" về thư mục Downloads...`);
+    get().showToast(
+      tx(
+        lang,
+        `⏳ Đang tải nhạc "${track.title}" về thiết bị...`,
+        `⏳ Downloading "${track.title}" to your device...`
+      )
+    );
   },
 
   downloadTikTokVideoToComputer: (track) => {
+    const lang = get().language;
     if (!track.streamId || !/^tt:\d+/i.test(track.streamId)) {
-      get().showToast('Chỉ link video TikTok gốc mới hỗ trợ tải Video MP4');
+      get().showToast(
+        tx(
+          lang,
+          'Chỉ link video TikTok gốc mới hỗ trợ tải Video MP4',
+          'Only direct TikTok video links support MP4 video download'
+        )
+      );
       return;
     }
     const safeName =
@@ -1818,7 +1896,13 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    get().showToast(`⏳ Đang tải Video TikTok HD "${track.title}" (.mp4) về thư mục Downloads...`);
+    get().showToast(
+      tx(
+        lang,
+        `⏳ Đang tải Video TikTok HD "${track.title}" (.mp4)...`,
+        `⏳ Downloading TikTok HD Video "${track.title}" (.mp4)...`
+      )
+    );
   },
 
   topUpAutoRadioIfNeeded: async () => {
@@ -1845,7 +1929,13 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       if (incoming.length > 0) {
         set((s) => ({ queue: [...s.queue, ...incoming] }));
         prefetchTrackStreams(incoming.slice(0, 2));
-        get().showToast(`∞ Auto-Radio đã nối thêm ${incoming.length} bài hợp gu!`);
+        get().showToast(
+          tx(
+            get().language,
+            `∞ Auto-Radio đã nối thêm ${incoming.length} bài hợp gu!`,
+            `∞ Auto-Radio queued ${incoming.length} matching tracks!`
+          )
+        );
       }
     } catch {
       // ignore offline

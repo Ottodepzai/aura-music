@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Settings,
+  Smartphone,
   Trash2,
   TrendingUp,
   Volume2,
@@ -19,6 +20,7 @@ import {
 import React, { useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore, type LibraryFilter } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 
 export const LeftSidebar: React.FC<{
   onDropLocalFiles: (files: FileList) => void;
@@ -41,6 +43,9 @@ export const LeftSidebar: React.FC<{
     setLyricsOpen,
     setSettingsModalOpen,
     setTiktokModalOpen,
+    setMobileConnectOpen,
+    setMobileLibraryOpen,
+    language,
     favoritesCount,
     openFavoritesView,
     updateAvailable,
@@ -65,6 +70,9 @@ export const LeftSidebar: React.FC<{
       setLyricsOpen: s.setLyricsOpen,
       setSettingsModalOpen: s.setSettingsModalOpen,
       setTiktokModalOpen: s.setTiktokModalOpen,
+      setMobileConnectOpen: s.setMobileConnectOpen,
+      setMobileLibraryOpen: s.setMobileLibraryOpen,
+      language: s.language,
       favoritesCount: s.favorites.length,
       openFavoritesView: s.openFavoritesView,
       updateAvailable:
@@ -92,10 +100,10 @@ export const LeftSidebar: React.FC<{
   });
 
   const filters: Array<{ key: LibraryFilter; label: string }> = [
-    { key: 'all', label: 'All' },
-    { key: 'playlists', label: 'Sets' },
-    { key: 'downloaded', label: 'Offline' },
-    { key: 'local', label: 'Local' },
+    { key: 'all', label: tx(language, 'Tất cả', 'All') },
+    { key: 'playlists', label: tx(language, 'Bộ Mix', 'Sets') },
+    { key: 'downloaded', label: tx(language, 'Ngoại tuyến', 'Offline') },
+    { key: 'local', label: tx(language, 'Tệp máy', 'Local') },
   ];
 
   const handleOpenMixView = () => {
@@ -103,14 +111,15 @@ export const LeftSidebar: React.FC<{
     if (targetId) {
       selectPlaylist(targetId);
     }
+    setMobileLibraryOpen(false);
   };
 
   const handleOpenSearchView = () => {
-    useAuraStore.setState({ centerView: 'search' });
+    useAuraStore.setState({ centerView: 'search', mobileLibraryOpen: false });
   };
 
   return (
-    <aside className="w-full min-w-0 h-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl flex flex-col overflow-hidden select-none">
+    <aside className="w-full min-w-0 h-full bg-[#0E0E12]/96 border border-white/[0.08] rounded-2xl flex flex-col overflow-hidden select-none">
       {/* Top Studio Noir Primary Navigation (Home / Mix / Full Stage / Search) */}
       <div className="p-2.5 space-y-1">
         <button
@@ -124,7 +133,7 @@ export const LeftSidebar: React.FC<{
           }`}
         >
           <Home className="w-4 h-4 shrink-0" />
-          <span>Home</span>
+          <span>{tx(language, 'Trang chủ', 'Home')}</span>
         </button>
 
         <button
@@ -139,7 +148,7 @@ export const LeftSidebar: React.FC<{
         >
           <span className="flex items-center gap-3">
             <AudioWaveform className="w-4 h-4 shrink-0" />
-            <span>Mix</span>
+            <span>{tx(language, 'Phối nhạc Mix', 'Mix')}</span>
           </span>
           <span className="text-[10px] font-mono-dsp px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--aura-accent)]">
             DJ
@@ -157,31 +166,39 @@ export const LeftSidebar: React.FC<{
           }`}
         >
           <Search className="w-4 h-4 shrink-0" />
-          <span>Search</span>
+          <span>{tx(language, 'Tìm kiếm', 'Search')}</span>
         </button>
 
         <button
           type="button"
           data-testid="nav-tiktok-btn"
-          onClick={() => setTiktokModalOpen(true)}
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setTiktokModalOpen(true);
+          }}
           className="w-full px-3.5 py-2 rounded-xl flex items-center justify-between gap-3 text-[12.5px] font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.04] transition"
         >
           <span className="flex items-center gap-3">
             <Music2 className="w-3.5 h-3.5 text-pink-400 shrink-0" />
             <span>TikTok Studio</span>
           </span>
-          <span className="text-[9.5px] font-mono-dsp text-cyan-300">Play &amp; Save</span>
+          <span className="text-[9.5px] font-mono-dsp text-cyan-300">
+            {tx(language, 'Nghe & Tải', 'Play & Save')}
+          </span>
         </button>
 
         <button
           type="button"
           data-testid="nav-fullstage-btn"
-          onClick={() => setLyricsOpen(true)}
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setLyricsOpen(true);
+          }}
           className="w-full px-3.5 py-2 rounded-xl flex items-center justify-between gap-3 text-[12.5px] font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.04] transition"
         >
           <span className="flex items-center gap-3">
             <Maximize2 className="w-3.5 h-3.5 text-[var(--aura-accent)] shrink-0" />
-            <span>Full Stage</span>
+            <span>{tx(language, 'Sân khấu Đĩa Than', 'Full Stage')}</span>
           </span>
           <span className="text-[9.5px] font-mono-dsp text-zinc-500">Cover-Flow</span>
         </button>
@@ -194,28 +211,35 @@ export const LeftSidebar: React.FC<{
         <div className="flex items-center gap-2 text-zinc-200 min-w-0">
           <Library className="w-4 h-4 text-zinc-300 shrink-0" />
           <span className="font-display font-bold text-[13px] tracking-tight truncate">
-            Your Library
+            {tx(language, 'Thư viện của bạn', 'Your Library')}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           <button
-            onClick={() => setSyncModalOpen(true)}
-            title="Sync Spotify or YouTube Music Playlist"
+            onClick={() => {
+              setMobileLibraryOpen(false);
+              setSyncModalOpen(true);
+            }}
+            title={tx(
+              language,
+              'Đồng bộ Playlist từ Spotify hoặc YouTube Music',
+              'Sync Spotify or YouTube Music Playlist'
+            )}
             className="w-7 h-7 rounded-full bg-[#1C1C22] hover:bg-[#282830] border border-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white transition"
           >
             <Import className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
-            title="Import Local Audio Files"
+            title={tx(language, 'Nhập tệp nhạc có sẵn trong máy', 'Import Local Audio Files')}
             className="w-7 h-7 rounded-full bg-[#1C1C22] hover:bg-[#282830] border border-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white transition"
           >
             <FolderPlus className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => void createPlaylist()}
-            title="Create New Mix Set"
+            title={tx(language, 'Tạo Bộ Mix Mới', 'Create New Mix Set')}
             className="w-7 h-7 rounded-full bg-[#1C1C22] hover:bg-[#282830] border border-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white transition"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -268,9 +292,15 @@ export const LeftSidebar: React.FC<{
             <Heart className="w-4.5 h-4.5 text-rose-400 fill-rose-500" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold text-white truncate">Favorite</div>
+            <div className="text-[12.5px] font-semibold text-white truncate">
+              {tx(language, 'Bài hát Yêu thích', 'Favorite')}
+            </div>
             <div className="text-[11px] text-zinc-500 truncate">
-              Liked Songs • {favoritesCount} songs
+              {tx(
+                language,
+                `Đã thả tim • ${favoritesCount} bài`,
+                `Liked Songs • ${favoritesCount} songs`
+              )}
             </div>
           </div>
         </button>
@@ -278,16 +308,25 @@ export const LeftSidebar: React.FC<{
         {/* Downloaded / Offline Vault Card */}
         <button
           type="button"
-          onClick={() => setVaultModalOpen(true)}
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setVaultModalOpen(true);
+          }}
           className="w-full p-2 rounded-xl hover:bg-white/[0.045] flex items-center gap-2.5 text-left transition"
         >
           <div className="w-10 h-10 rounded-xl bg-[#13293D] border border-sky-400/20 flex items-center justify-center shrink-0">
             <ArrowDownCircle className="w-4.5 h-4.5 text-sky-400" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold text-white truncate">Downloaded</div>
+            <div className="text-[12.5px] font-semibold text-white truncate">
+              {tx(language, 'Kho Ngoại tuyến', 'Downloaded')}
+            </div>
             <div className="text-[11px] text-zinc-500 truncate">
-              Offline Vault • {offlineTrackIds.size} songs
+              {tx(
+                language,
+                `Nghe không mạng • ${offlineTrackIds.size} bài`,
+                `Offline Vault • ${offlineTrackIds.size} songs`
+              )}
             </div>
           </div>
         </button>
@@ -295,15 +334,45 @@ export const LeftSidebar: React.FC<{
         {/* Most Played / Wrapped Card */}
         <button
           type="button"
-          onClick={() => setWrappedModalOpen(true)}
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setWrappedModalOpen(true);
+          }}
           className="w-full p-2 rounded-xl hover:bg-white/[0.045] flex items-center gap-2.5 text-left transition"
         >
           <div className="w-10 h-10 rounded-xl bg-[#1B2520] border border-emerald-400/20 flex items-center justify-center shrink-0">
             <TrendingUp className="w-4.5 h-4.5 text-emerald-300" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold text-white truncate">Most Played</div>
-            <div className="text-[11px] text-zinc-500 truncate">Listening stats & top mixes</div>
+            <div className="text-[12.5px] font-semibold text-white truncate">
+              {tx(language, 'Nghe nhiều nhất', 'Most Played')}
+            </div>
+            <div className="text-[11px] text-zinc-500 truncate">
+              {tx(language, 'Thống kê & top bài hát', 'Listening stats & top mixes')}
+            </div>
+          </div>
+        </button>
+
+        {/* iOS & Android Mobile QR Connect Card */}
+        <button
+          type="button"
+          data-testid="sidebar-mobile-connect-btn"
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setMobileConnectOpen(true);
+          }}
+          className="w-full p-2 rounded-xl hover:bg-white/[0.045] flex items-center gap-2.5 text-left transition"
+        >
+          <div className="w-10 h-10 rounded-xl bg-[#152426] border border-teal-400/25 flex items-center justify-center shrink-0">
+            <Smartphone className="w-4.5 h-4.5 text-teal-300" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-semibold text-white truncate">
+              {tx(language, 'Điện thoại iOS & Android', 'iOS & Android Mobile')}
+            </div>
+            <div className="text-[11px] text-zinc-500 truncate">
+              {tx(language, 'Quét mã QR nghe qua Wi-Fi', 'Scan Wi-Fi QR & install PWA')}
+            </div>
           </div>
         </button>
 
@@ -311,7 +380,10 @@ export const LeftSidebar: React.FC<{
         <button
           type="button"
           data-testid="sidebar-settings-update-btn"
-          onClick={() => setSettingsModalOpen(true, 'updater')}
+          onClick={() => {
+            setMobileLibraryOpen(false);
+            setSettingsModalOpen(true, 'updater');
+          }}
           className="w-full p-2 rounded-xl hover:bg-white/[0.045] flex items-center gap-2.5 text-left transition relative"
         >
           <div className="w-10 h-10 rounded-xl bg-[#1C1B26] border border-indigo-400/20 flex items-center justify-center shrink-0">
@@ -319,15 +391,19 @@ export const LeftSidebar: React.FC<{
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[12.5px] font-semibold text-white truncate flex items-center gap-1.5">
-              <span>Plugins &amp; Update</span>
+              <span>{tx(language, 'Cài đặt & Cập nhật', 'Plugins & Update')}</span>
               {updateAvailable && (
                 <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-black text-[9px] font-extrabold">
-                  NEW
+                  {tx(language, 'MỚI', 'NEW')}
                 </span>
               )}
             </div>
             <div className="text-[11px] text-zinc-500 truncate">
-              SponsorBlock, Auto-Update &amp; Backup
+              {tx(
+                language,
+                'Ngôn ngữ, Tự cập nhật & Sao lưu',
+                'Language, Auto-Update & Backup'
+              )}
             </div>
           </div>
         </button>
@@ -336,12 +412,18 @@ export const LeftSidebar: React.FC<{
 
         {filteredPlaylists.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-zinc-400 space-y-2">
-            <p>No playlists in this filter yet.</p>
+            <p>
+              {tx(
+                language,
+                'Chưa có danh sách phát nào trong mục này.',
+                'No playlists in this filter yet.'
+              )}
+            </p>
             <button
               onClick={() => void createPlaylist()}
               className="px-3 py-1.5 rounded-lg bg-[#25252C] text-[11px] font-semibold text-white"
             >
-              + Create Mix Set
+              {tx(language, '+ Tạo Bộ Mix Mới', '+ Create Mix Set')}
             </button>
           </div>
         ) : (
@@ -395,7 +477,8 @@ export const LeftSidebar: React.FC<{
                       <ArrowDownCircle className="w-3 h-3 text-sky-400 shrink-0" />
                     )}
                     <span className="truncate">
-                      {pl.mixMode ? 'Mix' : 'Playlist'} • {pl.tracks.length} songs
+                      {pl.mixMode ? 'Mix' : 'Playlist'} • {pl.tracks.length}{' '}
+                      {tx(language, 'bài', 'songs')}
                     </span>
                   </div>
                 </div>
@@ -406,7 +489,7 @@ export const LeftSidebar: React.FC<{
 
                 <button
                   type="button"
-                  title={`Delete "${pl.name}"`}
+                  title={tx(language, `Xóa "${pl.name}"`, `Delete "${pl.name}"`)}
                   aria-label={`Delete playlist ${pl.name}`}
                   data-testid={`sidebar-delete-playlist-${pl.id}`}
                   onClick={(e) => {

@@ -71,6 +71,13 @@ const CURVE_POINTS = 256;
 /** 60ms click-free micro-envelope for Play / Pause / Seek */
 const MICRO_FADE_SEC = 0.06;
 
+function isBenignPlayInterruption(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /AbortError|interrupted by a call to pause|interrupted by a new load request/i.test(msg);
+}
+
 export interface LiveTransitionSnapshot {
   active: boolean;
   cueing: boolean;
@@ -441,6 +448,8 @@ export class DualDeckAudioEngine {
   }
 
   private bindDirectAudioEvents(): void {
+    this.directAudio.setAttribute('playsinline', 'true');
+    this.directAudio.setAttribute('webkit-playsinline', 'true');
     this.directAudio.addEventListener('playing', () => {
       if (!this.isDirectMode()) return;
       this.isBuffering = false;
@@ -464,12 +473,54 @@ export class DualDeckAudioEngine {
   }
 
   private ensureGraphAndUnlockGesture(): Promise<void> {
+    // Enable iOS Safari background & silent-switch playback via Web AudioSession API
+    const navWithSession = navigator as Navigator & { audioSession?: { type: string } };
+    if (navWithSession.audioSession) {
+      try {
+        navWithSession.audioSession.type = 'playback';
+      } catch {
+        // ignore unsupported browsers
+      }
+    }
+
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx({ latencyHint: 'playback' });
       this.ctx = ctx;
+
+      ctx.addEventListener('statechange', () => {
+        const st = ctx.state as string;
+        if (st === 'interrupted' || st === 'suspended') {
+          const active = this.getActiveDeck();
+          if (active && !active.audio.paused) {
+            void ctx.resume().catch(() => {});
+          }
+        }
+      });
+
+      // Mobile iOS/Android first-touch WebAudio unlocker (plays 1-sample silent buffer inside gesture)
+      const unlockOnTouch = () => {
+        if (ctx.state !== 'running') {
+          void ctx.resume().catch(() => {});
+        }
+        try {
+          const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+          const src = ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch {
+          // ignore
+        }
+        window.removeEventListener('touchstart', unlockOnTouch);
+        window.removeEventListener('touchend', unlockOnTouch);
+        window.removeEventListener('click', unlockOnTouch);
+      };
+      window.addEventListener('touchstart', unlockOnTouch, { passive: true });
+      window.addEventListener('touchend', unlockOnTouch, { passive: true });
+      window.addEventListener('click', unlockOnTouch, { passive: true });
 
       this.decksMixBus = ctx.createGain();
       this.decksMixBus.gain.value = 1.0;
@@ -834,6 +885,8 @@ export class DualDeckAudioEngine {
     const audio = new Audio();
     audio.crossOrigin = 'anonymous';
     audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    audio.setAttribute('webkit-playsinline', 'true');
 
     const source = ctx.createMediaElementSource(audio);
 
@@ -1310,7 +1363,7 @@ export class DualDeckAudioEngine {
         this.isBuffering = false;
         this.updateMediaSession(track);
       } catch (err) {
-        if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) return;
+        if (seq !== this.loadSeq || isBenignPlayInterruption(err)) return;
         this.isBuffering = false;
         const reason = await this.diagnoseStreamFailure(streamUrl, err);
         this.callbacks.onPlaybackError(track, reason);
@@ -1388,7 +1441,7 @@ export class DualDeckAudioEngine {
           }, 320);
           return;
         } catch (err) {
-          if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) return;
+          if (seq !== this.loadSeq || isBenignPlayInterruption(err)) return;
         }
       }
     }
@@ -1438,7 +1491,7 @@ export class DualDeckAudioEngine {
       this.isBuffering = false;
       this.updateMediaSession(track);
     } catch (err) {
-      if (seq !== this.loadSeq || (err instanceof DOMException && err.name === 'AbortError')) {
+      if (seq !== this.loadSeq || isBenignPlayInterruption(err)) {
         return;
       }
       this.isBuffering = false;
@@ -1456,6 +1509,7 @@ export class DualDeckAudioEngine {
       if (this.directAudio.paused) {
         this.playStartWallMs = Date.now();
         void this.directAudio.play().catch((err) => {
+          if (isBenignPlayInterruption(err)) return;
           if (this.directFallbackTrack) {
             this.callbacks.onPlaybackError(this.directFallbackTrack, String(err));
           }
@@ -1497,7 +1551,7 @@ export class DualDeckAudioEngine {
           }
         },
         async (err) => {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (isBenignPlayInterruption(err)) return;
           this.isBuffering = false;
           const reason = await this.diagnoseStreamFailure(active.audio.src, err);
           if (active.loadedTrack) {
@@ -2372,6 +2426,9 @@ export class DualDeckAudioEngine {
     } catch (err) {
       this.transitionLaunching = false;
       this.cancelInFlightTransition();
+      if (!this.ctx || token !== this.mixSeq || isBenignPlayInterruption(err)) {
+        return;
+      }
       const reason = await this.diagnoseStreamFailure(url, err);
       this.callbacks.onPlaybackError(nextTrack, reason);
       return;

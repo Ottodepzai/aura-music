@@ -172,9 +172,12 @@ const STATIC_MIMES: Record<string, string> = {
   '.woff': 'font/woff',
 };
 
-// Serve compiled @auramix/web static SPA bundle when running inside packaged Desktop App
+// Serve compiled @auramix/web static SPA bundle when running inside packaged Desktop App or standalone LAN host
 app.get('*', (c) => {
-  const staticRoot = process.env.AURAMIX_STATIC_WEB_DIR;
+  const fallbackDist = path.resolve(process.cwd(), 'apps/web/dist');
+  const staticRoot =
+    process.env.AURAMIX_STATIC_WEB_DIR ||
+    (fs.existsSync(path.join(fallbackDist, 'index.html')) ? fallbackDist : '');
   if (!staticRoot) return c.notFound();
 
   const reqPath = decodeURIComponent(new URL(c.req.url).pathname);
@@ -220,6 +223,7 @@ export function startApiServer(
             hostname,
           },
           (info) => {
+            process.env.AURAMIX_ACTIVE_PORT = String(info.port);
             console.log(`[AuraMix API] Listening on http://${hostname}:${info.port}`);
             resolve({
               port: info.port,

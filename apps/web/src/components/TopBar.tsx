@@ -16,12 +16,14 @@ import {
   Radio,
   Search,
   Settings,
+  Smartphone,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { AURA_THEME_PRESETS, normalizeAuraThemePreset } from '../utils/themeEngine';
 
 export const TopBar: React.FC = React.memo(() => {
@@ -62,6 +64,9 @@ export const TopBar: React.FC = React.memo(() => {
     discordConnected,
     setSettingsModalOpen,
     setTiktokModalOpen,
+    setMobileConnectOpen,
+    language,
+    setLanguage,
     updatePhase,
     availableVersion,
   } = useAuraStore(
@@ -102,6 +107,9 @@ export const TopBar: React.FC = React.memo(() => {
       discordConnected: Boolean(s.discordStatus?.connected),
       setSettingsModalOpen: s.setSettingsModalOpen,
       setTiktokModalOpen: s.setTiktokModalOpen,
+      setMobileConnectOpen: s.setMobileConnectOpen,
+      language: s.language,
+      setLanguage: s.setLanguage,
       updatePhase: s.updateStatus?.phase ?? 'idle',
       availableVersion: s.updateStatus?.availableVersion ?? null,
     }))
@@ -179,11 +187,11 @@ export const TopBar: React.FC = React.memo(() => {
           </span>
         </button>
 
-        <div className="flex items-center gap-1">
+        <div className="hidden sm:flex items-center gap-1">
           <button
             onClick={navigateBack}
             disabled={navIndex <= 0}
-            title="Go Back"
+            title={tx(language, 'Quay lại', 'Go Back')}
             className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] disabled:opacity-25 flex items-center justify-center text-zinc-300 transition"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
@@ -191,7 +199,7 @@ export const TopBar: React.FC = React.memo(() => {
           <button
             onClick={navigateForward}
             disabled={navIndex >= navHistoryLen - 1}
-            title="Go Forward"
+            title={tx(language, 'Tiến tới', 'Go Forward')}
             className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] disabled:opacity-25 flex items-center justify-center text-zinc-300 transition"
           >
             <ChevronRight className="w-3.5 h-3.5" />
@@ -200,13 +208,13 @@ export const TopBar: React.FC = React.memo(() => {
       </div>
 
       {/* Center: Dynamic-Island Live Clock Pill (click opens Full-Screen Stage) + Universal Search */}
-      <div className="flex items-center justify-center gap-2.5 flex-1 min-w-0 max-w-2xl">
+      <div className="flex items-center justify-center gap-2 sm:gap-2.5 flex-1 min-w-0 max-w-2xl">
         <button
           type="button"
           onClick={() => setLyricsOpen(true)}
-          title="Open Full-Screen Immersive Stage"
+          title={tx(language, 'Mở Sân Khấu Toàn Màn Hình', 'Open Full-Screen Immersive Stage')}
           data-testid="dynamic-island-clock-pill"
-          className="hidden sm:inline-flex items-center gap-2.5 h-8 px-3.5 rounded-full bg-[#050507] hover:bg-[#15151A] border border-white/[0.09] shadow-inner transition shrink-0"
+          className="hidden md:inline-flex items-center gap-2.5 h-8 px-3.5 rounded-full bg-[#050507] hover:bg-[#15151A] border border-white/[0.09] shadow-inner transition shrink-0"
         >
           <span
             className={`w-2 h-2 rounded-full ${
@@ -228,15 +236,20 @@ export const TopBar: React.FC = React.memo(() => {
         </button>
 
         <form onSubmit={handleSubmit} className="relative flex-1 min-w-0 max-w-md group">
-          <Search className="w-3.5 h-3.5 text-zinc-400 group-focus-within:text-white absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition" />
+          <Search className="w-3.5 h-3.5 text-zinc-400 group-focus-within:text-white absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition" />
           <input
+            id="auramix-global-search"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search songs, TikTok sounds, or paste Spotify / YouTube / TikTok URL..."
-            className="w-full h-8 pl-9 pr-18 rounded-full bg-[#17171C] hover:bg-[#1E1E24] focus:bg-[#222229] text-xs text-white placeholder-zinc-500 border border-white/[0.06] focus:border-white/20 outline-none transition"
+            placeholder={tx(
+              language,
+              'Tìm bài hát, nhạc TikTok hoặc dán link Spotify / YouTube / TikTok...',
+              'Search songs, TikTok sounds, or paste Spotify / YouTube / TikTok URL...'
+            )}
+            className="w-full h-8 pl-8.5 pr-4 sm:pr-18 rounded-full bg-[#17171C] hover:bg-[#1E1E24] focus:bg-[#222229] text-xs text-white placeholder-zinc-500 border border-white/[0.06] focus:border-white/20 outline-none transition"
           />
-          <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+          <div className="hidden sm:flex absolute right-1.5 top-1/2 -translate-y-1/2 items-center gap-1">
             {/^https?:\/\/|^spotify:/i.test(searchQuery) && (
               <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-white/10 text-[var(--aura-accent)]">
                 <Link2 className="w-2.5 h-2.5" /> URL
@@ -245,7 +258,7 @@ export const TopBar: React.FC = React.memo(() => {
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              title="Open Command Palette (Ctrl+K)"
+              title={tx(language, 'Bảng lệnh nhanh (Ctrl+K)', 'Open Command Palette (Ctrl+K)')}
               className="px-1.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[9.5px] font-mono-dsp text-zinc-400 transition"
             >
               Ctrl+K
@@ -254,8 +267,8 @@ export const TopBar: React.FC = React.memo(() => {
         </form>
       </div>
 
-      {/* Right: Full Stage + Theme Switcher + Timers + Jam + Wrapped */}
-      <div className="flex items-center gap-1.5 justify-end shrink-0 min-w-0">
+      {/* Right: Language + Mobile QR + Full Stage + Theme Switcher + Timers + Jam + Wrapped */}
+      <div className="flex items-center gap-1 sm:gap-1.5 justify-end shrink-0 min-w-0">
         {jamConnected && jamRoom && (
           <button
             onClick={() => setRightPanel('jam')}
@@ -266,16 +279,51 @@ export const TopBar: React.FC = React.memo(() => {
           </button>
         )}
 
+        {/* 1-Click Bilingual Switcher (Tiếng Việt / English) */}
+        <button
+          type="button"
+          data-testid="topbar-lang-toggle-btn"
+          onClick={() => setLanguage(language === 'vi' ? 'en' : 'vi')}
+          title={tx(
+            language,
+            'Đổi ngôn ngữ sang Tiếng Anh (English)',
+            'Switch language to Tiếng Việt (Vietnamese)'
+          )}
+          className="inline-flex items-center gap-1 h-7 px-2 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.1] text-[10.5px] font-extrabold tracking-wide text-[var(--aura-accent)] transition cursor-pointer"
+        >
+          <span>{language === 'vi' ? 'VI' : 'EN'}</span>
+        </button>
+
+        {/* iOS & Android Mobile QR Connect Trigger */}
+        <button
+          type="button"
+          data-testid="topbar-mobile-connect-btn"
+          onClick={() => setMobileConnectOpen(true)}
+          title={tx(
+            language,
+            'Kết nối & cài đặt trên điện thoại iOS / Android (Quét mã QR Wi-Fi)',
+            'Connect & install on iOS / Android phone (Wi-Fi QR Code)'
+          )}
+          className="hidden sm:inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-emerald-300 transition cursor-pointer"
+        >
+          <Smartphone className="w-3 h-3" />
+          <span className="hidden 2xl:inline">{tx(language, 'Điện thoại', 'Mobile')}</span>
+        </button>
+
         {/* 1-Click TikTok Music & Downloader Trigger */}
         <button
           type="button"
           data-testid="topbar-tiktok-btn"
           onClick={() => setTiktokModalOpen(true)}
-          title="Nghe & Tải Nhạc / Video TikTok (TikTok Studio)"
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-gradient-to-r from-cyan-500/15 via-[#17171C] to-pink-500/15 hover:from-cyan-500/25 hover:to-pink-500/25 border border-pink-400/30 text-[11px] font-bold text-white transition"
+          title={tx(
+            language,
+            'Nghe & Tải Nhạc / Video TikTok (TikTok Studio)',
+            'Stream & Download TikTok Audio / HD Video (TikTok Studio)'
+          )}
+          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-gradient-to-r from-cyan-500/15 via-[#17171C] to-pink-500/15 hover:from-cyan-500/25 hover:to-pink-500/25 border border-pink-400/30 text-[11px] font-bold text-white transition"
         >
           <Music2 className="w-3 h-3 text-pink-300" />
-          <span>TikTok</span>
+          <span className="hidden md:inline">TikTok</span>
         </button>
 
         {/* 1-Click 8D Spatial Audio Toggle + Playback FX & Discord RPC Studio Trigger */}
@@ -283,12 +331,16 @@ export const TopBar: React.FC = React.memo(() => {
           type="button"
           data-testid="topbar-8d-toggle-btn"
           onClick={() => updateDsp({ spatial8D: !spatial8D })}
-          title="Toggle 8D Rotating Spatial Audio (Right-click or open FX for speed & direction)"
+          title={tx(
+            language,
+            'Bật/Tắt Âm thanh vòm xoay 8D (Chuột phải để chỉnh tốc độ & chiều xoay)',
+            'Toggle 8D Rotating Spatial Audio (Right-click for speed & direction)'
+          )}
           onContextMenu={(e) => {
             e.preventDefault();
             setDspPopoverOpen(true);
           }}
-          className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-bold transition ${
+          className={`inline-flex items-center gap-1 h-7 px-2 sm:px-2.5 rounded-full border text-[11px] font-bold transition ${
             spatial8D
               ? 'bg-white text-black border-white shadow'
               : 'bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-300'
@@ -302,8 +354,12 @@ export const TopBar: React.FC = React.memo(() => {
           type="button"
           data-testid="topbar-fx-discord-btn"
           onClick={() => setDspPopoverOpen(true)}
-          title="Open Equalizer, 8D Audio, Reverb, Delay & Discord Rich Presence"
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
+          title={tx(
+            language,
+            'Mở Equalizer, 8D Audio, Reverb, Delay & Discord Rich Presence',
+            'Open Equalizer, 8D Audio, Reverb, Delay & Discord Rich Presence'
+          )}
+          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
@@ -315,11 +371,15 @@ export const TopBar: React.FC = React.memo(() => {
         </button>
 
         {/* Live On-Click DJ Mix Mode Selector */}
-        <div ref={clickMixMenuRef} className="relative">
+        <div ref={clickMixMenuRef} className="relative hidden md:block">
           <button
             type="button"
             onClick={() => setClickMixMenuOpen((v) => !v)}
-            title="Configure Instant On-Click Live DJ Mix when selecting any song"
+            title={tx(
+              language,
+              'Chế độ Mix DJ tức thì khi bấm chọn bài nhạc',
+              'Configure Instant On-Click Live DJ Mix when selecting any song'
+            )}
             data-testid="click-mix-menu-btn"
             className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[11px] font-semibold transition ${
               clickMixStyle !== 'off'
@@ -335,7 +395,7 @@ export const TopBar: React.FC = React.memo(() => {
             <span className="hidden lg:inline">
               Mix:{' '}
               {clickMixStyle === 'auto'
-                ? 'Auto'
+                ? tx(language, 'Tự động', 'Auto')
                 : clickMixStyle === 'silk'
                   ? 'Silk'
                   : clickMixStyle === 'club'
@@ -344,7 +404,7 @@ export const TopBar: React.FC = React.memo(() => {
                       ? 'Dub'
                       : clickMixStyle === 'vinyl'
                         ? 'Vinyl'
-                        : 'Off'}
+                        : tx(language, 'Tắt', 'Off')}
             </span>
             {clickMixHotDrop && clickMixStyle !== 'off' && (
               <Flame className="w-3 h-3 text-amber-400 shrink-0" />
@@ -355,7 +415,7 @@ export const TopBar: React.FC = React.memo(() => {
             <div className="absolute right-0 top-9 w-80 aura-glass-strong rounded-2xl p-2.5 z-50 space-y-1">
               <div className="px-2 py-1 flex items-center justify-between">
                 <span className="text-[10px] font-mono-dsp uppercase tracking-wider text-zinc-400">
-                  On-Click Live DJ Mix
+                  {tx(language, 'Phối DJ Tức Thì Khi Chọn Bài', 'On-Click Live DJ Mix')}
                 </span>
                 <Zap className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
               </div>
@@ -364,33 +424,57 @@ export const TopBar: React.FC = React.memo(() => {
                 [
                   {
                     id: 'auto',
-                    name: 'Smart Alchemy (Auto)',
-                    desc: 'Tự chọn kiểu mix chuẩn khóa nhạc & BPM (2.8–4.0s)',
+                    name: tx(language, 'Smart Alchemy (Tự động)', 'Smart Alchemy (Auto)'),
+                    desc: tx(
+                      language,
+                      'Tự chọn kiểu mix chuẩn khóa nhạc & BPM (2.8–4.0s)',
+                      'Auto-picks harmonic key & BPM transition recipe (2.8–4.0s)'
+                    ),
                   },
                   {
                     id: 'silk',
                     name: 'Silk Quick-Blend (2.6s)',
-                    desc: 'Hòa âm lụa siêu nhanh, mượt không trễ nhịp',
+                    desc: tx(
+                      language,
+                      'Hòa âm lụa siêu nhanh, mượt không trễ nhịp',
+                      'Ultra-smooth equal-power silk blend with zero lag'
+                    ),
                   },
                   {
                     id: 'club',
                     name: 'Club Bass Swap (4.2s)',
-                    desc: 'Đảo dải trầm <=110Hz chuyên nghiệp như bàn DJ',
+                    desc: tx(
+                      language,
+                      'Đảo dải trầm <=110Hz chuyên nghiệp như bàn DJ',
+                      'Clean <=110Hz sub-bass DJ swap between decks'
+                    ),
                   },
                   {
                     id: 'dub',
                     name: 'Echo Dub Throw (3.2s)',
-                    desc: 'Vang vọng stereo ping-pong bài cũ sang bài mới',
+                    desc: tx(
+                      language,
+                      'Vang vọng stereo ping-pong bài cũ sang bài mới',
+                      'Stereo ping-pong dub echo tail into incoming track'
+                    ),
                   },
                   {
                     id: 'vinyl',
                     name: 'Vinyl Brake Drop (2.1s)',
-                    desc: 'Hãm đĩa than bài đang nghe rồi thả thẳng bài mới',
+                    desc: tx(
+                      language,
+                      'Hãm đĩa than bài đang nghe rồi thả thẳng bài mới',
+                      'Turntable brake spin-down into crisp incoming drop'
+                    ),
                   },
                   {
                     id: 'off',
-                    name: 'Instant Cut (Tắt Mix Khi Ấn)',
-                    desc: 'Chuyển bài tức thì truyền thống (không trộn 2 bài)',
+                    name: tx(language, 'Chuyển Tức Thì (Tắt Mix Khi Ấn)', 'Instant Cut (Disable Click-Mix)'),
+                    desc: tx(
+                      language,
+                      'Chuyển bài tức thì truyền thống (không trộn 2 bài)',
+                      'Classic immediate track switch without crossfading'
+                    ),
                   },
                 ] as Array<{ id: ClickMixStyle; name: string; desc: string }>
               ).map((item) => {
@@ -423,7 +507,13 @@ export const TopBar: React.FC = React.memo(() => {
                 <label className="px-2 py-1.5 rounded-lg hover:bg-white/[0.05] flex items-center justify-between gap-2 cursor-pointer text-xs text-zinc-200">
                   <span className="inline-flex items-center gap-1.5">
                     <Flame className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Hot Drop (+18% vào thẳng cao trào)</span>
+                    <span>
+                      {tx(
+                        language,
+                        'Hot Drop (+18% vào thẳng cao trào)',
+                        'Hot Drop (+18% straight into chorus/drop)'
+                      )}
+                    </span>
                   </span>
                   <input
                     type="checkbox"
@@ -440,12 +530,16 @@ export const TopBar: React.FC = React.memo(() => {
         <button
           type="button"
           onClick={() => setLyricsOpen(true)}
-          title="Launch Full-Screen Cover-Flow & Dual-Avatar Vinyl Stage"
+          title={tx(
+            language,
+            'Mở Sân Khấu Đĩa Than & Lời Nhạc Toàn Màn Hình',
+            'Launch Full-Screen Cover-Flow & Dual-Avatar Vinyl Stage'
+          )}
           data-testid="open-fullscreen-stage-btn"
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.1] text-[11px] font-semibold text-white transition"
+          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.1] text-[11px] font-semibold text-white transition"
         >
           <Maximize2 className="w-3 h-3 text-[var(--aura-accent)]" />
-          <span className="hidden md:inline">Full Stage</span>
+          <span className="hidden lg:inline">{tx(language, 'Sân khấu', 'Full Stage')}</span>
         </button>
 
         {/* Studio Noir Theme Presets */}
@@ -453,9 +547,9 @@ export const TopBar: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={() => setThemeMenuOpen((v) => !v)}
-            title={`Theme: ${currentPresetMeta.name}`}
+            title={`${tx(language, 'Giao diện', 'Theme')}: ${currentPresetMeta.name}`}
             data-testid="theme-switcher-btn"
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition"
+            className="inline-flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition"
           >
             <span
               className="w-3 h-3 rounded-full border border-white/30 shrink-0"
@@ -469,7 +563,7 @@ export const TopBar: React.FC = React.memo(() => {
             <div className="absolute right-0 top-9 w-72 aura-glass-strong rounded-2xl p-2.5 z-50 space-y-1">
               <div className="px-2 py-1 flex items-center justify-between">
                 <span className="text-[10px] font-mono-dsp uppercase tracking-wider text-zinc-400">
-                  Studio Noir Themes
+                  {tx(language, 'Chủ Đề Studio Noir', 'Studio Noir Themes')}
                 </span>
                 <Sparkles className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
               </div>
@@ -506,7 +600,7 @@ export const TopBar: React.FC = React.memo(() => {
 
               <div className="pt-1.5 mt-1 border-t border-white/10">
                 <label className="px-2 py-1.5 rounded-lg hover:bg-white/[0.05] flex items-center justify-between gap-2 cursor-pointer text-xs text-zinc-300">
-                  <span>Reduce Motion (60fps FX)</span>
+                  <span>{tx(language, 'Giảm chuyển động (Tiết kiệm pin)', 'Reduce Motion (Battery Saver)')}</span>
                   <input
                     type="checkbox"
                     checked={reduceMotion}
@@ -521,8 +615,8 @@ export const TopBar: React.FC = React.memo(() => {
 
         <button
           onClick={() => setTimersPopoverOpen(!timersPopoverOpen)}
-          title="Focus & Sleep Timers"
-          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-medium border transition ${
+          title={tx(language, 'Hẹn giờ ngủ & Pomodoro', 'Focus & Sleep Timers')}
+          className={`hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-medium border transition ${
             sleepTimerEndsAt || sleepEndOfTrack || focusTimerEndsAt
               ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
               : 'bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-300'
@@ -534,27 +628,33 @@ export const TopBar: React.FC = React.memo(() => {
               {focusModeLabel} {formatCountdown(focusTimerEndsAt)}
             </span>
           ) : sleepTimerEndsAt ? (
-            <span className="font-mono-dsp">Sleep {formatCountdown(sleepTimerEndsAt)}</span>
+            <span className="font-mono-dsp">
+              {tx(language, 'Ngủ', 'Sleep')} {formatCountdown(sleepTimerEndsAt)}
+            </span>
           ) : sleepEndOfTrack ? (
-            <span>End of Track</span>
+            <span>{tx(language, 'Hết bài', 'End of Track')}</span>
           ) : null}
         </button>
 
         <button
           onClick={() => setWrappedModalOpen(true)}
-          title="Your Local Wrapped Stats"
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
+          title={tx(language, 'Thống kê nghe nhạc Wrapped', 'Your Local Wrapped Stats')}
+          className="hidden md:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
         >
           <BarChart3 className="w-3 h-3 text-[var(--aura-accent)]" />
-          <span className="hidden lg:inline">Stats</span>
+          <span className="hidden lg:inline">{tx(language, 'Thống kê', 'Stats')}</span>
         </button>
 
         <button
           type="button"
           data-testid="topbar-settings-update-btn"
           onClick={() => setSettingsModalOpen(true, 'updater')}
-          title="Settings, Smart Plugins, Backup & Auto-Update"
-          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[11px] font-semibold transition relative ${
+          title={tx(
+            language,
+            'Cài đặt, Tiện ích, Sao lưu & Tự động cập nhật',
+            'Settings, Smart Plugins, Backup & Auto-Update'
+          )}
+          className={`inline-flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-full border text-[11px] font-semibold transition relative ${
             updatePhase === 'downloaded'
               ? 'bg-emerald-400 text-black border-emerald-300 shadow'
               : updatePhase === 'available' || updatePhase === 'downloading'
@@ -564,9 +664,11 @@ export const TopBar: React.FC = React.memo(() => {
         >
           <Settings className="w-3.5 h-3.5" />
           {updatePhase === 'downloaded' ? (
-            <span>Restart v{availableVersion}</span>
+            <span className="hidden sm:inline">
+              {tx(language, `Cài v${availableVersion}`, `Restart v${availableVersion}`)}
+            </span>
           ) : updatePhase === 'available' || updatePhase === 'downloading' ? (
-            <span>Update</span>
+            <span className="hidden sm:inline">{tx(language, 'Cập nhật', 'Update')}</span>
           ) : null}
         </button>
       </div>

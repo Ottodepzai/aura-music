@@ -13,6 +13,7 @@ import {
 import React, { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 
@@ -30,6 +31,7 @@ export const FavoritesView: React.FC<{
     fetchPlaylists,
     selectPlaylist,
     showToast,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       favorites: s.favorites,
@@ -42,6 +44,7 @@ export const FavoritesView: React.FC<{
       fetchPlaylists: s.fetchPlaylists,
       selectPlaylist: s.selectPlaylist,
       showToast: s.showToast,
+      language: s.language,
     }))
   );
 
@@ -93,16 +96,24 @@ export const FavoritesView: React.FC<{
       });
       await fetchPlaylists();
       selectPlaylist(plId);
-      showToast(`Đã tạo DJ Mix Set từ ${favorites.length} bài Yêu thích!`);
+      showToast(
+        tx(
+          language,
+          `Đã tạo DJ Mix Set từ ${favorites.length} bài Yêu thích!`,
+          `Crafted DJ Mix Set from ${favorites.length} Favorite songs!`
+        )
+      );
     } catch {
-      showToast('Không thể tạo Mix Set lúc này');
+      showToast(
+        tx(language, 'Không thể tạo Mix Set lúc này', 'Could not create Mix Set right now')
+      );
     } finally {
       setCreatingMix(false);
     }
   };
 
   return (
-    <main className="h-full w-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto px-4 sm:px-6 pt-5 pb-28 select-none">
+    <main className="h-full w-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 md:pb-28 select-none">
       {/* Crimson-Obsidian Hero Banner */}
       <div className="relative rounded-2xl p-5 sm:p-6 border border-rose-500/20 overflow-hidden bg-gradient-to-br from-rose-950/55 via-[#15131B] to-[#0D0D12]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -112,14 +123,17 @@ export const FavoritesView: React.FC<{
             </div>
             <div className="min-w-0">
               <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-rose-300/90">
-                Collection • Auto-Synced SQLite
+                {tx(language, 'Bộ sưu tập • Tự đồng bộ SQLite', 'Collection • Auto-Synced SQLite')}
               </div>
               <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white tracking-tight truncate">
-                Favorite Songs
+                {tx(language, 'Bài hát Yêu thích', 'Favorite Songs')}
               </h1>
               <p className="text-xs text-zinc-300/90 mt-1">
-                {favorites.length} bài hát • {Math.max(1, Math.round(totalSec / 60))} phút • Hỗ trợ
-                On-Click Live DJ Mix
+                {tx(
+                  language,
+                  `${favorites.length} bài hát • ${Math.max(1, Math.round(totalSec / 60))} phút • Hỗ trợ On-Click Live DJ Mix`,
+                  `${favorites.length} songs • ${Math.max(1, Math.round(totalSec / 60))} min • On-Click Live DJ Mix Ready`
+                )}
               </p>
             </div>
           </div>
@@ -133,7 +147,7 @@ export const FavoritesView: React.FC<{
               className="px-4 py-2.5 rounded-full bg-white text-black hover:bg-zinc-100 disabled:opacity-40 font-bold text-xs inline-flex items-center gap-2 shadow-lg transition"
             >
               <Play className="w-3.5 h-3.5 fill-black" />
-              <span>Phát &amp; Mix tất cả</span>
+              <span>{tx(language, 'Phát & Mix tất cả', 'Play & Mix All')}</span>
             </button>
 
             {favorites.length >= 2 && (
@@ -144,7 +158,7 @@ export const FavoritesView: React.FC<{
                 className="px-3.5 py-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 font-semibold text-xs inline-flex items-center gap-1.5 transition"
               >
                 <Wand2 className="w-3.5 h-3.5 text-rose-300" />
-                <span>Đóng thành DJ Mix Set</span>
+                <span>{tx(language, 'Đóng thành DJ Mix Set', 'Craft DJ Mix Set')}</span>
               </button>
             )}
           </div>
@@ -160,12 +174,18 @@ export const FavoritesView: React.FC<{
               type="text"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder="Lọc nhanh trong danh sách Yêu thích..."
+              placeholder={tx(
+                language,
+                'Lọc nhanh trong danh sách Yêu thích...',
+                'Filter your Favorite songs...'
+              )}
               className="w-full h-8 pl-8.5 pr-3 rounded-xl bg-[#17171D] border border-white/[0.07] focus:border-white/20 text-xs text-white placeholder-zinc-500 outline-none"
             />
           </div>
-          <span className="text-[11px] font-mono-dsp text-zinc-500">
-            Phím tắt: Ấn <strong className="text-zinc-300">L</strong> để thả tim bài đang phát
+          <span className="hidden sm:inline text-[11px] font-mono-dsp text-zinc-500">
+            {tx(language, 'Phím tắt: Ấn ', 'Shortcut: Press ')}
+            <strong className="text-zinc-300">L</strong>
+            {tx(language, ' để thả tim bài đang phát', ' to like the playing track')}
           </span>
         </div>
       )}
@@ -176,11 +196,15 @@ export const FavoritesView: React.FC<{
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/25 mx-auto flex items-center justify-center">
             <Sparkles className="w-5 h-5 text-rose-400" />
           </div>
-          <div className="text-sm font-bold text-white">Chưa có bài hát Yêu thích nào</div>
+          <div className="text-sm font-bold text-white">
+            {tx(language, 'Chưa có bài hát Yêu thích nào', 'No Favorite Songs Yet')}
+          </div>
           <p className="text-xs text-zinc-400 max-w-md mx-auto">
-            Ấn biểu tượng trái tim <strong className="text-rose-400">♥</strong> trên thanh phát nhạc,
-            trong danh sách bài hát hoặc bấm phím <strong className="text-white">L</strong> khi đang
-            nghe để lưu bài hát bạn thích.
+            {tx(
+              language,
+              'Ấn biểu tượng trái tim ♥ trên thanh phát nhạc, trong danh sách bài hát hoặc bấm phím L khi đang nghe để lưu bài hát bạn thích.',
+              'Tap the heart ♥ icon on the player bar, on any track row, or press L while listening to save songs you love.'
+            )}
           </p>
         </div>
       ) : (

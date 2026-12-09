@@ -59,7 +59,13 @@ async function checkWebRelease(): Promise<void> {
 }
 
 export const updaterRoutes = new Hono();
-updaterRoutes.get('/status', async c => c.json(desktopBridge ? await desktopBridge('status') : web));
+updaterRoutes.get('/status', async c => {
+  if (!desktopBridge) return c.json(web);
+  const status = await desktopBridge('status');
+  const hostname = new URL(c.req.url).hostname;
+  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+  return c.json(isLoopback ? status : { ...status, isDesktop: false });
+});
 
 updaterRoutes.post('/:action', async c => {
   const action = c.req.param('action');

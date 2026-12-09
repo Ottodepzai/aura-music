@@ -28,6 +28,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
 import { SpectrumVisualizer } from './SpectrumVisualizer';
@@ -84,6 +85,7 @@ export const PlayerBar: React.FC<{
     currentSponsorSegments,
     visualizerEnabled,
     downloadTrackToComputer,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
@@ -138,6 +140,7 @@ export const PlayerBar: React.FC<{
       currentSponsorSegments: s.currentSponsorSegments,
       visualizerEnabled: s.visualizerEnabled,
       downloadTrackToComputer: s.downloadTrackToComputer,
+      language: s.language,
     }))
   );
 
@@ -220,16 +223,43 @@ export const PlayerBar: React.FC<{
   const hudOutgoing = outgoingTrack ?? currentTrack;
   const hudIncoming = incomingTrack ?? queue[0] ?? null;
 
-  const handleBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const scrubPointerIdRef = useRef<number | null>(null);
+
+  const seekAtClientX = (clientX: number) => {
     const rect = barRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    if (!rect || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     seekTo(ratio * effectiveDuration);
   };
 
+  const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    scrubPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if synthetic event
+    }
+    seekAtClientX(e.clientX);
+  };
+
+  const handleBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrubPointerIdRef.current !== e.pointerId) return;
+    seekAtClientX(e.clientX);
+  };
+
+  const handleBarPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrubPointerIdRef.current !== e.pointerId) return;
+    scrubPointerIdRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
-    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[min(860px,calc(100vw-20px))] pointer-events-auto">
-      {/* Dual-Avatar Vinyl Fusion Portal Rising Above Centered Pill Dock During Desktop Transitions */}
+    <div className="fixed bottom-[calc(60px+env(safe-area-inset-bottom))] md:bottom-3 left-1/2 -translate-x-1/2 z-30 md:z-40 w-[calc(100vw-12px)] md:w-[min(860px,calc(100vw-20px))] pointer-events-auto">
+      {/* Dual-Avatar Vinyl Fusion Portal Rising Above Centered Pill Dock During Transitions */}
       <DualCoverFusionStage
         active={isTransitioning}
         trackA={hudOutgoing}
@@ -246,7 +276,10 @@ export const PlayerBar: React.FC<{
           <div className="flex items-center gap-2 text-rose-200 min-w-0">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             <span className="truncate">
-              <strong>Playback failed ({playbackError.track.title}):</strong> {playbackError.message}
+              <strong>
+                {tx(language, 'Không thể phát', 'Playback failed')} ({playbackError.track.title}):
+              </strong>{' '}
+              {playbackError.message}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -254,18 +287,18 @@ export const PlayerBar: React.FC<{
               onClick={() => setSwapTargetTrack(playbackError.track)}
               className="px-2.5 py-1 rounded-full bg-amber-400 text-black font-bold text-[11px] inline-flex items-center gap-1 hover:bg-amber-300 transition"
             >
-              <ArrowUpDown className="w-3 h-3" /> Swap
+              <ArrowUpDown className="w-3 h-3" /> {tx(language, 'Đổi nguồn', 'Swap')}
             </button>
             <button
               onClick={() => playTrack(playbackError.track)}
               className="px-2.5 py-1 rounded-full bg-white text-black font-bold text-[11px] inline-flex items-center gap-1 transition"
             >
-              <RefreshCw className="w-3 h-3" /> Retry
+              <RefreshCw className="w-3 h-3" /> {tx(language, 'Thử lại', 'Retry')}
             </button>
             <button
               onClick={() => setPlaybackError(null)}
               className="p-1 text-rose-300 hover:text-white"
-              title="Dismiss"
+              title={tx(language, 'Đóng', 'Dismiss')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -276,7 +309,7 @@ export const PlayerBar: React.FC<{
       {/* Centered Floating Pill Console Capsule (Image 1 & Image 2 signature dock) */}
       <footer
         data-testid="floating-spatial-console"
-        className="w-full h-[64px] px-3 sm:px-4 aura-console-dock rounded-[22px] flex items-center justify-between gap-2.5 sm:gap-3.5 select-none relative overflow-hidden"
+        className="w-full h-[62px] sm:h-[64px] px-2.5 sm:px-4 aura-console-dock rounded-[20px] sm:rounded-[22px] flex items-center justify-between gap-2 sm:gap-3.5 select-none relative overflow-hidden"
       >
         {/* Subtle Bottom Progress Hairline (GPU scaleX, zero width reflow!) */}
         <div className="absolute inset-x-4 bottom-0 h-[2px] bg-white/[0.06] pointer-events-none overflow-hidden">
@@ -291,10 +324,10 @@ export const PlayerBar: React.FC<{
         </div>
 
         {/* Left: Compact Transport Cluster (Shuffle, Prev, Play/Pause, Next, Repeat — Image 2 order) */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           <button
             onClick={toggleShuffle}
-            title="Shuffle"
+            title={tx(language, 'Trộn bài', 'Shuffle')}
             className={`hidden sm:flex p-1.5 rounded-full transition ${
               shuffle ? 'text-[var(--aura-accent)] bg-white/[0.08]' : 'text-zinc-400 hover:text-white'
             }`}
@@ -304,7 +337,7 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={playPrev}
-            title="Previous"
+            title={tx(language, 'Bài trước', 'Previous')}
             className="p-1.5 text-zinc-300 hover:text-white transition"
           >
             <SkipBack className="w-4 h-4 fill-current" />
@@ -312,7 +345,13 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={togglePlayPause}
-            title={isBuffering ? 'Buffering...' : isPlaying ? 'Pause' : 'Play'}
+            title={
+              isBuffering
+                ? tx(language, 'Đang nạp nhạc...', 'Buffering...')
+                : isPlaying
+                  ? tx(language, 'Tạm dừng', 'Pause')
+                  : tx(language, 'Phát nhạc', 'Play')
+            }
             className="w-9 h-9 rounded-full bg-white text-black hover:scale-105 active:scale-95 flex items-center justify-center transition shadow-md shrink-0"
           >
             {isBuffering ? (
@@ -326,7 +365,7 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={playNext}
-            title="Next"
+            title={tx(language, 'Bài kế tiếp', 'Next')}
             className="p-1.5 text-zinc-300 hover:text-white transition"
           >
             <SkipForward className="w-4 h-4 fill-current" />
@@ -334,7 +373,7 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={cycleRepeatMode}
-            title={`Repeat: ${repeatMode}`}
+            title={`${tx(language, 'Lặp lại', 'Repeat')}: ${repeatMode}`}
             className={`hidden sm:flex p-1.5 rounded-full transition ${
               repeatMode !== 'off'
                 ? 'text-[var(--aura-accent)] bg-white/[0.08]'
@@ -416,7 +455,11 @@ export const PlayerBar: React.FC<{
                       type="button"
                       data-testid="dock-favorite-btn"
                       onClick={() => void toggleFavorite(currentTrack)}
-                      title={isLiked ? 'Bỏ Yêu thích (L)' : 'Thêm vào Yêu thích (L)'}
+                      title={
+                        isLiked
+                          ? tx(language, 'Bỏ Yêu thích (L)', 'Remove from Favorites (L)')
+                          : tx(language, 'Thêm vào Yêu thích (L)', 'Add to Favorites (L)')
+                      }
                       className={`p-1 rounded-full transition shrink-0 ${
                         isLiked
                           ? 'text-rose-400 hover:bg-rose-500/15'
@@ -446,7 +489,11 @@ export const PlayerBar: React.FC<{
                         e.preventDefault();
                         clearAbLoop();
                       }}
-                      title="Lặp đoạn A–B (Ấn lần 1: Điểm A • Lần 2: Điểm B • Lần 3: Tắt)"
+                      title={tx(
+                        language,
+                        'Lặp đoạn A–B (Ấn lần 1: Điểm A • Lần 2: Điểm B • Lần 3: Tắt)',
+                        'A–B Segment Loop (1st tap: Point A • 2nd: Point B • 3rd: Off)'
+                      )}
                       className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full border text-[9.5px] font-mono-dsp font-bold transition ${
                         abLoop?.end !== null && abLoop
                           ? 'bg-cyan-400 text-black border-cyan-300 shadow'
@@ -463,11 +510,15 @@ export const PlayerBar: React.FC<{
                         type="button"
                         onClick={jumpToTransitionPreview}
                         data-testid="dock-test-mix-btn"
-                        title={`Preview transition into "${queue[0]?.title ?? 'next song'}"`}
+                        title={tx(
+                          language,
+                          `Nghe thử đoạn chuyển sang "${queue[0]?.title ?? 'bài kế'}"`,
+                          `Preview transition into "${queue[0]?.title ?? 'next song'}"`
+                        )}
                         className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[10px] font-semibold text-[var(--aura-accent)] transition shrink-0"
                       >
                         <FastForward className="w-2.5 h-2.5" />
-                        <span>Test Mix</span>
+                        <span>{tx(language, 'Thử Mix', 'Test Mix')}</span>
                       </button>
                     )}
                   </div>
@@ -476,7 +527,8 @@ export const PlayerBar: React.FC<{
                 <div className="text-[11px] text-zinc-400 truncate">
                   {isTransitioning && hudIncoming ? (
                     <span className="text-[var(--aura-accent)] font-semibold">
-                      {currentTrack.artist} • Crossfading ({liveRecipeBadge}) → {hudIncoming.title}
+                      {currentTrack.artist} • {tx(language, 'Đang trộn', 'Crossfading')} ({liveRecipeBadge}) →{' '}
+                      {hudIncoming.title}
                     </span>
                   ) : (
                     <span>
@@ -488,16 +540,19 @@ export const PlayerBar: React.FC<{
                   )}
                 </div>
 
-                {/* Inline Sleek Scrubber with 120fps GPU scaleX & Musical Outro Sweet-Spot Indicator */}
+                {/* Inline Sleek Scrubber with 120fps GPU scaleX, Touch Drag & Musical Outro Sweet-Spot Indicator */}
                 <div className="mt-1 flex items-center gap-2">
                   <span ref={timeElapsedRef} className="text-[9.5px] font-mono-dsp text-zinc-400 shrink-0">
                     {formatDuration(currentTime)}
                   </span>
                   <div
                     ref={barRef}
-                    onClick={handleBarClick}
-                    title="Click to seek"
-                    className="relative flex-1 h-2.5 flex items-center cursor-pointer group"
+                    onPointerDown={handleBarPointerDown}
+                    onPointerMove={handleBarPointerMove}
+                    onPointerUp={handleBarPointerUp}
+                    onPointerCancel={handleBarPointerUp}
+                    title={tx(language, 'Chạm hoặc kéo để tua nhạc', 'Tap or drag to seek')}
+                    className="relative flex-1 h-3.5 flex items-center cursor-pointer group touch-none"
                   >
                     <div className="w-full h-[3px] rounded-full bg-white/15 relative overflow-hidden">
                       {/* SponsorBlock Non-Music Segment Markers (Lime/Emerald) */}
@@ -563,16 +618,18 @@ export const PlayerBar: React.FC<{
               </div>
             </>
           ) : (
-            <div className="text-xs text-zinc-500 truncate">Select a song to start mixing</div>
+            <div className="text-xs text-zinc-500 truncate">
+              {tx(language, 'Chọn một bài nhạc để bắt đầu phối DJ', 'Select a song to start mixing')}
+            </div>
           )}
         </div>
 
         {/* Right: Queue, Full Stage, DSP, PiP, Volume */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <button
             onClick={() => setRightPanel('queue')}
-            title="Continue Playing Queue"
-            className={`p-2 rounded-xl transition ${
+            title={tx(language, 'Danh sách phát tiếp theo', 'Continue Playing Queue')}
+            className={`p-1.5 sm:p-2 rounded-xl transition ${
               rightPanel === 'queue'
                 ? 'bg-white/14 text-white'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
@@ -583,17 +640,25 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={() => setLyricsOpen(true)}
-            title="Full-Screen Cover-Flow & Dual-Avatar Stage"
+            title={tx(
+              language,
+              'Sân Khấu Đĩa Than & Lời Nhạc Toàn Màn Hình',
+              'Full-Screen Cover-Flow & Dual-Avatar Stage'
+            )}
             data-testid="dock-fullscreen-btn"
-            className="p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
+            className="p-1.5 sm:p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
 
           <button
             onClick={() => setDspPopoverOpen(!dspPopoverOpen)}
-            title="Audiophile DSP, 10-Band EQ & Ambient Lab"
-            className={`p-2 rounded-xl transition relative ${
+            title={tx(
+              language,
+              'Hiệu ứng Âm thanh DSP, 8D & EQ 10 dải',
+              'Audiophile DSP, 10-Band EQ & Ambient Lab'
+            )}
+            className={`p-1.5 sm:p-2 rounded-xl transition relative ${
               dspPopoverOpen || hasActiveDsp
                 ? 'bg-white/14 text-[var(--aura-accent)]'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
@@ -609,8 +674,12 @@ export const PlayerBar: React.FC<{
             <button
               type="button"
               onClick={() => downloadTrackToComputer(currentTrack)}
-              title="Tải file nhạc (.m4a) trực tiếp về máy tính"
-              className="flex p-2 rounded-xl text-zinc-400 hover:text-emerald-300 hover:bg-white/[0.06] transition"
+              title={tx(
+                language,
+                'Tải tệp nhạc (.m4a) trực tiếp về thiết bị',
+                'Download audio file (.m4a) to your device'
+              )}
+              className="hidden sm:flex p-2 rounded-xl text-zinc-400 hover:text-emerald-300 hover:bg-white/[0.06] transition"
             >
               <ArrowDownToLine className="w-3.5 h-3.5" />
             </button>

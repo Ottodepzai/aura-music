@@ -424,7 +424,7 @@ if (!gotSingleInstanceLock) {
     process.env.AURAMIX_DESKTOP = '1';
     process.env.AURAMIX_EMBEDDED = '1';
     process.env.AURAMIX_APP_VERSION = app.getVersion();
-    process.env.AURAMIX_HOST = '127.0.0.1';
+    process.env.AURAMIX_HOST = '0.0.0.0';
     process.env.AURAMIX_DATA_DIR = path.join(userDataDir, 'data');
     process.env.AURAMIX_CACHE_DIR = path.join(userDataDir, 'audio-cache');
     process.env.AURAMIX_BIN_DIR = app.isPackaged
@@ -512,7 +512,9 @@ if (!gotSingleInstanceLock) {
     });
 
     const preferredPort = Number.parseInt(process.env.AURAMIX_PORT || '3001', 10);
-    const { port, close } = await apiMod.startApiServer(preferredPort, '127.0.0.1');
+    // Bind 0.0.0.0 so iOS & Android phones on the same Wi-Fi LAN can connect via QR code
+    // (native updater actions remain strictly locked to 127.0.0.1 / localhost in updater.ts)
+    const { port, close } = await apiMod.startApiServer(preferredPort, '0.0.0.0');
     apiCloseFn = close;
 
     ipcMain.handle('auramix:open-external', async (_e, url: string) => {

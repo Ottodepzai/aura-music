@@ -2,6 +2,7 @@ import type { Track } from '@auramix/shared';
 import { History, ListMusic, Play, Radio, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { CamelotPill, formatDuration } from './CamelotPill';
 
 export const QueueDrawer: React.FC = () => {
@@ -17,6 +18,7 @@ export const QueueDrawer: React.FC = () => {
     recentHistory,
     fetchRecentHistory,
     clearRecentHistory,
+    language,
   } = useAuraStore();
 
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
@@ -39,7 +41,9 @@ export const QueueDrawer: React.FC = () => {
             }`}
           >
             <ListMusic className="w-3.5 h-3.5" />
-            <span>Up Next ({queue.length})</span>
+            <span>
+              {tx(language, 'Tiếp theo', 'Up Next')} ({queue.length})
+            </span>
           </button>
           <button
             type="button"
@@ -49,7 +53,7 @@ export const QueueDrawer: React.FC = () => {
             }`}
           >
             <History className="w-3.5 h-3.5" />
-            <span>History</span>
+            <span>{tx(language, 'Lịch sử', 'History')}</span>
           </button>
         </div>
 
@@ -66,10 +70,14 @@ export const QueueDrawer: React.FC = () => {
         <div className="min-w-0">
           <div className="text-xs font-semibold text-white flex items-center gap-1.5">
             <Radio className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-            <span>Endless Auto-Radio</span>
+            <span>{tx(language, 'Auto-Radio Vô Tận', 'Endless Auto-Radio')}</span>
           </div>
           <div className="text-[10.5px] text-zinc-400 truncate">
-            Tự động nối nhạc hợp BPM &amp; Camelot khi hết hàng chờ
+            {tx(
+              language,
+              'Tự động nối nhạc hợp BPM & Camelot khi hết hàng chờ',
+              'Auto-queues BPM & Camelot-matched tracks when queue runs low'
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -100,11 +108,11 @@ export const QueueDrawer: React.FC = () => {
       </div>
 
       {tab === 'queue' ? (
-        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+        <div className="flex-1 overflow-y-auto p-3 pb-28 space-y-4">
           {currentTrack && (
             <div>
               <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400 px-1 mb-1.5">
-                Now Playing
+                {tx(language, 'Đang phát', 'Now Playing')}
               </div>
               <div className="p-2.5 rounded-xl bg-[#1A1A22] border border-white/12 flex items-center gap-3">
                 <img
@@ -125,16 +133,18 @@ export const QueueDrawer: React.FC = () => {
 
           <div>
             <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400 px-1 mb-1.5 flex items-center justify-between">
-              <span>Next in Mix ({queue.length})</span>
+              <span>
+                {tx(language, 'Sắp tới trong bản Mix', 'Next in Mix')} ({queue.length})
+              </span>
               {vibeRadioEnabled && (
                 <span className="inline-flex items-center gap-1 text-[10px] text-[var(--aura-accent)]">
-                  <Sparkles className="w-2.5 h-2.5" /> Auto-Radio Active
+                  <Sparkles className="w-2.5 h-2.5" /> {tx(language, 'Đang bật Radio', 'Auto-Radio Active')}
                 </span>
               )}
             </div>
             {queue.length === 0 ? (
               <div className="text-xs text-zinc-500 px-2 py-8 text-center space-y-2">
-                <p>Hàng chờ đang trống.</p>
+                <p>{tx(language, 'Hàng chờ đang trống.', 'Your queue is currently empty.')}</p>
                 {currentTrack && (
                   <button
                     type="button"
@@ -144,7 +154,7 @@ export const QueueDrawer: React.FC = () => {
                     }}
                     className="px-3 py-1.5 rounded-full bg-white text-black font-bold text-[11px]"
                   >
-                    + Gợi ý nhạc Auto-Radio ngay
+                    {tx(language, '+ Gợi ý nhạc Auto-Radio ngay', '+ Start Auto-Radio Recommendations')}
                   </button>
                 )}
               </div>
@@ -192,10 +202,10 @@ export const QueueDrawer: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+        <div className="flex-1 overflow-y-auto p-3 pb-28 space-y-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
-              Recently Played ({recentHistory.length})
+              {tx(language, 'Đã phát gần đây', 'Recently Played')} ({recentHistory.length})
             </span>
             {recentHistory.length > 0 && (
               <button
@@ -203,14 +213,14 @@ export const QueueDrawer: React.FC = () => {
                 onClick={() => void clearRecentHistory()}
                 className="text-[11px] text-zinc-400 hover:text-rose-400 transition"
               >
-                Xóa lịch sử
+                {tx(language, 'Xóa lịch sử', 'Clear history')}
               </button>
             )}
           </div>
 
           {recentHistory.length === 0 ? (
             <div className="text-xs text-zinc-500 py-10 text-center">
-              Chưa có lịch sử phát gần đây.
+              {tx(language, 'Chưa có lịch sử phát gần đây.', 'No recent listening history yet.')}
             </div>
           ) : (
             <div className="space-y-1">

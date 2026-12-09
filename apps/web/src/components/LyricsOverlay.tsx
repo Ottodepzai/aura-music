@@ -8,6 +8,7 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlignCenter,
+  ArrowDownToLine,
   CheckSquare,
   Compass,
   Disc3,
@@ -39,6 +40,7 @@ import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { getOfflineLyricsIfSaved } from '../storage/offlineVault';
 import { useAuraStore } from '../store/useAuraStore';
 import { extractFourDominantColors, type RgbVec3 } from '../utils/colorExtractor';
+import { tx } from '../utils/i18n';
 import { exportShareLyricCard } from '../utils/lyricCardExporter';
 import { clampAccentForObsidian, pickMostVibrantPair } from '../utils/themeEngine';
 import { formatDuration } from './CamelotPill';
@@ -132,6 +134,8 @@ export const LyricsOverlay: React.FC = () => {
     setLyricsOffsetSec,
     lyricsTranslateLang,
     setLyricsTranslateLang,
+    downloadTrackToComputer,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       lyricsOpen: s.lyricsOpen,
@@ -186,6 +190,8 @@ export const LyricsOverlay: React.FC = () => {
       setLyricsOffsetSec: s.setLyricsOffsetSec,
       lyricsTranslateLang: s.lyricsTranslateLang,
       setLyricsTranslateLang: s.setLyricsTranslateLang,
+      downloadTrackToComputer: s.downloadTrackToComputer,
+      language: s.language,
     }))
   );
 
@@ -641,7 +647,7 @@ export const LyricsOverlay: React.FC = () => {
   return (
     <div
       data-testid="fullscreen-immersive-stage"
-      className="fixed inset-0 z-50 bg-[#0A0A0E] text-white flex flex-col justify-between overflow-hidden select-none"
+      className="fixed inset-0 z-50 bg-[#0A0A0E] text-white flex flex-col justify-between overflow-hidden select-none pt-[max(4px,env(safe-area-inset-top))] pb-[max(6px,env(safe-area-inset-bottom))]"
     >
       {/* Atmospheric Cover-Adaptive Diffused Glow Backdrop (Image 1 warm amber / twilight gradient) */}
       {useFluidShader ? (
@@ -1477,8 +1483,18 @@ export const LyricsOverlay: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Lyrics / Queue / Volume / Exit */}
+          {/* Right: Download / Lyrics / Queue / Volume / Exit */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {currentTrack.source !== 'local' && (
+              <button
+                type="button"
+                onClick={() => downloadTrackToComputer(currentTrack)}
+                title={tx(language, 'Tải tệp nhạc (.m4a)', 'Download Audio (.m4a)')}
+                className="p-1.5 rounded-full text-white/70 hover:text-emerald-300 hover:bg-white/10 transition"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>

@@ -19,6 +19,8 @@ import { FavoritesView } from './components/FavoritesView';
 import { JamRoomDrawer } from './components/JamRoomDrawer';
 import { LeftSidebar } from './components/LeftSidebar';
 import { LyricsOverlay } from './components/LyricsOverlay';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobileConnectModal } from './components/MobileConnectModal';
 import { OfflineVaultModal } from './components/OfflineVaultModal';
 import { PipMiniPlayer } from './components/PipMiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
@@ -40,6 +42,7 @@ import {
   saveTrackToOfflineVault,
 } from './storage/offlineVault';
 import { registerAudioBridge, useAuraStore } from './store/useAuraStore';
+import { tx } from './utils/i18n';
 import { syncAuraThemeVariables } from './utils/themeEngine';
 
 /** Generates a tiny 80x80 static film-grain PNG tile once (0.0ms GPU cost vs live SVG feTurbulence) */
@@ -89,6 +92,10 @@ export const App: React.FC = () => {
     shuffle,
     repeatMode,
     updateStatus,
+    language,
+    mobileLibraryOpen,
+    setMobileLibraryOpen,
+    setRightPanel,
   } = useAuraStore(
     useShallow((s) => ({
       fetchPlaylists: s.fetchPlaylists,
@@ -113,6 +120,10 @@ export const App: React.FC = () => {
       shuffle: s.shuffle,
       repeatMode: s.repeatMode,
       updateStatus: s.updateStatus,
+      language: s.language,
+      mobileLibraryOpen: s.mobileLibraryOpen,
+      setMobileLibraryOpen: s.setMobileLibraryOpen,
+      setRightPanel: s.setRightPanel,
     }))
   );
 
@@ -131,20 +142,46 @@ export const App: React.FC = () => {
   };
 
   const handleSaveTrackOffline = async (track: Track) => {
-    showToast(`Saving "${track.title}" to Offline Vault...`);
+    const lang = useAuraStore.getState().language;
+    showToast(
+      tx(
+        lang,
+        `Đang lưu "${track.title}" vào Kho Ngoại tuyến...`,
+        `Saving "${track.title}" to Offline Vault...`
+      )
+    );
     try {
       await saveTrackToOfflineVault(track);
       await syncVaultFlags();
-      showToast(`Saved "${track.title}" for zero-network offline playback!`);
+      showToast(
+        tx(
+          lang,
+          `✓ Đã lưu "${track.title}" để nghe không cần mạng!`,
+          `✓ Saved "${track.title}" for zero-network offline playback!`
+        )
+      );
     } catch {
-      showToast(`Failed to cache "${track.title}" offline`);
+      showToast(
+        tx(
+          lang,
+          `Không thể lưu ngoại tuyến "${track.title}"`,
+          `Failed to cache "${track.title}" offline`
+        )
+      );
     }
   };
 
   const handleSavePlaylistOffline = async (playlistId: string) => {
+    const lang = useAuraStore.getState().language;
     const pl = useAuraStore.getState().playlists.find((p) => p.id === playlistId);
     if (!pl || pl.tracks.length === 0) return;
-    showToast(`Caching ${pl.tracks.length} tracks from "${pl.name}" to Offline Vault...`);
+    showToast(
+      tx(
+        lang,
+        `Đang lưu ${pl.tracks.length} bài từ "${pl.name}" vào Kho Ngoại tuyến...`,
+        `Caching ${pl.tracks.length} tracks from "${pl.name}" to Offline Vault...`
+      )
+    );
     for (const tr of pl.tracks) {
       if (tr.source === 'local') continue;
       try {
@@ -155,11 +192,24 @@ export const App: React.FC = () => {
     }
     await markPlaylistSavedOffline(playlistId);
     await syncVaultFlags();
-    showToast(`Playlist "${pl.name}" is now 100% Offline Ready!`);
+    showToast(
+      tx(
+        lang,
+        `✓ Danh sách "${pl.name}" đã sẵn sàng 100% Ngoại tuyến!`,
+        `✓ Playlist "${pl.name}" is now 100% Offline Ready!`
+      )
+    );
   };
 
   const handleDropLocalFiles = async (files: FileList) => {
-    showToast('Analyzing dropped local audio (BPM, Camelot Key & smartCueOut)...');
+    const lang = useAuraStore.getState().language;
+    showToast(
+      tx(
+        lang,
+        'Đang phân tích tệp nhạc (BPM, Khóa Camelot & Điểm chuyển nhạc)...',
+        'Analyzing dropped local audio (BPM, Camelot Key & smartCueOut)...'
+      )
+    );
     const tracks = await analyzeDroppedAudioFiles(files);
     if (tracks.length > 0) {
       useAuraStore.getState().addLocalTracks(tracks);
@@ -292,14 +342,28 @@ export const App: React.FC = () => {
       onSleepTriggered: () => {
         engine.fadeOutAndPause(3.5);
         useAuraStore.setState({ isPlaying: false, sleepEndOfTrack: false });
-        useAuraStore.getState().showToast('Sleep timer ended playback gently');
+        useAuraStore
+          .getState()
+          .showToast(
+            tx(
+              useAuraStore.getState().language,
+              'Hẹn giờ ngủ đã dừng phát nhạc êm ái',
+              'Sleep timer ended playback gently'
+            )
+          );
       },
       onSponsorSkipped: (seg) => {
         const fmt = (sec: number) =>
           `${Math.floor(sec / 60)}:${Math.floor(sec % 60).toString().padStart(2, '0')}`;
         useAuraStore
           .getState()
-          .showToast(`⚡ SponsorBlock bỏ qua đoạn ngoài nhạc (${fmt(seg.start)} → ${fmt(seg.end)})`);
+          .showToast(
+            tx(
+              useAuraStore.getState().language,
+              `⚡ SponsorBlock bỏ qua đoạn ngoài nhạc (${fmt(seg.start)} → ${fmt(seg.end)})`,
+              `⚡ SponsorBlock skipped non-music segment (${fmt(seg.start)} → ${fmt(seg.end)})`
+            )
+          );
       },
       onPlaybackStarted: () => {
         useAuraStore.getState().recordPlaybackStarted();
@@ -567,9 +631,21 @@ export const App: React.FC = () => {
           }>
         ).detail?.payload;
         if (payload?.ok) {
-          st.showToast(`✓ Đã tải xong "${payload.filename}" vào thư mục Downloads!`);
+          st.showToast(
+            tx(
+              st.language,
+              `✓ Đã tải xong "${payload.filename}" vào thư mục Downloads!`,
+              `✓ Downloaded "${payload.filename}" to your Downloads folder!`
+            )
+          );
         } else if (payload && payload.state !== 'cancelled') {
-          st.showToast(`Không thể tải tệp "${payload.filename || 'âm thanh'}". Vui lòng thử lại.`);
+          st.showToast(
+            tx(
+              st.language,
+              `Không thể tải tệp "${payload.filename || 'âm thanh'}". Vui lòng thử lại.`,
+              `Could not download "${payload.filename || 'audio'}". Please try again.`
+            )
+          );
         }
       }
     };
@@ -704,7 +780,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="relative h-full w-full max-w-full flex flex-col gap-2.5 p-2.5 overflow-hidden text-white"
+      className="relative h-full w-full max-w-full flex flex-col gap-1.5 md:gap-2.5 px-1.5 md:px-2.5 pt-[max(6px,env(safe-area-inset-top))] md:pt-2.5 pb-[calc(58px+env(safe-area-inset-bottom))] md:pb-2.5 overflow-hidden text-white"
       style={{ backgroundColor: 'var(--aura-bg)' }}
     >
       {/* Subtle Matte Studio Noir Cover-Harmonized Ambient Wash (0ms Gaussian blur cost) */}
@@ -784,7 +860,45 @@ export const App: React.FC = () => {
         )}
       </div>
 
+      {/* Mobile Slide-Over Library Drawer (iPhone & Android < 768px) */}
+      {mobileLibraryOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex"
+          onClick={() => setMobileLibraryOpen(false)}
+        >
+          <div
+            className="w-[min(86vw,340px)] h-full p-2 pt-[max(8px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <LeftSidebar onDropLocalFiles={(files) => void handleDropLocalFiles(files)} />
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Slide-Over Right Panel Sheet (Queue, Transition Studio, Jam Room on < 768px) */}
+      {rightPanel !== 'none' && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex justify-end"
+          onClick={() => setRightPanel('none')}
+        >
+          <div
+            className="w-[min(92vw,380px)] h-full p-2 pt-[max(8px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {rightPanel === 'queue' ? (
+              <QueueDrawer />
+            ) : rightPanel === 'transition' ? (
+              <TransitionStudio />
+            ) : (
+              <JamRoomDrawer />
+            )}
+          </div>
+        </div>
+      )}
+
       <PlayerBar onTogglePip={() => void handleTogglePip()} />
+      <MobileBottomNav />
+      <MobileConnectModal />
 
       <LyricsOverlay />
       <PipMiniPlayer
@@ -811,24 +925,28 @@ export const App: React.FC = () => {
 
       {/* Live Ready-to-Install Update Pill Banner */}
       {updateStatus?.phase === 'downloaded' && (
-        <div className="fixed top-15 right-4 z-50 px-4 py-2.5 rounded-2xl bg-emerald-400 text-black font-bold text-xs shadow-2xl flex items-center gap-3">
-          <span>
-            🎉 Bản cập nhật AuraMix v{updateStatus.availableVersion} đã tải xong!
+        <div className="fixed top-15 right-3 md:right-4 z-50 px-3.5 py-2.5 rounded-2xl bg-emerald-400 text-black font-bold text-xs shadow-2xl flex items-center gap-3 max-w-[calc(100vw-24px)]">
+          <span className="truncate">
+            {tx(
+              language,
+              `🎉 Bản cập nhật AuraMix v${updateStatus.availableVersion} đã tải xong!`,
+              `🎉 AuraMix v${updateStatus.availableVersion} update is ready!`
+            )}
           </span>
           <button
             type="button"
             onClick={() => {
               void fetch('/api/updater/install', { method: 'POST' }).catch(() => {});
             }}
-            className="px-3 py-1 rounded-full bg-black text-white font-extrabold text-[11px] hover:bg-zinc-900 transition"
+            className="px-3 py-1 rounded-full bg-black text-white font-extrabold text-[11px] hover:bg-zinc-900 transition shrink-0"
           >
-            Khởi động lại &amp; Cập nhật
+            {tx(language, 'Khởi động lại & Cập nhật', 'Restart & Update')}
           </button>
         </div>
       )}
 
       {statusToast && (
-        <div className="fixed bottom-26 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full aura-accent-btn font-bold text-xs shadow-2xl pointer-events-none">
+        <div className="fixed bottom-36 md:bottom-26 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full aura-accent-btn font-bold text-xs shadow-2xl pointer-events-none max-w-[92vw] truncate">
           {statusToast}
         </div>
       )}

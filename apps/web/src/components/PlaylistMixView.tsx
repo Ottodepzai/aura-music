@@ -39,6 +39,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 
@@ -199,6 +200,7 @@ export const PlaylistMixView: React.FC<{
     reduceMotion,
     favoriteKeySet,
     toggleFavorite,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       playlists: s.playlists,
@@ -232,6 +234,7 @@ export const PlaylistMixView: React.FC<{
       reduceMotion: s.reduceMotion,
       favoriteKeySet: s.favoriteKeySet,
       toggleFavorite: s.toggleFavorite,
+      language: s.language,
     }))
   );
 
@@ -282,24 +285,28 @@ export const PlaylistMixView: React.FC<{
           <Disc3 className="w-8 h-8 text-[var(--aura-accent)]" />
         </div>
         <h2 className="font-display font-bold text-xl text-white">
-          Your Obsidian Mix Vault Is Empty
+          {tx(language, 'Kho Nhạc Phối DJ Đang Trống', 'Your Obsidian Mix Vault Is Empty')}
         </h2>
         <p className="text-xs sm:text-sm text-zinc-400 max-w-md mt-1.5">
-          Create a fresh AuraMix Alchemy set, sync a Spotify or YouTube Music playlist URL, or drop
-          lossless local audio files directly onto the stage.
+          {tx(
+            language,
+            'Tạo mới một bộ phối AuraMix Alchemy, đồng bộ playlist từ Spotify hoặc YouTube Music, hoặc kéo thả tệp nhạc trực tiếp vào đây.',
+            'Create a fresh AuraMix Alchemy set, sync a Spotify or YouTube Music playlist URL, or drop lossless local audio files directly onto the stage.'
+          )}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
           <button
             onClick={() => void createPlaylist('Midnight Prism Set')}
             className="h-10 px-5 rounded-full aura-accent-btn text-xs font-bold inline-flex items-center gap-1.5"
           >
-            <Plus className="w-4 h-4" /> Create New Mix Set
+            <Plus className="w-4 h-4" /> {tx(language, 'Tạo Bộ Mix Mới', 'Create New Mix Set')}
           </button>
           <button
             onClick={() => setSyncModalOpen(true)}
             className="h-10 px-5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
           >
-            <Import className="w-4 h-4 text-[var(--aura-accent)]" /> Import Spotify / YT Music
+            <Import className="w-4 h-4 text-[var(--aura-accent)]" />{' '}
+            {tx(language, 'Nhập Spotify / YT Music', 'Import Spotify / YT Music')}
           </button>
         </div>
       </div>
@@ -481,11 +488,15 @@ export const PlaylistMixView: React.FC<{
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300 mt-3 font-mono-dsp">
               <span className="font-sans font-semibold text-white">Dual-Deck DSP</span>
               <span>•</span>
-              <span>{playlist.tracks.length} tracks</span>
+              <span>
+                {playlist.tracks.length} {tx(language, 'bài hát', 'tracks')}
+              </span>
               <span>•</span>
-              <span>~{totalMins} min</span>
+              <span>
+                ~{totalMins} {tx(language, 'phút', 'min')}
+              </span>
               <span>•</span>
-              <span className="text-[var(--aura-accent)]">{Math.round(heroBpm)} BPM anchor</span>
+              <span className="text-[var(--aura-accent)]">{Math.round(heroBpm)} BPM</span>
             </div>
           </div>
         </div>
@@ -547,7 +558,7 @@ export const PlaylistMixView: React.FC<{
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Alchemy Mix</span>
+              <span>{tx(language, 'Phối Alchemy Mix', 'Alchemy Mix')}</span>
             </button>
 
             {/* "Craft Signature Mix Set" Dropdown (4 DJ Set Arcs) */}
@@ -559,14 +570,14 @@ export const PlaylistMixView: React.FC<{
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full aura-prism-pill hover:brightness-110 text-xs font-semibold text-white transition"
               >
                 <Wand2 className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-                <span>Craft Signature Mix Set</span>
+                <span>{tx(language, 'Sắp xếp Khóa Nhạc DJ', 'Craft Signature Mix Set')}</span>
                 <ChevronDown className="w-3.5 h-3.5 text-zinc-300" />
               </button>
 
               {craftMenuOpen && (
-                <div className="absolute left-0 top-11 w-80 aura-glass-strong rounded-2xl p-2.5 z-40 space-y-1">
+                <div className="absolute left-0 top-11 w-80 max-w-[88vw] aura-glass-strong rounded-2xl p-2.5 z-40 space-y-1">
                   <div className="px-2 py-1 text-[10px] font-mono-dsp uppercase tracking-wider text-zinc-400">
-                    Choose DJ Set Narrative Arc
+                    {tx(language, 'Chọn Kịch Bản Phối Nhạc DJ', 'Choose DJ Set Narrative Arc')}
                   </div>
                   {DJ_SET_ARCS.map((arc) => (
                     <button
@@ -593,7 +604,11 @@ export const PlaylistMixView: React.FC<{
             {/* Save Entire Playlist Offline */}
             <button
               onClick={() => onSavePlaylistOffline(playlist.id)}
-              title="Save entire playlist to Offline Vault"
+              title={tx(
+                language,
+                'Lưu toàn bộ playlist để nghe không cần mạng',
+                'Save entire playlist to Offline Vault'
+              )}
               className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-xs font-semibold transition ${
                 allOffline
                   ? 'aura-prism-pill text-[var(--aura-accent)]'
@@ -601,17 +616,25 @@ export const PlaylistMixView: React.FC<{
               }`}
             >
               <ArrowDownCircle className="w-4 h-4" />
-              <span>{allOffline ? 'Offline Ready' : 'Vault All'}</span>
+              <span>
+                {allOffline
+                  ? tx(language, 'Đã lưu Offline', 'Offline Ready')
+                  : tx(language, 'Lưu Ngoại tuyến', 'Vault All')}
+              </span>
             </button>
 
             {playlist.sourceUrl && (
               <button
                 onClick={() => onResyncPlaylist(playlist.id)}
-                title="Incremental Re-Sync from upstream Spotify/YTM playlist"
+                title={tx(
+                  language,
+                  'Đồng bộ lại các bài mới từ Spotify / YouTube Music',
+                  'Incremental Re-Sync from upstream Spotify/YTM playlist'
+                )}
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-[var(--aura-accent-2)]" />
-                <span>Re-Sync</span>
+                <span>{tx(language, 'Đồng bộ lại', 'Re-Sync')}</span>
               </button>
             )}
           </div>
@@ -620,25 +643,25 @@ export const PlaylistMixView: React.FC<{
           <button
             type="button"
             onClick={() => setDeleteTargetPlaylist(playlist)}
-            title={`Delete "${playlist.name}"`}
+            title={tx(language, `Xóa "${playlist.name}"`, `Delete "${playlist.name}"`)}
             data-testid="header-delete-playlist-btn"
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-rose-500/10 hover:bg-rose-500/22 border border-rose-400/30 text-xs font-semibold text-rose-300 hover:text-rose-200 transition"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
+            <span>{tx(language, 'Xóa', 'Delete')}</span>
           </button>
         </div>
       </div>
 
-      {/* Mix Table (Zero-Overflow Responsive Grid; pb-28 clears centered floating pill player dock) */}
-      <div className="px-3 sm:px-5 pb-28 min-w-0">
-        <div className="grid grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2.5 px-2.5 py-2.5 text-[10px] font-mono-dsp font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08]">
+      {/* Mix Table (Zero-Overflow Responsive Grid; pb-36 on mobile clears floating dock + bottom nav) */}
+      <div className="px-2.5 sm:px-5 pb-36 md:pb-28 min-w-0">
+        <div className="grid grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2 sm:gap-2.5 px-2.5 py-2.5 text-[10px] font-mono-dsp font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08]">
           <div className="text-center">#</div>
-          <div className="min-w-0">Track</div>
+          <div className="min-w-0">{tx(language, 'Bài hát', 'Track')}</div>
           <div className="text-right">BPM</div>
-          <div className="text-center">Key</div>
+          <div className="text-center">{tx(language, 'Khóa', 'Key')}</div>
           <div className="hidden lg:block min-w-0">Album</div>
-          <div className="hidden xl:block">Added</div>
+          <div className="hidden xl:block">{tx(language, 'Đã thêm', 'Added')}</div>
           <div className="flex items-center justify-end">
             <Clock3 className="w-3.5 h-3.5" />
           </div>
@@ -646,9 +669,15 @@ export const PlaylistMixView: React.FC<{
 
         {playlist.tracks.length === 0 ? (
           <div className="py-16 text-center text-zinc-400 text-sm">
-            <p className="font-display font-semibold text-zinc-200">This mix set is empty</p>
+            <p className="font-display font-semibold text-zinc-200">
+              {tx(language, 'Bộ Mix này đang trống', 'This mix set is empty')}
+            </p>
             <p className="text-xs mt-1">
-              Search above, paste a Spotify / YouTube link, or drag & drop local audio files here.
+              {tx(
+                language,
+                'Tìm kiếm bài hát phía trên, dán link Spotify / YouTube hoặc kéo thả tệp âm thanh vào đây.',
+                'Search above, paste a Spotify / YouTube link, or drag & drop local audio files here.'
+              )}
             </p>
           </div>
         ) : (
@@ -715,7 +744,7 @@ export const PlaylistMixView: React.FC<{
                         playTrack(track, playlist.tracks.slice(idx + 1), playlist.id);
                       }
                     }}
-                    className={`aura-row-spotlight relative group grid grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2.5 items-center px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
+                    className={`aura-row-spotlight relative group grid grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2 sm:gap-2.5 items-center px-2.5 sm:px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
                       isMixingIn
                         ? 'bg-sky-500/12 border border-sky-400/45 shadow-md'
                         : isActive
@@ -988,7 +1017,7 @@ export const PlaylistMixView: React.FC<{
                           title="Jump to 5s before smartCueOut transition"
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full aura-prism-pill text-[10px] font-bold text-[var(--aura-accent)] shrink-0 hover:brightness-110 transition"
                         >
-                          <FastForward className="w-2.5 h-2.5" /> Test Mix
+                          <FastForward className="w-2.5 h-2.5" /> {tx(language, 'Thử Mix', 'Test Mix')}
                         </button>
                       )}
                     </div>

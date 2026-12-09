@@ -14,9 +14,10 @@ export default defineConfig({
         name: 'AuraMix Ultimate',
         short_name: 'AuraMix',
         description: 'Universal Music Streaming, Dual-Deck DJ Mixing & Reactive Lyrics Studio',
-        theme_color: '#000000',
-        background_color: '#000000',
+        theme_color: '#05060B',
+        background_color: '#05060B',
         display: 'standalone',
+        orientation: 'any',
         icons: [
           {
             src: '/icon.svg',
@@ -33,6 +34,7 @@ export default defineConfig({
     }),
   ],
   server: {
+    host: true,
     port: 5173,
     proxy: {
       '/api': {

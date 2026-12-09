@@ -32,6 +32,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
+import { MOOD_CHIP_LABELS, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 
@@ -80,13 +81,13 @@ function matchesMood(track: Track, mood: MoodChip | null): boolean {
   }
 }
 
-function getTimeGreeting(): string {
+function getTimeGreeting(lang: AppLanguage): string {
   const h = new Date().getHours();
-  if (h < 5) return 'Still up, late-night mixer?';
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Afternoon session';
-  if (h < 22) return 'Evening studio session';
-  return 'Late night vibe';
+  if (h < 5) return tx(lang, 'Đêm khuya vẫn đang lên nhạc chứ?', 'Still up, late-night mixer?');
+  if (h < 12) return tx(lang, 'Chào buổi sáng', 'Good morning');
+  if (h < 18) return tx(lang, 'Buổi chiều thư giãn', 'Afternoon session');
+  if (h < 22) return tx(lang, 'Phòng thu buổi tối', 'Evening studio session');
+  return tx(lang, 'Cảm hứng đêm muộn', 'Late night vibe');
 }
 
 export const SearchResultsView: React.FC<{
@@ -124,6 +125,7 @@ export const SearchResultsView: React.FC<{
     favoriteKeySet,
     toggleFavorite,
     downloadTrackToComputer,
+    language,
   } = useAuraStore(
     useShallow((s) => ({
       playlists: s.playlists,
@@ -156,6 +158,7 @@ export const SearchResultsView: React.FC<{
       favoriteKeySet: s.favoriteKeySet,
       toggleFavorite: s.toggleFavorite,
       downloadTrackToComputer: s.downloadTrackToComputer,
+      language: s.language,
     }))
   );
 
@@ -195,7 +198,13 @@ export const SearchResultsView: React.FC<{
     autoPlay = false
   ) => {
     setImportingCommId(comm.id);
-    showToast(`Loading community playlist "${comm.title}"...`);
+    showToast(
+      tx(
+        language,
+        `Đang tải playlist cộng đồng "${comm.title}"...`,
+        `Loading community playlist "${comm.title}"...`
+      )
+    );
     try {
       const resp = await fetch('/api/trending/import-playlist', {
         method: 'POST',
@@ -222,7 +231,13 @@ export const SearchResultsView: React.FC<{
         }
       }
     } catch {
-      showToast('Failed to load online community playlist');
+      showToast(
+        tx(
+          language,
+          'Không thể tải playlist cộng đồng trực tuyến',
+          'Failed to load online community playlist'
+        )
+      );
     } finally {
       setImportingCommId(null);
     }
@@ -263,7 +278,7 @@ export const SearchResultsView: React.FC<{
   }, [allLibraryTracks, selectedMood, radioSeed]);
 
   if (mode === 'home') {
-    const greeting = getTimeGreeting();
+    const greeting = getTimeGreeting(language);
     const primaryPl =
       playlists.find((p) => p.id === activePlaylistId) ??
       playlists.find((p) => p.sourceType !== 'starter' && p.tracks.length > 0) ??
@@ -272,7 +287,7 @@ export const SearchResultsView: React.FC<{
     return (
       <main
         data-testid="home-noir-dashboard"
-        className="w-full min-w-0 h-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto overflow-x-hidden px-5 sm:px-7 pt-5 pb-28 select-none"
+        className="w-full min-w-0 h-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto overflow-x-hidden px-4 sm:px-7 pt-4 sm:pt-5 pb-36 md:pb-28 select-none"
       >
         {/* Top Greeting & Quick Studio Triggers */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -291,32 +306,32 @@ export const SearchResultsView: React.FC<{
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setSyncModalOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition"
+              className="px-3 sm:px-3.5 py-1.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition"
             >
               <Import className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-              <span>Sync Spotify / YT</span>
+              <span>{tx(language, 'Đồng bộ Spotify / YT', 'Sync Spotify / YT')}</span>
             </button>
             {primaryPl && (
               <button
                 type="button"
                 onClick={() => selectPlaylist(primaryPl.id)}
-                className="px-3.5 py-1.5 rounded-full bg-[#26262E] hover:bg-[#32323C] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 transition"
+                className="px-3 sm:px-3.5 py-1.5 rounded-full bg-[#26262E] hover:bg-[#32323C] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 transition"
               >
                 <AudioWaveform className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-                <span>Mix Studio</span>
+                <span>{tx(language, 'Bàn Phối DJ', 'Mix Studio')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setLyricsOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 transition shadow"
+              className="px-3 sm:px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 transition shadow"
             >
               <Maximize2 className="w-3.5 h-3.5" />
-              <span>Full Stage</span>
+              <span>{tx(language, 'Sân khấu Full', 'Full Stage')}</span>
             </button>
           </div>
         </div>
@@ -325,6 +340,7 @@ export const SearchResultsView: React.FC<{
         <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {MOOD_CHIPS.map((chip) => {
             const active = selectedMood === chip;
+            const label = MOOD_CHIP_LABELS[chip]?.[language] ?? chip;
             return (
               <button
                 key={chip}
@@ -336,21 +352,24 @@ export const SearchResultsView: React.FC<{
                     : 'bg-[#202026] hover:bg-[#2B2B33] text-zinc-200'
                 }`}
               >
-                {chip}
+                {label}
               </button>
             );
           })}
         </div>
 
         {/* Section 1: LET'S START WITH A RADIO -> Song mixes (4-column compact grid with Instant On-Click DJ Mix!) */}
-        <section className="mt-7">
+        <section className="mt-6 sm:mt-7">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
             <div>
               <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500">
-                LET&apos;S START WITH A RADIO {selectedMood ? `• ${selectedMood.toUpperCase()}` : ''}
+                {tx(language, 'ĐÀI RADIO PHỐI NHẠC TỨC THÌ', "LET'S START WITH A RADIO")}{' '}
+                {selectedMood
+                  ? `• ${(MOOD_CHIP_LABELS[selectedMood]?.[language] ?? selectedMood).toUpperCase()}`
+                  : ''}
               </div>
               <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-                Song mixes
+                {tx(language, 'Bản phối dành cho bạn', 'Song mixes')}
               </h2>
             </div>
 
@@ -401,7 +420,7 @@ export const SearchResultsView: React.FC<{
               <button
                 type="button"
                 onClick={() => setRadioSeed((s) => s + 1)}
-                title="Refresh Radio Selection"
+                title={tx(language, 'Đổi gợi ý Radio mới', 'Refresh Radio Selection')}
                 className="w-8 h-8 rounded-full bg-[#1E1E24] hover:bg-[#2A2A33] border border-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white transition"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -420,7 +439,7 @@ export const SearchResultsView: React.FC<{
                 }}
                 className="px-3 py-1.5 rounded-full hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white transition"
               >
-                Play all
+                {tx(language, 'Phát tất cả', 'Play all')}
               </button>
             </div>
           </div>
@@ -535,19 +554,25 @@ export const SearchResultsView: React.FC<{
             <div>
               <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500 inline-flex items-center gap-1.5">
                 <Globe2 className="w-3 h-3 text-[var(--aura-accent)]" />
-                <span>LIVE CHARTS &amp; VIRAL DISCOVERY</span>
+                <span>
+                  {tx(
+                    language,
+                    'BẢNG XẾP HẠNG TRỰC TUYẾN & XU HƯỚNG',
+                    'LIVE CHARTS & VIRAL DISCOVERY'
+                  )}
+                </span>
               </div>
               <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-                Trending songs online
+                {tx(language, 'Bài hát thịnh hành trực tuyến', 'Trending songs online')}
               </h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'vn', label: '🔥 Nhạc Hot VN' },
+                  { id: 'vn', label: tx(language, '🔥 Nhạc Hot VN', '🔥 VN Hits') },
                   { id: 'tiktok', label: '🎵 Hot TikTok' },
-                  { id: 'global', label: '🌏 Global Hits' },
+                  { id: 'global', label: tx(language, '🌏 Quốc Tế', '🌏 Global Hits') },
                   { id: 'remix', label: '🎧 Remix & DJ' },
                   { id: 'chill', label: '🌙 Lofi & Chill' },
                 ] as Array<{ id: TrendingCategory; label: string }>
@@ -572,7 +597,7 @@ export const SearchResultsView: React.FC<{
                 onClick={() => setTiktokModalOpen(true)}
                 className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500/20 to-pink-500/20 hover:from-cyan-500/30 hover:to-pink-500/30 border border-pink-400/35 text-xs font-bold text-pink-100 transition"
               >
-                + Dán link / Tải TikTok
+                {tx(language, '+ Dán link / Tải TikTok', '+ Paste / Save TikTok')}
               </button>
 
               {trendingTracks.length > 0 && (
@@ -581,7 +606,7 @@ export const SearchResultsView: React.FC<{
                   onClick={() => playTrack(trendingTracks[0]!, trendingTracks.slice(1), null)}
                   className="px-3 py-1.5 rounded-full hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white transition"
                 >
-                  Play all
+                  {tx(language, 'Phát tất cả', 'Play all')}
                 </button>
               )}
             </div>
@@ -590,7 +615,13 @@ export const SearchResultsView: React.FC<{
           {trendingLoading && trendingTracks.length === 0 ? (
             <div className="py-10 flex items-center justify-center gap-2.5 text-xs text-zinc-400">
               <Loader2 className="w-4 h-4 animate-spin text-white" />
-              <span>Fetching hot trending songs online...</span>
+              <span>
+                {tx(
+                  language,
+                  'Đang tải danh sách nhạc thịnh hành mới nhất...',
+                  'Fetching hot trending songs online...'
+                )}
+              </span>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-2">
@@ -687,7 +718,7 @@ export const SearchResultsView: React.FC<{
           {communityPlaylists.length > 0 && (
             <div className="mt-7" data-testid="trending-community-playlists">
               <h3 className="font-display text-lg sm:text-xl font-bold text-white mb-3.5">
-                Trending community playlists
+                {tx(language, 'Playlist cộng đồng nổi bật', 'Trending community playlists')}
               </h3>
 
               <div className="flex items-start gap-4 overflow-x-auto pb-2 no-scrollbar">
@@ -766,10 +797,10 @@ export const SearchResultsView: React.FC<{
         {/* Section 2: YOUR HARMONIC LIBRARY -> Large Square Mix Set Cards (Image 2 showcase row) */}
         <section className="mt-8">
           <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500">
-            CONTINUOUS DUAL-DECK SETS
+            {tx(language, 'BỘ SƯU TẬP PHỐI NHẠC LIÊN TỤC', 'CONTINUOUS DUAL-DECK SETS')}
           </div>
           <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5 mb-3.5">
-            Your mix sets &amp; playlists
+            {tx(language, 'Bộ Mix & Playlist của bạn', 'Your mix sets & playlists')}
           </h2>
 
           <div className="flex items-start gap-4 overflow-x-auto pb-2 no-scrollbar">
@@ -831,10 +862,10 @@ export const SearchResultsView: React.FC<{
             <div className="flex items-center justify-between mb-3">
               <div>
                 <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500">
-                  INSTANT AI DJ SEQUENCING
+                  {tx(language, 'TỰ ĐỘNG SẮP XẾP KHÓA NHẠC DJ', 'INSTANT AI DJ SEQUENCING')}
                 </div>
                 <h2 className="font-display text-lg font-bold text-white mt-0.5">
-                  Craft a signature mix journey
+                  {tx(language, 'Kiến tạo hành trình phối nhạc', 'Craft a signature mix journey')}
                 </h2>
               </div>
             </div>
@@ -870,31 +901,38 @@ export const SearchResultsView: React.FC<{
     id: 'all' | 'ytm' | 'tiktok' | 'spotify' | 'youtube';
     label: string;
   }> = [
-    { id: 'all', label: 'All Sources' },
+    { id: 'all', label: tx(language, 'Tất cả nguồn', 'All Sources') },
     { id: 'ytm', label: 'YouTube Music' },
-    { id: 'tiktok', label: '🎵 TikTok Sounds' },
-    { id: 'spotify', label: 'Spotify Smart-Matched' },
+    { id: 'tiktok', label: tx(language, '🎵 Nhạc TikTok', '🎵 TikTok Sounds') },
+    { id: 'spotify', label: 'Spotify Smart-Match' },
     { id: 'youtube', label: 'YouTube Audio' },
   ];
 
   return (
-    <main className="w-full min-w-0 h-full bg-[#0E0E12]/94 rounded-2xl overflow-y-auto overflow-x-hidden p-5 sm:p-6 pb-28 border border-white/[0.06]">
+    <main className="w-full min-w-0 h-full bg-[#0E0E12]/94 rounded-2xl overflow-y-auto overflow-x-hidden p-4 sm:p-6 pb-36 md:pb-28 border border-white/[0.06]">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
         <div>
-          <h1 className="text-xl font-bold text-white">
-            Universal Search {searchQuery ? `for "${searchQuery}"` : ''}
+          <h1 className="text-lg sm:text-xl font-bold text-white">
+            {tx(language, 'Tìm kiếm Đa Nền Tảng', 'Universal Search')}{' '}
+            {searchQuery
+              ? tx(language, `cho "${searchQuery}"`, `for "${searchQuery}"`)
+              : ''}
           </h1>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Unified playback &amp; download across YouTube Music, TikTok, Spotify Smart Matcher &amp; YouTube
+            {tx(
+              language,
+              'Nghe, phối DJ & tải nhạc chất lượng cao từ YouTube Music, TikTok, Spotify & YouTube',
+              'Unified playback & download across YouTube Music, TikTok, Spotify Smart Matcher & YouTube'
+            )}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setSearchSource(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
                 searchSource === tab.id
                   ? 'bg-white text-black'
                   : 'bg-[#1D1D24] hover:bg-[#282832] text-zinc-200'
@@ -909,11 +947,21 @@ export const SearchResultsView: React.FC<{
       {isSearching ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-zinc-400">
           <Loader2 className="w-7 h-7 text-[var(--aura-accent)] animate-spin" />
-          <span className="text-xs">Searching &amp; matching highest-fidelity audio streams...</span>
+          <span className="text-xs">
+            {tx(
+              language,
+              'Đang tìm kiếm & đối khớp luồng âm thanh chất lượng cao nhất...',
+              'Searching & matching highest-fidelity audio streams...'
+            )}
+          </span>
         </div>
       ) : searchResults.length === 0 ? (
         <div className="py-20 text-center text-sm text-zinc-400">
-          Search any song, artist, or paste a Spotify / YouTube URL above.
+          {tx(
+            language,
+            'Nhập tên bài hát, ca sĩ hoặc dán link Spotify / YouTube / TikTok ở thanh tìm kiếm phía trên.',
+            'Search any song, artist, or paste a Spotify / YouTube / TikTok URL above.'
+          )}
         </div>
       ) : (
         <div className="mt-3 space-y-1">
@@ -1030,7 +1078,7 @@ export const SearchResultsView: React.FC<{
                   {openAddMenuTrackId === track.id && (
                     <div className="absolute right-0 top-8 z-30 w-52 bg-[#1E1E25] border border-white/15 rounded-xl shadow-2xl py-1.5">
                       <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        Add to Mix Playlist
+                        {tx(language, 'Thêm vào Bộ Mix', 'Add to Mix Playlist')}
                       </div>
                       {playlists.map((pl) => (
                         <button
