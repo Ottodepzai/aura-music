@@ -142,9 +142,9 @@ export async function getSavedAudioBlob(trackId: string): Promise<Blob | null> {
   if (!rec) return null;
   const blob = rec.storedInOpfs ? await readOpfsAudio(trackId) : rec.audioBlobFallback;
   if (!blob) return null;
-  if (blob.type) return blob;
-  if (rec.audioMime) return blob.slice(0, blob.size, rec.audioMime);
-  // OPFS .bin files saved by older versions have no MIME type.
+  if (rec.audioMime && rec.audioMime !== 'application/octet-stream') return blob.slice(0, blob.size, rec.audioMime);
+  if (blob.type && blob.type !== 'application/octet-stream') return blob;
+  // OPFS may report .bin files as generic bytes. Recognize the container in older vaults.
   const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
   const tag = String.fromCharCode(...head.subarray(0, 4));
   const mime = tag === 'RIFF' ? 'audio/wav' : tag === 'OggS' ? 'audio/ogg'
