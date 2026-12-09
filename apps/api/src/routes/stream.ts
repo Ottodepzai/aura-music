@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { Hono } from 'hono';
+import { openAudioDownload } from '../services/audioDownload.js';
 import {
   downloadAudioToDiskCache,
   findCachedAudioFile,
@@ -406,8 +407,12 @@ streamRoutes.get('/:id', async (c) => {
         const contentRange = upstream.headers.get('content-range');
         if (contentRange) responseHeaders.set('Content-Range', contentRange);
 
+        const completeRange = !contentRange || (
+          Boolean(contentLength) && contentRange === `bytes 0-${Number(contentLength) - 1}/${contentLength}`
+        );
         const isFullStartStream =
           resolved.extractor === 'yt-dlp' &&
+          (upstream.status === 200 || (upstream.status === 206 && !!contentRange && completeRange)) &&
           (!rangeHeader || rangeHeader.trim() === 'bytes=0-') &&
           Boolean(upstream.body);
         const totalExpected = contentLength ? Number.parseInt(contentLength, 10) : resolved.contentLength;
@@ -518,7 +523,8 @@ downloadRoutes.get('/:id', async (c) => {
 
   let videoId = rawId.replace(/^(ytm:|yt:|sp:|tiktok:)/, '');
   if (rawId.startsWith('sp:') || !isValidYouTubeVideoId(videoId)) {
-    const lazy = await lazyResolveVideoIdForTrack({ rawId, title, artist });
+    const duration = Number(c.req.query('duration')) || undefined;
+    const lazy = await lazyResolveVideoIdForTrack({ rawId, title, artist, duration });
     if (lazy) videoId = lazy;
   }
   if (!isValidYouTubeVideoId(videoId)) {
@@ -535,42 +541,30 @@ downloadRoutes.get('/:id', async (c) => {
   title = title || videoId;
   artist = artist || 'AuraMix';
 
-  // Tier 0: Serve immediately from local disk cache if already cached
-  const diskCached = findCachedAudioFile(videoId);
-  if (diskCached && requestedFormat !== 'mp3') {
-    const ext = diskCached.mimeType.includes('webm') ? 'webm' : 'm4a';
-    const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
-    const resp = streamCachedFileResponse(diskCached, undefined, videoId);
-    resp.headers.set('Content-Disposition', buildAttachmentContentDisposition(filename));
-    return resp;
+  function attachment(response: Response): Response {
+    const mime = response.headers.get('content-type') ?? '';
+    const ext = mime.includes('webm') ? 'webm' : mime.includes('mpeg') ? 'mp3' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : 'm4a';
+    response.headers.set('Content-Disposition', buildAttachmentContentDisposition(`${artist} - ${title}.${ext}`));
+    return response;
   }
 
-  // Primary High-Speed Full Download: use yt-dlp chunked downloader (--http-chunk-size 10M) to bypass
-  // YouTube CDN single-connection throttling (~40KB/s -> full line speed in ~1.2s!) and cache permanently!
-  const runner = await getOrBootstrapYtDlpRunner();
-  if (runner && requestedFormat !== 'mp3') {
-    const downloaded = await downloadAudioToDiskCache(videoId, runner);
-    if (downloaded) {
-      const ext = downloaded.mimeType.includes('webm') ? 'webm' : 'm4a';
-      const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
-      const resp = streamCachedFileResponse(downloaded, undefined, videoId);
-      resp.headers.set('Content-Disposition', buildAttachmentContentDisposition(filename));
-      return resp;
-    }
+  const cached = findCachedAudioFile(videoId);
+  const transcode = requestedFormat === 'mp3' && await hasFfmpeg();
+  if (cached && (!transcode || cached.mimeType.includes('mpeg'))) {
+    return attachment(streamCachedFileResponse(cached, undefined, videoId));
   }
 
-  // Secondary / MP3 transcode fallback via direct yt-dlp URL
-  let resolved = await resolveDirectAudioUrl(videoId, false, true);
-  if (resolved?.requiresChunking) {
-    resolved = null;
-  }
-
-  const canTranscode = await hasFfmpeg();
-  if (resolved && canTranscode && requestedFormat === 'mp3') {
+  // Preview URLs can stop after the first 512 KiB. Exports need a full-track URL.
+  let resolved = cached ? null : await resolveDirectAudioUrl(videoId, false, true);
+  const input = cached?.filePath ?? resolved?.url;
+  if (transcode && input) {
     const filename = sanitizeFilename(`${artist} - ${title}.mp3`);
     const ff = spawn('ffmpeg', [
+      '-nostdin',
+      '-loglevel',
+      'error',
       '-i',
-      resolved.url,
+      input,
       '-vn',
       '-acodec',
       'libmp3lame',
@@ -586,6 +580,7 @@ downloadRoutes.get('/:id', async (c) => {
       'mp3',
       'pipe:1',
     ]);
+    ff.stderr.resume();
 
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -608,51 +603,26 @@ downloadRoutes.get('/:id', async (c) => {
     });
   }
 
-  if (resolved) {
+  for (let attempt = 0; resolved && attempt < 2; attempt++) {
     try {
-      let upstream = await fetch(resolved.url, {
-        headers: resolved.httpHeaders,
-      });
-      if (upstream.status === 403 || upstream.status === 401 || upstream.status === 410) {
-        await upstream.body?.cancel().catch(() => {});
-        invalidateCachedStreamUrl(videoId);
-        const refreshed = await resolveDirectAudioUrl(videoId, true, true);
-        if (refreshed) {
-          resolved = refreshed;
-          upstream = await fetch(resolved.url, { headers: resolved.httpHeaders });
-        }
-      }
-
-      const ct = upstream.headers.get('content-type') || resolved.mimeType || 'audio/mp4';
-      const clRaw = upstream.headers.get('content-length');
-      const clBytes = clRaw ? Number.parseInt(clRaw, 10) : (resolved.contentLength ?? 0);
-      const validBody =
-        upstream.ok &&
-        Boolean(upstream.body) &&
-        !ct.includes('text/html') &&
-        !ct.includes('text/plain') &&
-        clBytes > 16384;
-
-      if (validBody && upstream.body) {
-        const ext = ct.includes('webm') ? 'webm' : 'm4a';
-        const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
-        const headers = new Headers({
-          'Content-Type': ct,
-          'Content-Length': String(clBytes),
-          'Content-Disposition': buildAttachmentContentDisposition(filename),
-          'Access-Control-Allow-Origin': '*',
-        });
-        const teedBody = teeStreamToDiskCache(upstream.body, videoId, ct, clBytes);
-        return new Response(teedBody, {
-          status: 200,
-          headers,
-        });
-      }
-      await upstream.body?.cancel().catch(() => {});
+      const source = await openAudioDownload(resolved, c.req.raw.signal);
+      const responseType = source.headers.get('content-type');
+      const mime = !responseType || responseType.startsWith('application/octet-stream') ? resolved.mimeType : responseType;
+      const length = Number(source.headers.get('content-length')) || resolved.contentLength;
+      const headers = new Headers({ 'Content-Type': mime, 'Access-Control-Allow-Origin': '*' });
+      if (length) headers.set('Content-Length', String(length));
+      return attachment(new Response(teeStreamToDiskCache(source.body!, videoId, mime, length), { headers }));
     } catch {
-      // Fall through to Tier 2 yt-dlp direct disk download
+      if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
+      if (attempt === 0) {
+        invalidateCachedStreamUrl(videoId);
+        resolved = await resolveDirectAudioUrl(videoId, true, true);
+      }
     }
   }
 
+  const runner = await getOrBootstrapYtDlpRunner();
+  const downloaded = runner && await downloadAudioToDiskCache(videoId, runner);
+  if (downloaded) return attachment(streamCachedFileResponse(downloaded, undefined, videoId));
   return c.json({ error: 'Could not download audio stream for this track' }, 502);
 });

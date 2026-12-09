@@ -572,6 +572,7 @@ async function extractWithInnertubeFast(videoId: string): Promise<ResolvedStream
         // Quick 2-byte non-blocking header verification (120ms)
         const probe = await fetch(url, {
           headers: { 'User-Agent': ua, Range: 'bytes=0-1' },
+          signal: AbortSignal.timeout(2500),
         });
         const ok = probe.status === 206 || probe.ok;
         await probe.body?.cancel().catch(() => {});
@@ -635,31 +636,16 @@ export async function resolveDirectAudioUrl(
       return null;
     }
 
-    // Launch both in parallel: fast in-process Innertube (~280ms) AND unrestricted yt-dlp -g (~1s)
-    const ytdlpTask = extractWithYtDlp(videoId).then((res) => {
-      if (res) {
-        streamUrlCache.set(videoId, res);
-      }
-      return res;
+    // Share the full-file lookup with downloads and prefetch while racing for playable audio.
+    const ytdlpTask = resolveDirectAudioUrl(videoId, false, true);
+    const fastTask = extractWithInnertubeFast(videoId).then(result => {
+      if (!result) return null;
+      const cached = streamUrlCache.get(videoId);
+      if (cached?.extractor === 'yt-dlp' && cached.expiresAt > Date.now()) return cached;
+      streamUrlCache.set(videoId, result);
+      return result;
     });
-
-    const fastInnertube = await extractWithInnertubeFast(videoId);
-    if (fastInnertube) {
-      // Only set if yt-dlp hasn't already populated the cache
-      const current = streamUrlCache.get(videoId);
-      if (!current || current.extractor !== 'yt-dlp') {
-        streamUrlCache.set(videoId, fastInnertube);
-      }
-      return streamUrlCache.get(videoId) ?? fastInnertube;
-    }
-
-    // Fallback to awaiting yt-dlp -g
-    const ytdlpRes = await ytdlpTask;
-    if (ytdlpRes) {
-      return ytdlpRes;
-    }
-
-    return null;
+    return await Promise.race([ytdlpTask, fastTask]) ?? await ytdlpTask ?? await fastTask;
   })();
 
   inflightResolves.set(inflightKey, promise);

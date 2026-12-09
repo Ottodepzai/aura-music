@@ -58,9 +58,7 @@ export function findCachedAudioFile(videoId: string): CachedAudioFile | null {
   for (const entry of fs.readdirSync(AUDIO_CACHE_DIR)) {
     if (
       entry.startsWith(prefix) &&
-      !entry.endsWith('.part') &&
-      !entry.endsWith('.tee') &&
-      !entry.endsWith('.ytdl')
+      /^(?:m4a|mp4|webm|opus|mp3|wav|ogg)$/i.test(entry.slice(prefix.length))
     ) {
       const fullPath = path.join(AUDIO_CACHE_DIR, entry);
       try {

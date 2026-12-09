@@ -17,6 +17,7 @@ import {
   type TrackAnalysis,
   type TransitionConfig,
 } from '@auramix/shared';
+import { createReverbImpulse } from './reverb';
 import { AmbientNoiseEngine } from './AmbientNoiseEngine';
 
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
@@ -110,7 +111,7 @@ interface DeckChain {
   dubDelayR: DelayNode;
   dubFeedbackL: GainNode;
   dubFeedbackR: GainNode;
-  // Single shared Schroeder-diffused 3200Hz-damped studio reverb sends (capped <= 0.18)
+  // Shared transition reverb send
   reverbSend: GainNode;
   shimmerSend: GainNode;
   /** Pre-fader RMS level sensor so early song fade-outs / YouTube silent tails trigger immediately */
@@ -154,63 +155,6 @@ function holdParam(param: AudioParam, now: number): number {
   param.cancelScheduledValues(now);
   param.setValueAtTime(current, now);
   return current;
-}
-
-/**
- * In-memory RBJ 2nd-order Biquad filter applied offline to impulse response Float32Array buffers
- * so ConvolverNode NEVER receives raw unfiltered white noise or sub-bass rumble.
- */
-function applyOfflineBiquad(
-  buf: Float32Array,
-  type: 'lowpass' | 'highpass',
-  freqHz: number,
-  sampleRate: number,
-  q = 0.7071
-): void {
-  const f = Math.max(20, Math.min(freqHz, sampleRate * 0.45));
-  const w0 = (2 * Math.PI * f) / sampleRate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * q);
-  const a0 = 1 + alpha;
-
-  const b0 = (type === 'lowpass' ? (1 - cosW0) / 2 : (1 + cosW0) / 2) / a0;
-  const b1 = (type === 'lowpass' ? 1 - cosW0 : -(1 + cosW0)) / a0;
-  const b2 = b0;
-  const a1 = (-2 * cosW0) / a0;
-  const a2 = (1 - alpha) / a0;
-
-  let x1 = 0;
-  let x2 = 0;
-  let y1 = 0;
-  let y2 = 0;
-  for (let i = 0; i < buf.length; i++) {
-    const x0 = buf[i]!;
-    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1;
-    x1 = x0;
-    y2 = y1;
-    y1 = y0;
-    buf[i] = y0;
-  }
-}
-
-/**
- * Offline Schroeder All-Pass Diffuser: smears discrete random noise spikes into dense,
- * silky modal reflections so sustained vocals NEVER exhibit granular comb-filter fizz (`rè rè`).
- */
-function applyOfflineSchroederAllpass(buf: Float32Array, delaySamples: number, g = 0.62): void {
-  const d = Math.max(16, delaySamples);
-  const delayLine = new Float32Array(d);
-  let ptr = 0;
-  for (let i = 0; i < buf.length; i++) {
-    const x = buf[i]!;
-    const delayed = delayLine[ptr]!;
-    const v = x + g * delayed;
-    const y = delayed - g * v;
-    delayLine[ptr] = v;
-    ptr = (ptr + 1) % d;
-    buf[i] = y;
-  }
 }
 
 function camelotRootHz(key?: CamelotKey): number {
@@ -530,24 +474,23 @@ export class DualDeckAudioEngine {
       this.decksMixBus = ctx.createGain();
       this.decksMixBus.gain.value = 1.0;
 
-      // Single ultra-clean studio-damped reverb return:
-      // 135 Hz High-Pass -> 2600 Hz Low-Pass -> 0.36 headroom trim (compensates ConvolverNode normalize=true boost!)
+      // Keep transition ambience behind the incoming deck.
       const reverbReturnHp = ctx.createBiquadFilter();
       reverbReturnHp.type = 'highpass';
-      reverbReturnHp.frequency.value = 135;
+      reverbReturnHp.frequency.value = 245;
       reverbReturnHp.Q.value = 0.707;
 
       const reverbReturnLp = ctx.createBiquadFilter();
       reverbReturnLp.type = 'lowpass';
-      reverbReturnLp.frequency.value = 2600;
+      reverbReturnLp.frequency.value = 7200;
       reverbReturnLp.Q.value = 0.707;
 
       const reverbReturnPad = ctx.createGain();
-      reverbReturnPad.gain.value = 0.36;
+      reverbReturnPad.gain.value = 0.85;
 
       this.sharedDeckReverb = ctx.createConvolver();
-      this.sharedDeckReverb.normalize = true;
-      this.sharedDeckReverb.buffer = this.createSilkyDampedImpulse(ctx, 1.55, 3.1);
+      this.sharedDeckReverb.normalize = false;
+      this.sharedDeckReverb.buffer = this.getOrCreateReverbSpaceBuffer(ctx, 'plate');
       this.sharedDeckReverb.connect(reverbReturnHp);
       reverbReturnHp.connect(reverbReturnLp);
       reverbReturnLp.connect(reverbReturnPad);
@@ -640,18 +583,18 @@ export class DualDeckAudioEngine {
       this.masterReverbSend.gain.value = 1.0;
       this.masterRevHp = ctx.createBiquadFilter();
       this.masterRevHp.type = 'highpass';
-      this.masterRevHp.frequency.value = 125;
+      this.masterRevHp.frequency.value = 245;
       this.masterRevHp.Q.value = 0.707;
       this.masterRevLp = ctx.createBiquadFilter();
       this.masterRevLp.type = 'lowpass';
-      this.masterRevLp.frequency.value = 3800;
+      this.masterRevLp.frequency.value = 7800;
       this.masterRevLp.Q.value = 0.707;
       this.masterReverbWet = ctx.createGain();
       this.masterReverbWet.gain.value = 0;
 
       const initialSpace: ReverbSpacePreset = this.currentDsp?.reverbPreset ?? 'hall';
       this.masterReverbConvolver = ctx.createConvolver();
-      this.masterReverbConvolver.normalize = true;
+      this.masterReverbConvolver.normalize = false;
       this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, initialSpace);
       this.activeReverbSpace = initialSpace;
 
@@ -828,7 +771,7 @@ export class DualDeckAudioEngine {
     }
 
     const nextConvolver = ctx.createConvolver();
-    nextConvolver.normalize = true;
+    nextConvolver.normalize = false;
     nextConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, targetSpace);
     nextConvolver.connect(this.masterRevHp);
     this.masterReverbSend.connect(nextConvolver);
@@ -844,21 +787,7 @@ export class DualDeckAudioEngine {
         } catch {
           // ignore
         }
-      }, 450);
-    }
-  }
-
-  private getReverbSpaceGainComp(space: ReverbSpacePreset): number {
-    // Compensates ConvolverNode.normalize = true equal-energy scaling on longer impulse buffers
-    switch (space) {
-      case 'room':
-        return 1.06;
-      case 'plate':
-        return 1.20;
-      case 'hall':
-        return 1.28;
-      case 'cathedral':
-        return 1.50;
+      }, Math.ceil((prevConvolver.buffer?.duration ?? 0.45) * 1000));
     }
   }
 
@@ -868,152 +797,8 @@ export class DualDeckAudioEngine {
   ): AudioBuffer {
     const cached = this.reverbImpulseCache[space];
     if (cached) return cached;
-    const spec =
-      space === 'room'
-        ? {
-            dur: 0.86,
-            decay: 3.7,
-            preDelayMs: 8,
-            attackSec: 0.014,
-            lpHz: 5200,
-            diffusion: 0.60,
-            earlyTapsMs: [11, 18, 27, 39],
-          }
-        : space === 'plate'
-          ? {
-              dur: 1.72,
-              decay: 2.25,
-              preDelayMs: 3,
-              attackSec: 0.010,
-              lpHz: 6800,
-              diffusion: 0.66,
-              earlyTapsMs: [6, 13, 21, 31],
-            }
-          : space === 'cathedral'
-            ? {
-                dur: 3.85,
-                decay: 1.82,
-                preDelayMs: 38,
-                attackSec: 0.085,
-                lpHz: 3900,
-                diffusion: 0.65,
-                earlyTapsMs: [44, 67, 96, 134],
-              }
-            : {
-                dur: 2.25,
-                decay: 2.55,
-                preDelayMs: 22,
-                attackSec: 0.048,
-                lpHz: 4300,
-                diffusion: 0.63,
-                earlyTapsMs: [26, 41, 58, 79],
-              };
-    const buf = this.createSilkyDampedImpulse(ctx, spec.dur, spec.decay, spec);
+    const buf = createReverbImpulse(ctx, space);
     this.reverbImpulseCache[space] = buf;
-    return buf;
-  }
-
-  /**
-   * Generates a Schroeder all-pass diffused, damped stereo impulse response:
-   *  - Authentic pre-delay + discrete stereo-decorrelated early reflections for spatial realism
-   *  - 4 cascaded Schroeder all-pass diffusers eliminate random-noise comb-filter grain (`rè rè`)
-   *  - Space-tailored low-pass damping + 120 Hz bass cut for pure warm velvet decay
-   */
-  private createSilkyDampedImpulse(
-    ctx: AudioContext,
-    durationSec: number,
-    decay: number,
-    opts?: {
-      preDelayMs?: number;
-      attackSec?: number;
-      lpHz?: number;
-      diffusion?: number;
-      earlyTapsMs?: number[];
-    }
-  ): AudioBuffer {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * durationSec);
-    const buf = ctx.createBuffer(2, len, sr);
-    const L = buf.getChannelData(0);
-    const R = buf.getChannelData(1);
-
-    let seedL = 0x13579bdf;
-    let seedR = 0x2468ace1;
-    const nextRandL = () => {
-      seedL = (seedL * 1664525 + 1013904223) >>> 0;
-      return seedL / 2147483648 - 1;
-    };
-    const nextRandR = () => {
-      seedR = (seedR * 22695477 + 1) >>> 0;
-      return seedR / 2147483648 - 1;
-    };
-
-    const preDelaySamples = Math.min(len - 1, Math.max(0, Math.floor(((opts?.preDelayMs ?? 0) / 1000) * sr)));
-    const tailLen = Math.max(1, len - preDelaySamples);
-    const attackSec = opts?.attackSec ?? 0.045;
-
-    for (let i = preDelaySamples; i < len; i++) {
-      const localIdx = i - preDelaySamples;
-      const t = localIdx / sr;
-      const attack = Math.min(1, t / Math.max(0.004, attackSec));
-      const env = attack * Math.pow(1 - localIdx / tailLen, decay);
-      L[i] = nextRandL() * env;
-      R[i] = nextRandR() * env;
-    }
-
-    // Discrete early architectural reflections (stereo-decorrelated L/R wall taps)
-    if (opts?.earlyTapsMs) {
-      opts.earlyTapsMs.forEach((tapMs, idx) => {
-        const gain = 0.42 * Math.pow(0.76, idx);
-        const sL = Math.floor((tapMs / 1000) * sr);
-        const sR = Math.floor(((tapMs + (idx % 2 === 0 ? 2.3 : -1.9)) / 1000) * sr);
-        if (sL >= 0 && sL < len) L[sL] = (L[sL] ?? 0) + (idx % 2 === 0 ? gain : -gain * 0.9);
-        if (sR >= 0 && sR < len) R[sR] = (R[sR] ?? 0) + (idx % 2 === 0 ? -gain * 0.9 : gain);
-      });
-    }
-
-    // 4-stage Schroeder all-pass diffusion per channel -> dense, grain-free modal tail
-    const scale = sr / 48000;
-    const diffG = opts?.diffusion ?? 0.62;
-    for (const d of [227, 347, 461, 577]) {
-      applyOfflineSchroederAllpass(L, Math.round(d * scale), diffG);
-    }
-    for (const d of [239, 359, 479, 593]) {
-      applyOfflineSchroederAllpass(R, Math.round(d * scale), diffG);
-    }
-
-    // Space-voicing low-pass damping + 120 Hz bass cut
-    const lpPrimary = opts?.lpHz ?? 3200;
-    const lpSecondary = Math.min(8200, Math.round(lpPrimary * 1.18));
-    applyOfflineBiquad(L, 'lowpass', lpSecondary, sr, 0.7071);
-    applyOfflineBiquad(L, 'lowpass', lpPrimary, sr, 0.7071);
-    applyOfflineBiquad(L, 'highpass', 120, sr, 0.7071);
-
-    applyOfflineBiquad(R, 'lowpass', lpSecondary, sr, 0.7071);
-    applyOfflineBiquad(R, 'lowpass', lpPrimary, sr, 0.7071);
-    applyOfflineBiquad(R, 'highpass', 120, sr, 0.7071);
-
-    const tailSamples = Math.min(len, Math.floor(sr * 0.04));
-    for (let i = 0; i < tailSamples; i++) {
-      const g = i / tailSamples;
-      const idx = len - 1 - i;
-      L[idx] = (L[idx] ?? 0) * g;
-      R[idx] = (R[idx] ?? 0) * g;
-    }
-
-    let peak = 0.0001;
-    for (let i = 0; i < len; i++) {
-      const aL = Math.abs(L[i]!);
-      const aR = Math.abs(R[i]!);
-      if (aL > peak) peak = aL;
-      if (aR > peak) peak = aR;
-    }
-    const normScale = 0.5 / peak;
-    for (let i = 0; i < len; i++) {
-      L[i] = L[i]! * normScale;
-      R[i] = R[i]! * normScale;
-    }
-
     return buf;
   }
 
@@ -1990,14 +1775,7 @@ export class DualDeckAudioEngine {
       }
     }
     if (this.masterRevLp) {
-      const lpHz =
-        targetSpace === 'plate'
-          ? 6000
-          : targetSpace === 'room'
-            ? 4600
-            : targetSpace === 'cathedral'
-              ? 3400
-              : 3800;
+      const lpHz = { room: 7400, hall: 7800, plate: 9000, cathedral: 7000 }[targetSpace];
       holdParam(this.masterRevLp.frequency, now);
       this.masterRevLp.frequency.setTargetAtTime(lpHz, now, 0.04);
     }
@@ -2024,9 +1802,8 @@ export class DualDeckAudioEngine {
       : dsp.slowedReverb
         ? 0.45
         : 0;
-    const spaceComp = this.getReverbSpaceGainComp(this.activeReverbSpace);
-    const safeRevWet = reverbOn ? Math.sin(rawRevMix * (Math.PI / 2)) * 0.68 * spaceComp : 0;
-    const revDryTrim = reverbOn ? Math.max(0.36, 1 - 0.62 * Math.pow(rawRevMix, 1.35)) : 1;
+    const safeRevWet = 0.68 * Math.sin(rawRevMix * Math.PI / 2);
+    const revDryTrim = 1 - 0.15 * rawRevMix;
 
     if (this.masterReverbWet) {
       holdParam(this.masterReverbWet.gain, now);

@@ -184,23 +184,22 @@ export const App: React.FC = () => {
         `Caching ${pl.tracks.length} tracks from "${pl.name}" to Offline Vault...`
       )
     );
-    for (const tr of pl.tracks) {
-      if (tr.source === 'local') continue;
-      try {
-        await saveTrackToOfflineVault(tr);
-      } catch {
-        // continue caching rest
+    const tracks = [...new Map(pl.tracks.filter(t => t.source !== 'local').map(t => [t.id, t])).values()];
+    let failed = 0;
+    let next = 0;
+    async function saveNext() {
+      while (next < tracks.length) {
+        const track = tracks[next++]!;
+        try { await saveTrackToOfflineVault(track); }
+        catch { failed++; }
       }
     }
-    await markPlaylistSavedOffline(playlistId);
+    await Promise.all([saveNext(), saveNext()]);
+    if (!failed) await markPlaylistSavedOffline(playlistId);
     await syncVaultFlags();
-    showToast(
-      tx(
-        lang,
-        `✓ Danh sách "${pl.name}" đã sẵn sàng 100% Ngoại tuyến!`,
-        `✓ Playlist "${pl.name}" is now 100% Offline Ready!`
-      )
-    );
+    showToast(failed
+      ? tx(lang, `Còn ${failed} bài chưa lưu được. Bấm tải lại để tiếp tục.`, `${failed} tracks still need downloading. Retry to continue.`)
+      : tx(lang, `✓ Danh sách "${pl.name}" đã sẵn sàng ngoại tuyến!`, `✓ Playlist "${pl.name}" is ready offline!`));
   };
 
   const handleDropLocalFiles = async (files: FileList) => {

@@ -24,7 +24,7 @@ import {
   type TransitionPreset,
 } from '@auramix/shared';
 import { create } from 'zustand';
-import { removeTrackFromOfflineVault } from '../storage/offlineVault';
+import { getSavedAudioBlob, removeTrackFromOfflineVault } from '../storage/offlineVault';
 import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
@@ -1905,7 +1905,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setUpdateStatus: (status) => set({ updateStatus: status }),
 
-  downloadTrackToComputer: (track) => {
+  downloadTrackToComputer: async (track) => {
     const lang = get().language;
     const targetId = (track.streamId || track.id || '').trim();
     if (!targetId || targetId.startsWith('local:') || track.source === 'local') {
@@ -1925,6 +1925,9 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
         .replace(/[. ]+$/g, '')
         .trim()
         .slice(0, 110) || 'AuraMix-Track';
+    const offline = (track.isOffline || get().offlineTrackIds.has(track.id))
+      ? await getSavedAudioBlob(track.id).catch(() => null) : null;
+    const localUrl = offline ? URL.createObjectURL(offline) : null;
     const isDirectTt = /^tt:\d+/i.test(targetId);
     const url = isDirectTt
       ? `/api/tiktok/download-audio/${encodeURIComponent(targetId)}?title=${encodeURIComponent(
@@ -1934,8 +1937,11 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
           track.title
         )}&artist=${encodeURIComponent(track.artist)}&album=${encodeURIComponent(track.album || 'AuraMix')}`;
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeName}.m4a`;
+    a.href = localUrl ?? url;
+    const ext = offline?.type.includes('webm') ? 'webm' : offline?.type.includes('mpeg') ? 'mp3'
+      : offline?.type.includes('wav') ? 'wav' : offline?.type.includes('ogg') ? 'ogg' : 'm4a';
+    a.download = `${safeName}.${ext}`;
+    if (localUrl) setTimeout(() => URL.revokeObjectURL(localUrl), 60_000);
     document.body.appendChild(a);
     a.click();
     a.remove();

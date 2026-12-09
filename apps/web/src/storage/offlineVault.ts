@@ -11,6 +11,7 @@ interface VaultTrackRecord {
   savedAt: string;
   storedInOpfs: boolean;
   audioBlobFallback?: Blob;
+  audioMime?: string;
 }
 
 interface AuraVaultSchema {
@@ -86,30 +87,32 @@ async function deleteOpfsAudio(id: string): Promise<void> {
  * Saves a track's complete offline bundle (audio stream + proxied cover + lyrics + waveform/BPM analysis)
  * into OPFS + IndexedDB for zero-network offline playback.
  */
-export async function saveTrackToOfflineVault(track: Track): Promise<void> {
+const saving = new Map<string, Promise<void>>();
+export function saveTrackToOfflineVault(track: Track): Promise<void> {
+  const pending = saving.get(track.id);
+  if (pending) return pending;
+  const task = saveTrack(track).finally(() => saving.delete(track.id));
+  saving.set(track.id, task);
+  return task;
+}
+
+async function saveTrack(track: Track): Promise<void> {
   const db = await getVaultDb();
 
-  const [audioResp, coverResp, lyricsResp, analysisResp] = await Promise.all([
-    fetch(
-      `/api/stream/${encodeURIComponent(track.streamId || track.id)}?full=1&trackId=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${track.duration || 0}`
-    ),
-    fetch(track.coverUrl).catch(() => null),
-    fetch(
-      `/api/lyrics?id=${encodeURIComponent(track.streamId)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${track.duration}`
-    ).catch(() => null),
-    fetch(
-      `/api/analyze/${encodeURIComponent(track.streamId)}?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&bpm=${track.bpm}&key=${track.camelotKey}&duration=${track.duration}`
-    ).catch(() => null),
+  if (await getSavedAudioBlob(track.id)) return;
+  const params = new URLSearchParams({ title: track.title, artist: track.artist, duration: String(track.duration || 0) });
+  const audio = fetch(`/api/download/${encodeURIComponent(track.streamId || track.id)}?${params}`).then(response => {
+    if (!response.ok) throw new Error(`Audio download failed (${response.status})`);
+    return response.blob();
+  });
+  const [audioBlob, coverBlob, lyrics, analysis] = await Promise.all([
+    audio,
+    fetch(track.coverUrl).then(r => r.ok ? r.blob() : undefined).catch(() => undefined),
+    fetch(`/api/lyrics?id=${encodeURIComponent(track.streamId)}&${params}`)
+      .then(r => r.ok ? r.json() as Promise<LyricsPayload> : undefined).catch(() => undefined),
+    fetch(`/api/analyze/${encodeURIComponent(track.streamId)}?${params}&bpm=${track.bpm}&key=${track.camelotKey}`)
+      .then(r => r.ok ? r.json() as Promise<TrackAnalysis> : undefined).catch(() => undefined),
   ]);
-
-  if (!audioResp.ok && audioResp.status !== 206) {
-    throw new Error(`Stream fetch failed (${audioResp.status})`);
-  }
-
-  const audioBlob = await audioResp.blob();
-  const coverBlob = coverResp?.ok ? await coverResp.blob() : undefined;
-  const lyrics = lyricsResp?.ok ? ((await lyricsResp.json()) as LyricsPayload) : undefined;
-  const analysis = analysisResp?.ok ? ((await analysisResp.json()) as TrackAnalysis) : undefined;
 
   const storedInOpfs = await writeOpfsAudio(track.id, audioBlob);
 
@@ -122,6 +125,7 @@ export async function saveTrackToOfflineVault(track: Track): Promise<void> {
     byteSize: audioBlob.size + (coverBlob?.size ?? 0),
     savedAt: new Date().toISOString(),
     storedInOpfs,
+    audioMime: audioBlob.type,
     audioBlobFallback: storedInOpfs ? undefined : audioBlob,
   };
 
@@ -133,18 +137,27 @@ export async function markPlaylistSavedOffline(playlistId: string): Promise<void
   await db.put('playlists', { id: playlistId, savedAt: new Date().toISOString() });
 }
 
+export async function getSavedAudioBlob(trackId: string): Promise<Blob | null> {
+  const rec = await (await getVaultDb()).get('tracks', trackId);
+  if (!rec) return null;
+  const blob = rec.storedInOpfs ? await readOpfsAudio(trackId) : rec.audioBlobFallback;
+  if (!blob) return null;
+  if (blob.type) return blob;
+  if (rec.audioMime) return blob.slice(0, blob.size, rec.audioMime);
+  // OPFS .bin files saved by older versions have no MIME type.
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const tag = String.fromCharCode(...head.subarray(0, 4));
+  const mime = tag === 'RIFF' ? 'audio/wav' : tag === 'OggS' ? 'audio/ogg'
+    : head[0] === 0x1a && head[1] === 0x45 ? 'audio/webm'
+    : tag.startsWith('ID3') || head[0] === 0xff ? 'audio/mpeg' : 'audio/mp4';
+  return blob.slice(0, blob.size, mime);
+}
+
 export async function getOfflineAudioObjectUrl(track: Track): Promise<string | null> {
   const existingUrl = activeObjectUrls.get(track.id);
   if (existingUrl) return existingUrl;
-
   try {
-    const db = await getVaultDb();
-    const rec = await db.get('tracks', track.id);
-    if (!rec) return null;
-
-    const blob = rec.storedInOpfs
-      ? await readOpfsAudio(track.id)
-      : (rec.audioBlobFallback ?? null);
+    const blob = await getSavedAudioBlob(track.id);
     if (!blob) return null;
 
     const url = URL.createObjectURL(blob);
