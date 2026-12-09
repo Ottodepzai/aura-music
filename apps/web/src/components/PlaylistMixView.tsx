@@ -415,7 +415,7 @@ export const PlaylistMixView: React.FC<{
             </div>
           </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
               {playlist.mixMode ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full aura-prism-pill text-[var(--aura-accent)]">
@@ -653,15 +653,23 @@ export const PlaylistMixView: React.FC<{
         </div>
       </div>
 
-      {/* Mix Table (Zero-Overflow Responsive Grid; pb-36 on mobile clears floating dock + bottom nav) */}
-      <div className="px-2.5 sm:px-5 pb-36 md:pb-28 min-w-0">
-        <div className="grid grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2 sm:gap-2.5 px-2.5 py-2.5 text-[10px] font-mono-dsp font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08]">
+      {/* Mix Table (Zero-Overflow Responsive Grid; adapts cleanly when Right Panel drawer is open!) */}
+      <div className="px-2.5 sm:px-5 pb-44 md:pb-32 min-w-0">
+        <div
+          className={`grid ${
+            rightPanel !== 'none'
+              ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px]'
+              : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_112px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_114px]'
+          } gap-2 sm:gap-2.5 px-2.5 py-2.5 text-[10px] font-mono-dsp font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08]`}
+        >
           <div className="text-center">#</div>
           <div className="min-w-0">{tx(language, 'Bài hát', 'Track')}</div>
           <div className="text-right">BPM</div>
           <div className="text-center">{tx(language, 'Khóa', 'Key')}</div>
-          <div className="hidden lg:block min-w-0">Album</div>
-          <div className="hidden xl:block">{tx(language, 'Đã thêm', 'Added')}</div>
+          {rightPanel === 'none' && <div className="hidden xl:block min-w-0">Album</div>}
+          {rightPanel === 'none' && (
+            <div className="hidden 2xl:block">{tx(language, 'Đã thêm', 'Added')}</div>
+          )}
           <div className="flex items-center justify-end">
             <Clock3 className="w-3.5 h-3.5" />
           </div>
@@ -744,7 +752,11 @@ export const PlaylistMixView: React.FC<{
                         playTrack(track, playlist.tracks.slice(idx + 1), playlist.id);
                       }
                     }}
-                    className={`aura-row-spotlight relative group grid grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_66px] lg:grid-cols-[32px_minmax(0,2.2fr)_52px_56px_minmax(0,1fr)_78px] xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1.1fr)_84px_86px] gap-2 sm:gap-2.5 items-center px-2.5 sm:px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
+                    className={`aura-row-spotlight relative group grid ${
+                      rightPanel !== 'none'
+                        ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px]'
+                        : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_112px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_114px]'
+                    } gap-2 sm:gap-2.5 items-center px-2.5 sm:px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
                       isMixingIn
                         ? 'bg-sky-500/12 border border-sky-400/45 shadow-md'
                         : isActive
@@ -870,29 +882,33 @@ export const PlaylistMixView: React.FC<{
                     </div>
 
                     {/* Album */}
-                    <div className="hidden lg:block text-xs text-zinc-400 truncate min-w-0">
-                      {track.album}
-                    </div>
+                    {rightPanel === 'none' && (
+                      <div className="hidden xl:block text-xs text-zinc-400 truncate min-w-0">
+                        {track.album}
+                      </div>
+                    )}
 
                     {/* Date Added */}
-                    <div className="hidden xl:block text-xs font-mono-dsp text-zinc-400 truncate">
-                      {addedDate}
-                    </div>
+                    {rightPanel === 'none' && (
+                      <div className="hidden 2xl:block text-xs font-mono-dsp text-zinc-400 truncate">
+                        {addedDate}
+                      </div>
+                    )}
 
-                    {/* Duration + Hover Quick Actions (Like / Vault / Swap / Export / Remove Track) */}
-                    <div className="flex items-center justify-end gap-1">
+                    {/* Duration + Hover Quick Actions (contained cleanly inside 108px-114px column, zero overlap!) */}
+                    <div className="flex items-center justify-end gap-0.5 min-w-0 overflow-hidden">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           void toggleFavorite(track);
                         }}
-                        title="Thêm / Bỏ Yêu thích"
-                        className={`p-1 rounded hover:bg-rose-500/15 transition ${
+                        title={tx(language, 'Thêm / Bỏ Yêu thích', 'Add / Remove Favorite')}
+                        className={`p-1 rounded hover:bg-rose-500/15 transition shrink-0 ${
                           favoriteKeySet.has(track.id) ||
                           (track.streamId && favoriteKeySet.has(track.streamId))
                             ? 'text-rose-400'
-                            : 'hidden group-hover:inline-flex text-zinc-400 hover:text-rose-300'
+                            : 'hidden sm:group-hover:inline-flex text-zinc-400 hover:text-rose-300'
                         }`}
                       >
                         <Heart
@@ -904,7 +920,7 @@ export const PlaylistMixView: React.FC<{
                           }`}
                         />
                       </button>
-                      <div className="hidden group-hover:flex items-center gap-0.5">
+                      <div className="hidden sm:group-hover:flex items-center gap-0.5 shrink-0">
                         {track.source !== 'local' && (
                           <>
                             <button
@@ -912,7 +928,7 @@ export const PlaylistMixView: React.FC<{
                                 e.stopPropagation();
                                 onSaveTrackOffline(track);
                               }}
-                              title="Save to Offline Vault"
+                              title={tx(language, 'Lưu Kho Ngoại tuyến', 'Save to Offline Vault')}
                               className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-[var(--aura-accent)]"
                             >
                               <Download className="w-3.5 h-3.5" />
@@ -922,7 +938,7 @@ export const PlaylistMixView: React.FC<{
                                 e.stopPropagation();
                                 setSwapTargetTrack(track);
                               }}
-                              title="Swap Alternate Audio Stream"
+                              title={tx(language, 'Đổi nguồn âm thanh thay thế', 'Swap Alternate Audio Stream')}
                               className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-amber-300"
                             >
                               <ArrowUpDown className="w-3.5 h-3.5" />
@@ -933,7 +949,7 @@ export const PlaylistMixView: React.FC<{
                                 e.stopPropagation();
                                 useAuraStore.getState().downloadTrackToComputer(track);
                               }}
-                              title="Tải file nhạc (.m4a) về máy tính"
+                              title={tx(language, 'Tải tệp nhạc (.m4a)', 'Download Audio (.m4a)')}
                               className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-cyan-300"
                             >
                               <FileDown className="w-3.5 h-3.5" />
@@ -945,13 +961,13 @@ export const PlaylistMixView: React.FC<{
                             e.stopPropagation();
                             void removeTrackFromPlaylist(playlist.id, track.id);
                           }}
-                          title="Remove track from playlist"
+                          title={tx(language, 'Xóa khỏi danh sách phát', 'Remove track from playlist')}
                           className="p-1 rounded hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      <span className="text-xs font-mono-dsp text-zinc-400 group-hover:hidden">
+                      <span className="text-xs font-mono-dsp text-zinc-400 sm:group-hover:hidden">
                         {formatDuration(track.duration)}
                       </span>
                     </div>

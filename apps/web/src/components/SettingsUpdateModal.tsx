@@ -717,7 +717,7 @@ export const SettingsUpdateModal: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <select
-                    aria-label="Loại nguồn cập nhật"
+                    aria-label={tx(language, 'Loại nguồn cập nhật', 'Update source provider')}
                     value={feedProviderInput}
                     onChange={(e) => {
                       const provider = e.target.value as 'github' | 'generic';
@@ -732,13 +732,21 @@ export const SettingsUpdateModal: React.FC = () => {
 
                   <input
                     type="text"
-                    aria-label="Địa chỉ nguồn cập nhật"
+                    aria-label={tx(language, 'Địa chỉ nguồn cập nhật', 'Update source target')}
                     value={feedTargetInput}
                     onChange={(e) => setFeedTargetInput(e.target.value)}
                     placeholder={
                       feedProviderInput === 'github'
-                        ? 'tên-chủ-kho/auramix-releases hoặc URL GitHub'
-                        : 'Ví dụ: https://releases.yourdomain.com/win/'
+                        ? tx(
+                            language,
+                            'tên-chủ-kho/auramix-releases hoặc URL GitHub',
+                            'owner/repository or GitHub URL'
+                          )
+                        : tx(
+                            language,
+                            'Ví dụ: https://releases.yourdomain.com/win/',
+                            'Example: https://releases.yourdomain.com/win/'
+                          )
                     }
                     className="sm:col-span-2 h-9 px-3 rounded-xl bg-[#1C1C24] border border-white/10 focus:border-white/25 text-xs text-white placeholder-zinc-500 outline-none"
                   />

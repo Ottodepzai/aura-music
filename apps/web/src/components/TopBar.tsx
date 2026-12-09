@@ -182,7 +182,7 @@ export const TopBar: React.FC = React.memo(() => {
               style={{ animationDuration: '6s' }}
             />
           </span>
-          <span className="font-display font-bold text-xs sm:text-[13px] tracking-tight text-zinc-100 group-hover:text-white transition">
+          <span className="hidden sm:inline font-display font-bold text-xs sm:text-[13px] tracking-tight text-zinc-100 group-hover:text-white transition">
             AuraMix
           </span>
         </button>
@@ -208,13 +208,13 @@ export const TopBar: React.FC = React.memo(() => {
       </div>
 
       {/* Center: Dynamic-Island Live Clock Pill (click opens Full-Screen Stage) + Universal Search */}
-      <div className="flex items-center justify-center gap-2 sm:gap-2.5 flex-1 min-w-0 max-w-2xl">
+      <div className="flex items-center justify-center gap-2 flex-1 min-w-0 max-w-2xl">
         <button
           type="button"
           onClick={() => setLyricsOpen(true)}
           title={tx(language, 'Mở Sân Khấu Toàn Màn Hình', 'Open Full-Screen Immersive Stage')}
           data-testid="dynamic-island-clock-pill"
-          className="hidden md:inline-flex items-center gap-2.5 h-8 px-3.5 rounded-full bg-[#050507] hover:bg-[#15151A] border border-white/[0.09] shadow-inner transition shrink-0"
+          className="hidden xl:inline-flex items-center gap-2 h-8 px-3 rounded-full bg-[#050507] hover:bg-[#15151A] border border-white/[0.09] shadow-inner transition shrink-0"
         >
           <span
             className={`w-2 h-2 rounded-full ${
@@ -235,7 +235,10 @@ export const TopBar: React.FC = React.memo(() => {
           />
         </button>
 
-        <form onSubmit={handleSubmit} className="relative flex-1 min-w-0 max-w-md group">
+        <form
+          onSubmit={handleSubmit}
+          className="relative flex-1 min-w-0 sm:min-w-[200px] md:min-w-[240px] max-w-md group"
+        >
           <Search className="w-3.5 h-3.5 text-zinc-400 group-focus-within:text-white absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition" />
           <input
             id="auramix-global-search"
@@ -244,12 +247,12 @@ export const TopBar: React.FC = React.memo(() => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={tx(
               language,
-              'Tìm bài hát, nhạc TikTok hoặc dán link Spotify / YouTube / TikTok...',
-              'Search songs, TikTok sounds, or paste Spotify / YouTube / TikTok URL...'
+              'Tìm bài hát, TikTok hoặc dán link Spotify / YouTube...',
+              'Search songs, TikTok, or paste Spotify / YouTube URL...'
             )}
-            className="w-full h-8 pl-8.5 pr-4 sm:pr-18 rounded-full bg-[#17171C] hover:bg-[#1E1E24] focus:bg-[#222229] text-xs text-white placeholder-zinc-500 border border-white/[0.06] focus:border-white/20 outline-none transition"
+            className="w-full h-8 pl-8.5 pr-3 lg:pr-16 rounded-full bg-[#17171C] hover:bg-[#1E1E24] focus:bg-[#222229] text-xs text-white placeholder-zinc-500 border border-white/[0.06] focus:border-white/20 outline-none transition"
           />
-          <div className="hidden sm:flex absolute right-1.5 top-1/2 -translate-y-1/2 items-center gap-1">
+          <div className="hidden lg:flex absolute right-1.5 top-1/2 -translate-y-1/2 items-center gap-1">
             {/^https?:\/\/|^spotify:/i.test(searchQuery) && (
               <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-white/10 text-[var(--aura-accent)]">
                 <Link2 className="w-2.5 h-2.5" /> URL
@@ -267,15 +270,16 @@ export const TopBar: React.FC = React.memo(() => {
         </form>
       </div>
 
-      {/* Right: Language + Mobile QR + Full Stage + Theme Switcher + Timers + Jam + Wrapped */}
-      <div className="flex items-center gap-1 sm:gap-1.5 justify-end shrink-0 min-w-0">
+      {/* Right: Compact Studio Pills (never squeezes Center Search Bar at 1280px/1440px!) */}
+      <div className="flex items-center gap-1 justify-end shrink-0 min-w-0">
         {jamConnected && jamRoom && (
           <button
             onClick={() => setRightPanel('jam')}
-            className="hidden md:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-white/[0.07] border border-white/12 text-[var(--aura-accent)] text-[11px] font-semibold transition"
+            title={`Jam Room • ${jamRoom.peers.length}`}
+            className="hidden md:inline-flex items-center gap-1 h-7 px-2 rounded-full bg-white/[0.07] border border-white/12 text-[var(--aura-accent)] text-[11px] font-semibold transition"
           >
             <Radio className="w-3 h-3 animate-pulse" />
-            <span>Jam • {jamRoom.peers.length}</span>
+            <span>{jamRoom.peers.length}</span>
           </button>
         )}
 
@@ -289,7 +293,7 @@ export const TopBar: React.FC = React.memo(() => {
             'Đổi ngôn ngữ sang Tiếng Anh (English)',
             'Switch language to Tiếng Việt (Vietnamese)'
           )}
-          className="inline-flex items-center gap-1 h-7 px-2 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.1] text-[10.5px] font-extrabold tracking-wide text-[var(--aura-accent)] transition cursor-pointer"
+          className="inline-flex items-center justify-center h-7 px-2 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.1] text-[10.5px] font-extrabold tracking-wide text-[var(--aura-accent)] transition cursor-pointer"
         >
           <span>{language === 'vi' ? 'VI' : 'EN'}</span>
         </button>
@@ -304,10 +308,9 @@ export const TopBar: React.FC = React.memo(() => {
             'Kết nối & cài đặt trên điện thoại iOS / Android (Quét mã QR Wi-Fi)',
             'Connect & install on iOS / Android phone (Wi-Fi QR Code)'
           )}
-          className="hidden sm:inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-emerald-300 transition cursor-pointer"
+          className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-emerald-300 transition cursor-pointer"
         >
-          <Smartphone className="w-3 h-3" />
-          <span className="hidden 2xl:inline">{tx(language, 'Điện thoại', 'Mobile')}</span>
+          <Smartphone className="w-3.5 h-3.5" />
         </button>
 
         {/* 1-Click TikTok Music & Downloader Trigger */}
@@ -320,10 +323,10 @@ export const TopBar: React.FC = React.memo(() => {
             'Nghe & Tải Nhạc / Video TikTok (TikTok Studio)',
             'Stream & Download TikTok Audio / HD Video (TikTok Studio)'
           )}
-          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-gradient-to-r from-cyan-500/15 via-[#17171C] to-pink-500/15 hover:from-cyan-500/25 hover:to-pink-500/25 border border-pink-400/30 text-[11px] font-bold text-white transition"
+          className="hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-full bg-gradient-to-r from-cyan-500/15 via-[#17171C] to-pink-500/15 hover:from-cyan-500/25 hover:to-pink-500/25 border border-pink-400/30 text-[11px] font-bold text-white transition"
         >
           <Music2 className="w-3 h-3 text-pink-300" />
-          <span className="hidden md:inline">TikTok</span>
+          <span className="hidden 2xl:inline">TikTok</span>
         </button>
 
         {/* 1-Click 8D Spatial Audio Toggle + Playback FX & Discord RPC Studio Trigger */}
@@ -340,7 +343,7 @@ export const TopBar: React.FC = React.memo(() => {
             e.preventDefault();
             setDspPopoverOpen(true);
           }}
-          className={`inline-flex items-center gap-1 h-7 px-2 sm:px-2.5 rounded-full border text-[11px] font-bold transition ${
+          className={`inline-flex items-center gap-1 h-7 px-2 rounded-full border text-[11px] font-bold transition ${
             spatial8D
               ? 'bg-white text-black border-white shadow'
               : 'bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-300'
@@ -359,15 +362,14 @@ export const TopBar: React.FC = React.memo(() => {
             'Mở Equalizer, 8D Audio, Reverb, Delay & Discord Rich Presence',
             'Open Equalizer, 8D Audio, Reverb, Delay & Discord Rich Presence'
           )}
-          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
+          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               discordConnected ? 'bg-emerald-400' : 'bg-indigo-400'
             }`}
           />
-          <span className="hidden xl:inline">FX &amp; Discord</span>
-          <span className="xl:hidden">FX</span>
+          <span>FX</span>
         </button>
 
         {/* Live On-Click DJ Mix Mode Selector */}
@@ -381,7 +383,7 @@ export const TopBar: React.FC = React.memo(() => {
               'Configure Instant On-Click Live DJ Mix when selecting any song'
             )}
             data-testid="click-mix-menu-btn"
-            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[11px] font-semibold transition ${
+            className={`inline-flex items-center gap-1 h-7 px-2 rounded-full border text-[11px] font-semibold transition ${
               clickMixStyle !== 'off'
                 ? 'bg-[#1D1C18] hover:bg-[#282620] border-[var(--aura-accent)]/40 text-white'
                 : 'bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-400'
@@ -392,7 +394,7 @@ export const TopBar: React.FC = React.memo(() => {
                 clickMixStyle !== 'off' ? 'text-[var(--aura-accent)] fill-current' : 'text-zinc-500'
               }`}
             />
-            <span className="hidden lg:inline">
+            <span className="hidden 2xl:inline">
               Mix:{' '}
               {clickMixStyle === 'auto'
                 ? tx(language, 'Tự động', 'Auto')
@@ -536,10 +538,10 @@ export const TopBar: React.FC = React.memo(() => {
             'Launch Full-Screen Cover-Flow & Dual-Avatar Vinyl Stage'
           )}
           data-testid="open-fullscreen-stage-btn"
-          className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.1] text-[11px] font-semibold text-white transition"
+          className="hidden sm:inline-flex items-center justify-center gap-1.5 h-7 w-7 2xl:w-auto 2xl:px-2.5 rounded-full bg-[#1C1C22] hover:bg-[#272730] border border-white/[0.1] text-[11px] font-semibold text-white transition"
         >
           <Maximize2 className="w-3 h-3 text-[var(--aura-accent)]" />
-          <span className="hidden lg:inline">{tx(language, 'Sân khấu', 'Full Stage')}</span>
+          <span className="hidden 2xl:inline">{tx(language, 'Sân khấu', 'Full Stage')}</span>
         </button>
 
         {/* Studio Noir Theme Presets */}
@@ -549,14 +551,13 @@ export const TopBar: React.FC = React.memo(() => {
             onClick={() => setThemeMenuOpen((v) => !v)}
             title={`${tx(language, 'Giao diện', 'Theme')}: ${currentPresetMeta.name}`}
             data-testid="theme-switcher-btn"
-            className="inline-flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition"
+            className="inline-flex items-center justify-center gap-1.5 h-7 w-7 2xl:w-auto 2xl:px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition"
           >
             <span
               className="w-3 h-3 rounded-full border border-white/30 shrink-0"
               style={{ background: currentPresetMeta.swatch }}
             />
-            <Palette className="w-3 h-3 text-[var(--aura-accent)] sm:hidden" />
-            <span className="hidden xl:inline font-semibold">{currentPresetMeta.name}</span>
+            <span className="hidden 2xl:inline font-semibold">{currentPresetMeta.name}</span>
           </button>
 
           {themeMenuOpen && (
@@ -616,33 +617,28 @@ export const TopBar: React.FC = React.memo(() => {
         <button
           onClick={() => setTimersPopoverOpen(!timersPopoverOpen)}
           title={tx(language, 'Hẹn giờ ngủ & Pomodoro', 'Focus & Sleep Timers')}
-          className={`hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-medium border transition ${
+          className={`hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 rounded-full text-[10.5px] font-medium border transition ${
             sleepTimerEndsAt || sleepEndOfTrack || focusTimerEndsAt
               ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-              : 'bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-300'
+              : 'w-7 px-0 bg-[#17171C] hover:bg-[#23232A] border-white/[0.08] text-zinc-300'
           }`}
         >
-          <Clock className="w-3 h-3" />
+          <Clock className="w-3 h-3 shrink-0" />
           {focusTimerEndsAt ? (
-            <span className="font-mono-dsp">
-              {focusModeLabel} {formatCountdown(focusTimerEndsAt)}
-            </span>
+            <span className="font-mono-dsp">{formatCountdown(focusTimerEndsAt)}</span>
           ) : sleepTimerEndsAt ? (
-            <span className="font-mono-dsp">
-              {tx(language, 'Ngủ', 'Sleep')} {formatCountdown(sleepTimerEndsAt)}
-            </span>
+            <span className="font-mono-dsp">{formatCountdown(sleepTimerEndsAt)}</span>
           ) : sleepEndOfTrack ? (
-            <span>{tx(language, 'Hết bài', 'End of Track')}</span>
+            <span>1x</span>
           ) : null}
         </button>
 
         <button
           onClick={() => setWrappedModalOpen(true)}
           title={tx(language, 'Thống kê nghe nhạc Wrapped', 'Your Local Wrapped Stats')}
-          className="hidden md:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-[11px] font-semibold text-zinc-200 transition"
+          className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#17171C] hover:bg-[#23232A] border border-white/[0.08] text-zinc-200 transition"
         >
-          <BarChart3 className="w-3 h-3 text-[var(--aura-accent)]" />
-          <span className="hidden lg:inline">{tx(language, 'Thống kê', 'Stats')}</span>
+          <BarChart3 className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
         </button>
 
         <button

@@ -287,7 +287,7 @@ export const SearchResultsView: React.FC<{
     return (
       <main
         data-testid="home-noir-dashboard"
-        className="w-full min-w-0 h-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto overflow-x-hidden px-4 sm:px-7 pt-4 sm:pt-5 pb-36 md:pb-28 select-none"
+        className="w-full min-w-0 h-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto overflow-x-hidden px-4 sm:px-7 pt-4 sm:pt-5 pb-44 md:pb-32 select-none"
       >
         {/* Top Greeting & Quick Studio Triggers */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -377,16 +377,17 @@ export const SearchResultsView: React.FC<{
               {/* Quick Live On-Click DJ Mix Flavor Bar */}
               <div className="hidden md:inline-flex items-center gap-1 p-1 rounded-xl bg-[#18181F] border border-white/[0.07]">
                 <span className="px-2 text-[10px] font-mono-dsp text-zinc-400 inline-flex items-center gap-1">
-                  <Zap className="w-3 h-3 text-[var(--aura-accent)]" /> Click-Mix:
+                  <Zap className="w-3 h-3 text-[var(--aura-accent)]" />{' '}
+                  {tx(language, 'Phối nhanh:', 'Click-Mix:')}
                 </span>
                 {(
                   [
-                    { id: 'auto', label: 'Auto' },
+                    { id: 'auto', label: tx(language, 'Tự động', 'Auto') },
                     { id: 'silk', label: 'Silk' },
                     { id: 'club', label: 'Club' },
                     { id: 'dub', label: 'Dub' },
                     { id: 'vinyl', label: 'Vinyl' },
-                    { id: 'off', label: 'Off' },
+                    { id: 'off', label: tx(language, 'Tắt', 'Off') },
                   ] as Array<{ id: ClickMixStyle; label: string }>
                 ).map((m) => (
                   <button
@@ -909,7 +910,7 @@ export const SearchResultsView: React.FC<{
   ];
 
   return (
-    <main className="w-full min-w-0 h-full bg-[#0E0E12]/94 rounded-2xl overflow-y-auto overflow-x-hidden p-4 sm:p-6 pb-36 md:pb-28 border border-white/[0.06]">
+    <main className="w-full min-w-0 h-full bg-[#0E0E12]/94 rounded-2xl overflow-y-auto overflow-x-hidden p-4 sm:p-6 pb-44 md:pb-32 border border-white/[0.06]">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-white">
@@ -1011,10 +1012,10 @@ export const SearchResultsView: React.FC<{
                 <CamelotPill camelotKey={track.camelotKey} compact />
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 <button
                   onClick={() => void toggleFavorite(track)}
-                  title="Thêm / Bỏ Yêu thích"
+                  title={tx(language, 'Thêm / Bỏ Yêu thích', 'Add / Remove Favorite')}
                   className={`p-1.5 rounded-full hover:bg-rose-500/15 transition ${
                     favoriteKeySet.has(track.id) ||
                     (track.streamId && favoriteKeySet.has(track.streamId))
@@ -1034,23 +1035,23 @@ export const SearchResultsView: React.FC<{
 
                 <button
                   onClick={() => enqueueTrack(track)}
-                  title="Add to Queue"
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white"
+                  title={tx(language, 'Thêm vào Hàng chờ', 'Add to Queue')}
+                  className="hidden lg:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white"
                 >
                   <ListPlus className="w-4 h-4" />
                 </button>
 
                 <button
                   onClick={() => onSaveTrackOffline(track)}
-                  title="Save to Offline Vault"
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-[var(--aura-accent)]"
+                  title={tx(language, 'Lưu Kho Ngoại tuyến', 'Save to Offline Vault')}
+                  className="hidden xl:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-[var(--aura-accent)]"
                 >
                   <Download className="w-4 h-4" />
                 </button>
 
                 <button
                   onClick={() => downloadTrackToComputer(track)}
-                  title="Tải file nhạc (.m4a) trực tiếp về máy"
+                  title={tx(language, 'Tải tệp nhạc (.m4a) về máy', 'Download Audio (.m4a)')}
                   className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-emerald-300"
                 >
                   <ArrowDownToLine className="w-4 h-4" />
@@ -1058,8 +1059,8 @@ export const SearchResultsView: React.FC<{
 
                 <button
                   onClick={() => setSwapTargetTrack(track)}
-                  title="Alternate Audio Streams"
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-amber-300"
+                  title={tx(language, 'Đổi nguồn âm thanh thay thế', 'Alternate Audio Streams')}
+                  className="hidden xl:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-amber-300"
                 >
                   <ArrowUpDown className="w-4 h-4" />
                 </button>
@@ -1069,14 +1070,20 @@ export const SearchResultsView: React.FC<{
                     onClick={() =>
                       setOpenAddMenuTrackId(openAddMenuTrackId === track.id ? null : track.id)
                     }
-                    title="Add to Playlist"
+                    title={tx(language, 'Thêm vào Playlist', 'Add to Playlist')}
                     className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
 
                   {openAddMenuTrackId === track.id && (
-                    <div className="absolute right-0 top-8 z-30 w-52 bg-[#1E1E25] border border-white/15 rounded-xl shadow-2xl py-1.5">
+                    <div
+                      className={`absolute right-0 ${
+                        idx >= Math.max(2, searchResults.length - 4)
+                          ? 'bottom-full mb-1.5'
+                          : 'top-8'
+                      } z-40 w-52 max-h-56 overflow-y-auto bg-[#1E1E25] border border-white/15 rounded-xl shadow-2xl py-1.5`}
+                    >
                       <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                         {tx(language, 'Thêm vào Bộ Mix', 'Add to Mix Playlist')}
                       </div>

@@ -96,6 +96,7 @@ export const App: React.FC = () => {
     mobileLibraryOpen,
     setMobileLibraryOpen,
     setRightPanel,
+    vaultModalOpen,
   } = useAuraStore(
     useShallow((s) => ({
       fetchPlaylists: s.fetchPlaylists,
@@ -124,6 +125,7 @@ export const App: React.FC = () => {
       mobileLibraryOpen: s.mobileLibraryOpen,
       setMobileLibraryOpen: s.setMobileLibraryOpen,
       setRightPanel: s.setRightPanel,
+      vaultModalOpen: s.vaultModalOpen,
     }))
   );
 
@@ -239,40 +241,72 @@ export const App: React.FC = () => {
 
   const handleTogglePip = async () => {
     const st = useAuraStore.getState();
+    const lang = st.language;
+
     if (pipWindow) {
       pipWindow.close();
       setPipWindow(null);
       st.setPipActive(false);
+      showToast(tx(lang, 'Đã đóng Mini-Player nổi', 'Closed Floating Mini-Player'));
       return;
     }
     if (fallbackFloatingPip) {
       setFallbackFloatingPip(false);
       st.setPipActive(false);
+      showToast(tx(lang, 'Đã đóng Mini-Player nổi', 'Closed Floating Mini-Player'));
       return;
     }
 
-    if (window.documentPictureInPicture) {
+    if (!st.currentTrack) {
+      const firstPl = st.playlists.find((p) => p.tracks.length > 0);
+      if (firstPl?.tracks[0]) {
+        useAuraStore.setState({
+          currentTrack: firstPl.tracks[0],
+          duration: firstPl.tracks[0].duration || 0,
+          queue: firstPl.tracks.slice(1),
+          activePlaylistContextId: firstPl.id,
+        });
+      } else {
+        showToast(
+          tx(
+            lang,
+            'Hãy chọn một bài nhạc trước khi bật Mini-Player',
+            'Select a song first to launch Mini-Player'
+          )
+        );
+        return;
+      }
+    }
+
+    const isElectron =
+      typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent);
+
+    if (!isElectron && window.documentPictureInPicture) {
       try {
         const win = await window.documentPictureInPicture.requestWindow({
           width: 360,
           height: 215,
         });
-        win.document.body.style.margin = '0';
-        win.document.body.style.background = '#05060B';
-        win.addEventListener('pagehide', () => {
-          setPipWindow(null);
-          useAuraStore.getState().setPipActive(false);
-        });
-        setPipWindow(win);
-        st.setPipActive(true);
-        return;
+        if (win && !win.closed) {
+          win.document.body.style.margin = '0';
+          win.document.body.style.background = '#05060B';
+          win.addEventListener('pagehide', () => {
+            setPipWindow(null);
+            useAuraStore.getState().setPipActive(false);
+          });
+          setPipWindow(win);
+          st.setPipActive(true);
+          showToast(tx(lang, 'Đã mở cửa sổ Mini-Player nổi', 'Floating Mini-Player opened'));
+          return;
+        }
       } catch {
-        // Fall through to floating mini-player
+        // Fall through to in-app floating mini-player
       }
     }
 
     setFallbackFloatingPip(true);
     st.setPipActive(true);
+    showToast(tx(lang, 'Đã bật Mini-Player nổi trên màn hình', 'Floating Mini-Player active'));
   };
 
   // Initialize Dual-Deck DJ Web Audio Engine + Media Session API
@@ -769,13 +803,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    void syncVaultFlags();
+  }, [vaultModalOpen]);
+
   const clampedLeftWidth = Math.min(
     leftWidth,
-    Math.max(216, Math.floor(viewportWidth * (rightPanel !== 'none' ? 0.215 : 0.27)))
+    Math.max(216, Math.floor(viewportWidth * (rightPanel !== 'none' ? 0.185 : 0.25)))
   );
   const clampedRightWidth = Math.min(
     rightWidth,
-    Math.max(292, Math.floor(viewportWidth * 0.27))
+    Math.max(280, Math.floor(viewportWidth * 0.235))
   );
 
   return (
@@ -946,7 +984,7 @@ export const App: React.FC = () => {
       )}
 
       {statusToast && (
-        <div className="fixed bottom-36 md:bottom-26 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full aura-accent-btn font-bold text-xs shadow-2xl pointer-events-none max-w-[92vw] truncate">
+        <div className="fixed bottom-[138px] md:bottom-[92px] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full aura-accent-btn font-bold text-xs shadow-2xl pointer-events-none max-w-[92vw] truncate">
           {statusToast}
         </div>
       )}

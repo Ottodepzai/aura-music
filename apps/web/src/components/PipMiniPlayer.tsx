@@ -184,7 +184,10 @@ export const PipMiniPlayer: React.FC<{
 
   if (fallbackFloating) {
     return (
-      <div className="fixed bottom-24 left-4 z-40 w-84 h-52 rounded-2xl overflow-hidden shadow-2xl border border-[#1DB954]/40">
+      <div
+        data-testid="floating-pip-miniplayer"
+        className="fixed bottom-24 left-4 z-45 w-80 sm:w-84 h-52 rounded-2xl overflow-hidden shadow-2xl border border-[#1DB954]/45"
+      >
         {content}
       </div>
     );

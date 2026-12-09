@@ -2,10 +2,11 @@ import type { WrappedStats } from '@auramix/shared';
 import { Activity, Award, Clock, Disc, Flame, Sparkles, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { CamelotPill } from './CamelotPill';
 
 export const WrappedModal: React.FC = () => {
-  const { wrappedModalOpen, setWrappedModalOpen } = useAuraStore();
+  const { wrappedModalOpen, setWrappedModalOpen, language } = useAuraStore();
   const [stats, setStats] = useState<WrappedStats | null>(null);
 
   useEffect(() => {
@@ -41,9 +42,12 @@ export const WrappedModal: React.FC = () => {
         <div className="px-6 py-5 bg-gradient-to-r from-[#1DB954]/30 via-emerald-900/30 to-violet-900/40 border-b border-white/10 flex items-center justify-between">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#1DB954]">
-              <Sparkles className="w-3.5 h-3.5" /> Local SQLite Listening Intelligence
+              <Sparkles className="w-3.5 h-3.5" />{' '}
+              {tx(language, 'Thống Kê Nghe Nhạc Trên Thiết Bị', 'Local SQLite Listening Intelligence')}
             </div>
-            <h2 className="text-2xl font-black text-white mt-0.5">Your AuraMix Wrapped</h2>
+            <h2 className="text-2xl font-black text-white mt-0.5">
+              {tx(language, 'Thống Kê AuraMix Wrapped', 'Your AuraMix Wrapped')}
+            </h2>
           </div>
           <button
             onClick={() => setWrappedModalOpen(false)}
@@ -106,7 +110,8 @@ export const WrappedModal: React.FC = () => {
                         <div className="text-[11px] text-zinc-400 truncate">{t.artist}</div>
                       </div>
                       <span className="text-[11px] font-mono text-zinc-300">
-                        {t.plays} plays • {t.minutes}m
+                        {t.plays}{' '}
+                        {tx(language, 'lượt', t.plays === 1 ? 'play' : 'plays')} • {t.minutes}m
                       </span>
                     </div>
                   ))}
@@ -134,7 +139,9 @@ export const WrappedModal: React.FC = () => {
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-white truncate">{a.artist}</div>
-                        <div className="text-[11px] text-zinc-400">{a.plays} spins</div>
+                        <div className="text-[11px] text-zinc-400">
+                          {a.plays} {tx(language, 'lượt', a.plays === 1 ? 'spin' : 'spins')}
+                        </div>
                       </div>
                       <span className="text-[11px] font-mono text-emerald-400">{a.minutes} min</span>
                     </div>

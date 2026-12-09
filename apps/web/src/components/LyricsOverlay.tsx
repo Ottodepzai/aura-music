@@ -196,7 +196,9 @@ export const LyricsOverlay: React.FC = () => {
   );
 
   const [stageMode, setStageMode] = useState<StageMode>('cover_flow');
-  const [showQueueCard, setShowQueueCard] = useState(true);
+  const [showQueueCard, setShowQueueCard] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1500 : false
+  );
   const [useFluidShader, setUseFluidShader] = useState(false);
   const [clockDate, setClockDate] = useState(() => new Date());
   const [lyrics, setLyrics] = useState<LyricsPayload | null>(null);
@@ -230,6 +232,21 @@ export const LyricsOverlay: React.FC = () => {
   const wordRefs = useRef<Array<Array<HTMLSpanElement | null>>>([]);
   const manualYieldTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualYieldRef = useRef(false);
+  const arcDragPointerRef = useRef<number | null>(null);
+  const dockDragPointerRef = useRef<number | null>(null);
+
+  // Close Full-Screen Stage cleanly on Escape
+  useEffect(() => {
+    if (!lyricsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLyricsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lyricsOpen, setLyricsOpen]);
 
   // Live clock update (every 10s so HH:MM stays exact with zero overhead)
   useEffect(() => {
@@ -518,7 +535,7 @@ export const LyricsOverlay: React.FC = () => {
     .getMinutes()
     .toString()
     .padStart(2, '0')}`;
-  const dateString = clockDate.toLocaleDateString('en-GB', {
+  const dateString = clockDate.toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -542,19 +559,19 @@ export const LyricsOverlay: React.FC = () => {
   // Curved SVG Arc Geometry: M 28,16 Q 340,62 652,16 (width 680, height 72)
   const arcOrb = quadBezierPoint(progressRatio, 28, 16, 340, 62, 652, 16);
 
-  const handleArcSeek = (e: React.MouseEvent<SVGSVGElement>) => {
+  const seekArcAtClientX = (clientX: number) => {
     const rect = arcSvgRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width <= 0) return;
     const padRatio = 28 / 680;
-    const raw = (e.clientX - rect.left) / rect.width;
+    const raw = (clientX - rect.left) / rect.width;
     const norm = Math.max(0, Math.min(1, (raw - padRatio) / (1 - 2 * padRatio)));
     seekTo(norm * effectiveDuration);
   };
 
-  const handleDockSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seekDockAtClientX = (clientX: number) => {
     const rect = dockBarRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    if (!rect || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     seekTo(ratio * effectiveDuration);
   };
 
@@ -690,7 +707,7 @@ export const LyricsOverlay: React.FC = () => {
                   : 'text-white/75 hover:text-white'
               }`}
             >
-              Cover Stage
+              {tx(language, 'Sân khấu Đĩa', 'Cover Stage')}
             </button>
             <button
               type="button"
@@ -701,14 +718,14 @@ export const LyricsOverlay: React.FC = () => {
                   : 'text-white/75 hover:text-white'
               }`}
             >
-              Full Lyrics
+              {tx(language, 'Lời Nhạc Full', 'Full Lyrics')}
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setShowQueueCard((v) => !v)}
-            title="Toggle Continue Playing Panel"
+            title={tx(language, 'Ẩn/Hiện danh sách phát tiếp theo', 'Toggle Continue Playing Panel')}
             className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-xl border transition ${
               showQueueCard
                 ? 'bg-white/18 border-white/25 text-white'
@@ -716,13 +733,13 @@ export const LyricsOverlay: React.FC = () => {
             }`}
           >
             <ListMusic className="w-3.5 h-3.5" />
-            <span>Continue playing</span>
+            <span>{tx(language, 'Tiếp theo', 'Continue playing')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setUseFluidShader((v) => !v)}
-            title="Toggle WebGL2 Fluid Shader Backdrop"
+            title={tx(language, 'Bật/Tắt nền chuyển động chất lỏng WebGL2', 'Toggle WebGL2 Fluid Shader Backdrop')}
             className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-xl border transition ${
               useFluidShader
                 ? 'bg-white/18 border-white/25 text-white'
@@ -730,7 +747,7 @@ export const LyricsOverlay: React.FC = () => {
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Fluid Shader</span>
+            <span>{tx(language, 'Nền Sóng 3D', 'Fluid Shader')}</span>
           </button>
 
           {/* Quick Cycle Click-Mix Mode + Hot Drop Right Inside Full-Screen Stage */}
@@ -783,18 +800,26 @@ export const LyricsOverlay: React.FC = () => {
               type="button"
               onClick={jumpToTransitionPreview}
               data-testid="fullscreen-test-mix-btn"
-              title={`Preview Full-Screen Dual-Avatar Transition into "${queue[0]?.title ?? 'next track'}"`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-100 text-xs font-bold shadow-lg transition"
+              title={tx(
+                language,
+                `Nghe thử chuyển bài sang "${queue[0]?.title ?? 'bài kế'}"`,
+                `Preview Full-Screen Dual-Avatar Transition into "${queue[0]?.title ?? 'next track'}"`
+              )}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-100 text-xs font-bold shadow-lg transition"
             >
               <FastForward className="w-3.5 h-3.5" />
-              <span>Test Mix</span>
+              <span>{tx(language, 'Thử Mix', 'Test Mix')}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => void toggleFavorite(currentTrack)}
-            title={isLiked ? 'Bỏ khỏi Yêu thích (L)' : 'Thêm vào Yêu thích (L)'}
+            title={
+              isLiked
+                ? tx(language, 'Bỏ khỏi Yêu thích (L)', 'Remove from Favorites (L)')
+                : tx(language, 'Thêm vào Yêu thích (L)', 'Add to Favorites (L)')
+            }
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-xl border transition ${
               isLiked
                 ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
@@ -817,7 +842,7 @@ export const LyricsOverlay: React.FC = () => {
               ) : (
                 <Languages className="w-3.5 h-3.5" />
               )}
-              <span className="hidden lg:inline">Dịch lời</span>
+              <span className="hidden lg:inline">{tx(language, 'Dịch lời', 'Translate')}</span>
             </button>
             {showDualLangLyrics && (
               <button
@@ -903,25 +928,33 @@ export const LyricsOverlay: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-black text-xs font-bold shadow-lg"
               >
                 <CheckSquare className="w-3.5 h-3.5" />
-                <span>Save Card ({selectedLineIndices.size || 3})</span>
+                <span>
+                  {tx(language, 'Lưu Thẻ', 'Save Card')} ({selectedLineIndices.size || 3})
+                </span>
               </button>
             ) : (
               <button
                 onClick={() => {
                   setShareSelectMode(true);
-                  showToast('Click up to 5 lyric lines, then click Save Card');
+                  showToast(
+                    tx(
+                      language,
+                      'Chạm chọn tối đa 5 câu hát rồi bấm Lưu Thẻ',
+                      'Click up to 5 lyric lines, then click Save Card'
+                    )
+                  );
                 }}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xl border border-white/12 text-xs font-semibold text-white transition"
               >
                 <Share2 className="w-3.5 h-3.5" />
-                <span>Share</span>
+                <span>{tx(language, 'Chia sẻ', 'Share')}</span>
               </button>
             ))}
 
           <button
             type="button"
             onClick={() => setLyricsOpen(false)}
-            title="Exit Full-Screen Stage"
+            title={tx(language, 'Thu nhỏ Sân khấu (Esc)', 'Exit Full-Screen Stage (Esc)')}
             data-testid="close-fullscreen-stage-btn"
             className="p-2 rounded-full bg-black/40 hover:bg-black/65 border border-white/15 text-white transition"
           >
@@ -930,14 +963,14 @@ export const LyricsOverlay: React.FC = () => {
         </div>
       </div>
 
-      {/* Floating Left "Continue playing" Smoked-Glass Queue Card (Image 1 bottom-left panel!) */}
+      {/* Floating Left "Continue playing" Smoked-Glass Queue Card */}
       {showQueueCard && stageMode === 'cover_flow' && !isTransitioning && (
         <aside
           data-testid="fullscreen-continue-playing-card"
-          className="hidden xl:flex flex-col fixed left-6 top-1/2 -translate-y-1/2 z-25 w-[246px] max-h-[430px] rounded-[24px] bg-[#141418]/72 backdrop-blur-2xl border border-white/14 p-3 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)]"
+          className="hidden xl:flex flex-col fixed left-5 top-1/2 -translate-y-1/2 z-35 w-[236px] max-h-[410px] rounded-[24px] bg-[#141418]/88 backdrop-blur-2xl border border-white/14 p-3 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)]"
         >
           <div className="px-1.5 pb-2 text-xs font-bold text-white/90 tracking-tight flex items-center justify-between">
-            <span>Continue playing</span>
+            <span>{tx(language, 'Phát tiếp theo', 'Continue playing')}</span>
             <span className="text-[10px] font-mono-dsp text-white/45">{queue.length + 1}</span>
           </div>
 
@@ -1011,19 +1044,19 @@ export const LyricsOverlay: React.FC = () => {
                   0.35
                 )}`,
               }}
-              className="font-clock text-[64px] sm:text-[88px] lg:text-[106px] leading-[0.95] font-black text-[#F9EFCB] select-none mt-1"
+              className="font-clock text-[54px] sm:text-[74px] xl:text-[94px] 2xl:text-[106px] leading-[0.95] font-black text-[#F9EFCB] select-none mt-1"
             >
               {clockHHMM}
             </div>
           </div>
 
-          {/* Glowing Synced Lyric Spotlight Line ("Waitin' on" — overflow-visible so text-shadow diffuses organically!) */}
+          {/* Glowing Synced Lyric Spotlight Line */}
           <button
             type="button"
             onClick={() => setStageMode('full_lyrics')}
-            title="Click to expand full scrolling kinetic lyrics"
+            title={tx(language, 'Chạm để mở toàn bộ lời bài hát', 'Click to expand full scrolling kinetic lyrics')}
             data-testid="fullscreen-lyric-spotlight"
-            className="mt-3 sm:mt-4 mb-4 sm:mb-6 max-w-3xl px-8 py-2 rounded-2xl hover:bg-white/[0.05] transition text-center group overflow-visible"
+            className="mt-2 sm:mt-3 mb-2 sm:mb-5 max-w-3xl px-4 sm:px-8 py-1.5 sm:py-2 rounded-2xl hover:bg-white/[0.05] transition text-center group overflow-visible"
           >
             <div
               style={{
@@ -1032,7 +1065,7 @@ export const LyricsOverlay: React.FC = () => {
                   0.72
                 )}, 0 4px 18px rgba(0, 0, 0, 0.45)`,
               }}
-              className="font-display text-lg sm:text-2xl lg:text-[26px] font-extrabold text-white tracking-tight overflow-visible"
+              className="font-display text-base sm:text-xl lg:text-[24px] font-extrabold text-white tracking-tight overflow-visible line-clamp-2"
             >
               {activeLyricText}
             </div>
@@ -1043,8 +1076,8 @@ export const LyricsOverlay: React.FC = () => {
             )}
           </button>
 
-          {/* HERO VISUAL: Co-Located Simultaneous Layered Morph Between Dual-Avatar Vinyl Stage & 3D 5-Card Cover-Flow (ZERO abrupt unmount jump!) */}
-          <div className="relative w-full max-w-5xl min-h-[300px] sm:min-h-[336px] flex items-center justify-center">
+          {/* HERO VISUAL: Co-Located Simultaneous Layered Morph Between Dual-Avatar Vinyl Stage & 3D 5-Card Cover-Flow */}
+          <div className="relative w-full max-w-5xl min-h-[235px] sm:min-h-[295px] xl:min-h-[332px] flex items-center justify-center">
             {/* Layer A: Dual-Avatar Vinyl Stage (stays mounted so AnimatePresence exit + center-hero glide run smoothly!) */}
             <div className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none">
               <DualCoverFusionStage
@@ -1153,13 +1186,39 @@ export const LyricsOverlay: React.FC = () => {
                 })}
               </div>
 
-              {/* Curved SVG Arc Progress Bar Underneath Cover-Flow (120fps direct-DOM orb!) */}
+              {/* Curved SVG Arc Progress Bar Underneath Cover-Flow (120fps direct-DOM orb + touch drag!) */}
               <div className="w-full max-w-[680px] px-2 mt-1">
                 <svg
                   ref={arcSvgRef}
                   viewBox="0 0 680 72"
-                  onClick={handleArcSeek}
-                  className="w-full h-14 sm:h-16 cursor-pointer overflow-visible"
+                  onPointerDown={(e) => {
+                    arcDragPointerRef.current = e.pointerId;
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                    seekArcAtClientX(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (arcDragPointerRef.current === e.pointerId) {
+                      seekArcAtClientX(e.clientX);
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    if (arcDragPointerRef.current === e.pointerId) {
+                      arcDragPointerRef.current = null;
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    arcDragPointerRef.current = null;
+                  }}
+                  className="w-full h-13 sm:h-15 cursor-pointer overflow-visible touch-none"
                 >
                   <defs>
                     <linearGradient id="auraArcFillGrad" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -1301,9 +1360,19 @@ export const LyricsOverlay: React.FC = () => {
               <div
                 onWheel={handleUserScroll}
                 onTouchMove={handleUserScroll}
-                className="flex-1 overflow-y-auto py-[20vh] px-3 sm:px-8 space-y-6 no-scrollbar"
+                className="flex-1 overflow-y-auto py-[16vh] px-3 sm:px-8 space-y-6 no-scrollbar"
               >
-                {lyrics?.lines.map((line, lineIdx) => {
+                {!lyrics || lyrics.lines.length === 0 ? (
+                  <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center gap-2 text-white/75">
+                    <Disc3 className="w-8 h-8 animate-spin text-amber-200/80" style={{ animationDuration: '6s' }} />
+                    <div className="text-base sm:text-lg font-bold">
+                      {lyrics?.syncType === 'instrumental'
+                        ? tx(language, 'Bản nhạc hòa tấu / Không lời', 'Instrumental Track')
+                        : tx(language, 'Đang đồng bộ lời bài hát...', 'Syncing lyrics for this song...')}
+                    </div>
+                  </div>
+                ) : (
+                  lyrics.lines.map((line, lineIdx) => {
                   const isCardSelected = selectedLineIndices.has(lineIdx);
                   return (
                     <div
@@ -1363,7 +1432,8 @@ export const LyricsOverlay: React.FC = () => {
                       )}
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
           </div>
@@ -1466,8 +1536,34 @@ export const LyricsOverlay: React.FC = () => {
               </span>
               <div
                 ref={dockBarRef}
-                onClick={handleDockSeek}
-                className="relative flex-1 h-3 flex items-center cursor-pointer"
+                onPointerDown={(e) => {
+                  dockDragPointerRef.current = e.pointerId;
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
+                  seekDockAtClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (dockDragPointerRef.current === e.pointerId) {
+                    seekDockAtClientX(e.clientX);
+                  }
+                }}
+                onPointerUp={(e) => {
+                  if (dockDragPointerRef.current === e.pointerId) {
+                    dockDragPointerRef.current = null;
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
+                onPointerCancel={() => {
+                  dockDragPointerRef.current = null;
+                }}
+                className="relative flex-1 h-4 flex items-center cursor-pointer touch-none"
               >
                 <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
                   <div

@@ -59,10 +59,14 @@ export const MobileConnectModal: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (open) {
-      void loadInfo();
-    }
-  }, [open, loadInfo]);
+    if (!open) return;
+    void loadInfo();
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [open, loadInfo, setOpen]);
 
   const activeUrl =
     selectedUrl ||

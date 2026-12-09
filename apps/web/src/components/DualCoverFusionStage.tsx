@@ -144,7 +144,7 @@ export const DualCoverFusionStage: React.FC<{
     // Global mouseup listener for live hardware crossfader dragging
     useEffect(() => {
       if (!active) return;
-      const onMove = (e: MouseEvent) => {
+      const onMove = (e: PointerEvent) => {
         if (!draggingFaderRef.current || !crossfaderTrackRef.current) return;
         const rect = crossfaderTrackRef.current.getBoundingClientRect();
         const ratio = Math.max(0.01, Math.min(0.99, (e.clientX - rect.left) / rect.width));
@@ -153,11 +153,13 @@ export const DualCoverFusionStage: React.FC<{
       const onUp = () => {
         draggingFaderRef.current = false;
       };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
       return () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
       };
     }, [active]);
 
@@ -467,7 +469,7 @@ export const DualCoverFusionStage: React.FC<{
       return getHarmonicCompatibility(trackA.camelotKey, trackB.camelotKey);
     }, [trackA?.camelotKey, trackB?.camelotKey]);
 
-    const handleCrossfaderMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const handleCrossfaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
       draggingFaderRef.current = true;
       const rect = e.currentTarget.getBoundingClientRect();
@@ -661,9 +663,9 @@ export const DualCoverFusionStage: React.FC<{
                       <div
                         ref={crossfaderTrackRef}
                         data-testid="live-fusion-crossfader"
-                        onMouseDown={handleCrossfaderMouseDown}
+                        onPointerDown={handleCrossfaderPointerDown}
                         title="Drag or click to manually control Deck A ⇄ Deck B blend live"
-                        className="relative w-full h-5 flex items-center cursor-ew-resize group"
+                        className="relative w-full h-5 flex items-center cursor-ew-resize group touch-none"
                       >
                         <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden relative">
                           <div
@@ -967,9 +969,9 @@ export const DualCoverFusionStage: React.FC<{
                   <div
                     ref={crossfaderTrackRef}
                     data-testid="live-fusion-crossfader"
-                    onMouseDown={handleCrossfaderMouseDown}
+                    onPointerDown={handleCrossfaderPointerDown}
                     title="Drag to manually scrub crossfade between Song A and Song B"
-                    className="relative w-full h-3.5 flex items-center cursor-ew-resize group"
+                    className="relative w-full h-3.5 flex items-center cursor-ew-resize group touch-none"
                   >
                     <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
                       <div
@@ -1012,14 +1014,33 @@ export const DualCoverFusionStage: React.FC<{
                       <button
                         type="button"
                         onClick={() => handleTriggerFx('dub')}
-                        className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.14] text-[9px] font-semibold text-zinc-300 transition"
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition ${
+                          activeFxPulse === 'dub'
+                            ? 'bg-sky-400/30 text-sky-200'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300'
+                        }`}
                       >
                         Dub
                       </button>
                       <button
                         type="button"
+                        onClick={() => handleTriggerFx('air')}
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition ${
+                          activeFxPulse === 'air'
+                            ? 'bg-emerald-400/30 text-emerald-200'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300'
+                        }`}
+                      >
+                        Air
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleTriggerFx('velvet')}
-                        className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.14] text-[9px] font-semibold text-zinc-300 transition"
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition ${
+                          activeFxPulse === 'velvet'
+                            ? 'bg-purple-400/30 text-purple-200'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300'
+                        }`}
                       >
                         Wash
                       </button>

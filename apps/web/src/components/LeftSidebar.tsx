@@ -51,6 +51,7 @@ export const LeftSidebar: React.FC<{
     updateAvailable,
     offlinePlaylistIds,
     offlineTrackIds,
+    offlineCount,
   } = useAuraStore(
     useShallow((s) => ({
       playlists: s.playlists,
@@ -81,6 +82,7 @@ export const LeftSidebar: React.FC<{
         s.updateStatus?.phase === 'downloaded',
       offlinePlaylistIds: s.offlinePlaylistIds,
       offlineTrackIds: s.offlineTrackIds,
+      offlineCount: s.offlineTrackIds.size,
     }))
   );
 
@@ -102,7 +104,7 @@ export const LeftSidebar: React.FC<{
   const filters: Array<{ key: LibraryFilter; label: string }> = [
     { key: 'all', label: tx(language, 'Tất cả', 'All') },
     { key: 'playlists', label: tx(language, 'Bộ Mix', 'Sets') },
-    { key: 'downloaded', label: tx(language, 'Ngoại tuyến', 'Offline') },
+    { key: 'downloaded', label: tx(language, 'Đã lưu', 'Offline') },
     { key: 'local', label: tx(language, 'Tệp máy', 'Local') },
   ];
 
@@ -261,12 +263,12 @@ export const LeftSidebar: React.FC<{
       </div>
 
       {/* Filter Pills */}
-      <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div className="px-2.5 pb-2 grid grid-cols-4 gap-1">
         {filters.map((f) => (
           <button
             key={f.key}
             onClick={() => setLibraryFilter(f.key)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition ${
+            className={`px-1.5 py-1 rounded-lg text-[10.5px] font-semibold truncate text-center transition ${
               libraryFilter === f.key
                 ? 'bg-[#282830] text-white'
                 : 'bg-[#17171C] hover:bg-[#212128] text-zinc-400'
@@ -324,8 +326,8 @@ export const LeftSidebar: React.FC<{
             <div className="text-[11px] text-zinc-500 truncate">
               {tx(
                 language,
-                `Nghe không mạng • ${offlineTrackIds.size} bài`,
-                `Offline Vault • ${offlineTrackIds.size} songs`
+                `Nghe không mạng • ${offlineCount} bài`,
+                `Offline Vault • ${offlineCount} songs`
               )}
             </div>
           </div>

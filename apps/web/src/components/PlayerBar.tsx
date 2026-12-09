@@ -150,6 +150,7 @@ export const PlayerBar: React.FC<{
   const scrubberThumbRef = useRef<HTMLSpanElement>(null);
   const timeElapsedRef = useRef<HTMLSpanElement>(null);
   const timeRemainRef = useRef<HTMLSpanElement>(null);
+  const scrubPointerIdRef = useRef<number | null>(null);
   const [volOpen, setVolOpen] = useState(false);
 
   // 120fps Direct-DOM Scrubber & Hairline Glide (zero layout thrash, zero React re-renders!)
@@ -188,8 +189,8 @@ export const PlayerBar: React.FC<{
     return () => cancelAnimationFrame(raf);
   }, [lyricsOpen, currentTrack?.id, currentTrack?.duration]);
 
-  // Full-Screen Stage renders its own harmonized floating pill console
-  if (lyricsOpen) return null;
+  // Full-Screen Stage renders its own harmonized floating pill console when a track is active
+  if (lyricsOpen && currentTrack) return null;
 
   const effectiveDuration = Math.max(1, duration || currentTrack?.duration || 1);
   const progressPct = Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100));
@@ -222,8 +223,6 @@ export const PlayerBar: React.FC<{
     : 'Velvet Wash';
   const hudOutgoing = outgoingTrack ?? currentTrack;
   const hudIncoming = incomingTrack ?? queue[0] ?? null;
-
-  const scrubPointerIdRef = useRef<number | null>(null);
 
   const seekAtClientX = (clientX: number) => {
     const rect = barRef.current?.getBoundingClientRect();
@@ -373,7 +372,13 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={cycleRepeatMode}
-            title={`${tx(language, 'Lặp lại', 'Repeat')}: ${repeatMode}`}
+            title={`${tx(language, 'Lặp lại', 'Repeat')}: ${
+              repeatMode === 'one'
+                ? tx(language, 'Một bài', 'One')
+                : repeatMode === 'all'
+                  ? tx(language, 'Tất cả', 'All')
+                  : tx(language, 'Tắt', 'Off')
+            }`}
             className={`hidden sm:flex p-1.5 rounded-full transition ${
               repeatMode !== 'off'
                 ? 'text-[var(--aura-accent)] bg-white/[0.08]'
@@ -687,7 +692,8 @@ export const PlayerBar: React.FC<{
 
           <button
             onClick={onTogglePip}
-            title="Floating Mini-Player (PiP)"
+            data-testid="dock-pip-btn"
+            title={tx(language, 'Trình phát thu gọn nổi (Mini-Player PiP)', 'Floating Mini-Player (PiP)')}
             className={`hidden md:flex p-2 rounded-xl transition ${
               pipActive
                 ? 'bg-white/14 text-[var(--aura-accent)]'

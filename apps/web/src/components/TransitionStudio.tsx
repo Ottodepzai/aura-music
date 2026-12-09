@@ -335,6 +335,8 @@ export const TransitionStudio: React.FC = () => {
 
           <button
             onClick={closeRightPanel}
+            aria-label="Close Transition Studio"
+            title="Close Transition Studio"
             className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />

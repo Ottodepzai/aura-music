@@ -113,7 +113,7 @@ export const FavoritesView: React.FC<{
   };
 
   return (
-    <main className="h-full w-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 md:pb-28 select-none">
+    <main className="h-full w-full bg-[#0E0E12]/94 border border-white/[0.06] rounded-2xl overflow-y-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-44 md:pb-32 select-none">
       {/* Crimson-Obsidian Hero Banner */}
       <div className="relative rounded-2xl p-5 sm:p-6 border border-rose-500/20 overflow-hidden bg-gradient-to-br from-rose-950/55 via-[#15131B] to-[#0D0D12]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -260,11 +260,11 @@ export const FavoritesView: React.FC<{
                   <CamelotPill camelotKey={track.camelotKey} compact />
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => void toggleFavorite(track)}
-                    title="Bỏ khỏi Yêu thích"
+                    title={tx(language, 'Bỏ khỏi Yêu thích', 'Remove from Favorites')}
                     className="p-1.5 rounded-full hover:bg-rose-500/20 text-rose-400 transition"
                   >
                     <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
@@ -272,28 +272,28 @@ export const FavoritesView: React.FC<{
                   <button
                     type="button"
                     onClick={() => enqueueTrack(track)}
-                    title="Thêm vào hàng chờ"
-                    className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white transition"
+                    title={tx(language, 'Thêm vào hàng chờ', 'Add to Queue')}
+                    className="hidden sm:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white transition"
                   >
                     <ListPlus className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onSaveTrackOffline(track)}
-                    title="Lưu Offline Vault"
-                    className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-sky-300 transition"
+                    title={tx(language, 'Lưu Kho Ngoại tuyến', 'Save to Offline Vault')}
+                    className="hidden md:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-sky-300 transition"
                   >
                     <Download className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => downloadTrackToComputer(track)}
-                    title="Tải file âm thanh (.m4a) về máy tính"
+                    title={tx(language, 'Tải tệp âm thanh (.m4a)', 'Download Audio (.m4a)')}
                     className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-emerald-300 transition"
                   >
                     <ArrowDownToLine className="w-4 h-4" />
                   </button>
-                  <span className="text-xs font-mono-dsp text-zinc-400 w-11 text-right">
+                  <span className="text-xs font-mono-dsp text-zinc-400 w-9 sm:w-11 text-right">
                     {formatDuration(track.duration)}
                   </span>
                 </div>

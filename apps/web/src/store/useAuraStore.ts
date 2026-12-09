@@ -1468,7 +1468,33 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   },
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
-  setLyricsOpen: (open) => set({ lyricsOpen: open }),
+  setLyricsOpen: (open) => {
+    if (open && !get().currentTrack) {
+      const activePl =
+        get().playlists.find((p) => p.id === get().activePlaylistId && p.tracks.length > 0) ??
+        get().playlists.find((p) => p.tracks.length > 0);
+      const fallback = activePl?.tracks[0] ?? get().favorites[0] ?? null;
+      if (fallback) {
+        set({
+          currentTrack: fallback,
+          duration: fallback.duration || 0,
+          queue: activePl ? activePl.tracks.slice(1) : get().queue,
+          activePlaylistContextId: activePl?.id ?? get().activePlaylistContextId,
+          lyricsOpen: true,
+        });
+        return;
+      }
+      get().showToast(
+        tx(
+          get().language,
+          'Hãy chọn hoặc phát một bài hát để mở Sân khấu Toàn màn hình',
+          'Select or play a song first to open Full-Screen Stage'
+        )
+      );
+      return;
+    }
+    set({ lyricsOpen: open });
+  },
   setLyricsVisualStyle: (style) => set({ lyricsVisualStyle: style }),
   setShowDualLangLyrics: (show) => set({ showDualLangLyrics: show }),
   setDspPopoverOpen: (open) => set({ dspPopoverOpen: open }),

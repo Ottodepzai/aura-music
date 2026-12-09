@@ -324,7 +324,8 @@ export const TikTokStudioModal: React.FC = () => {
                 {resolvedResource.tracks.length > 1 && (
                   <div className="flex items-center justify-between px-1">
                     <span className="text-xs font-bold text-cyan-200">
-                      {resolvedResource.title} • {resolvedResource.tracks.length} bản nhạc
+                      {resolvedResource.title} • {resolvedResource.tracks.length}{' '}
+                      {tx(language, 'bản nhạc', 'tracks')}
                     </span>
                     <button
                       type="button"
@@ -332,7 +333,13 @@ export const TikTokStudioModal: React.FC = () => {
                       className="px-3 py-1.5 rounded-full bg-white text-black font-bold text-[11px] inline-flex items-center gap-1"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>Nhập tất cả thành DJ Mix Playlist</span>
+                      <span>
+                        {tx(
+                          language,
+                          'Nhập tất cả thành DJ Mix Playlist',
+                          'Import all as DJ Mix Playlist'
+                        )}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -405,7 +412,7 @@ export const TikTokStudioModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void toggleFavorite(tr)}
-                          title="Lưu vào Yêu thích"
+                          title={tx(language, 'Lưu vào Yêu thích', 'Save to Favorites')}
                           className={`p-2 rounded-xl border transition ${
                             liked
                               ? 'bg-rose-500/20 border-rose-400/40 text-rose-400'
@@ -419,7 +426,11 @@ export const TikTokStudioModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void addTrackToPlaylist(playlists[0]!.id, tr)}
-                            title={`Thêm vào "${playlists[0]!.name}"`}
+                            title={tx(
+                              language,
+                              `Thêm vào "${playlists[0]!.name}"`,
+                              `Add to "${playlists[0]!.name}"`
+                            )}
                             className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 transition"
                           >
                             <ListPlus className="w-4 h-4" />
@@ -489,7 +500,13 @@ export const TikTokStudioModal: React.FC = () => {
             {loadingViral ? (
               <div className="py-12 flex items-center justify-center gap-2 text-xs text-zinc-400">
                 <Loader2 className="w-4 h-4 animate-spin text-pink-400" />
-                <span>Đang tải danh sách nhạc TikTok thịnh hành...</span>
+                <span>
+                  {tx(
+                    language,
+                    'Đang tải danh sách nhạc TikTok thịnh hành...',
+                    'Loading trending TikTok sounds...'
+                  )}
+                </span>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -531,7 +548,7 @@ export const TikTokStudioModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void toggleFavorite(tr)}
-                          title="Thả tim"
+                          title={tx(language, 'Thả tim', 'Like track')}
                           className={`p-1.5 rounded-full transition ${
                             liked ? 'text-rose-400' : 'text-zinc-400 hover:text-rose-300'
                           }`}
@@ -543,7 +560,7 @@ export const TikTokStudioModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => enqueueTrack(tr)}
-                          title="Thêm vào hàng chờ"
+                          title={tx(language, 'Thêm vào hàng chờ', 'Add to Queue')}
                           className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition"
                         >
                           <ListPlus className="w-3.5 h-3.5" />
@@ -551,7 +568,7 @@ export const TikTokStudioModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => downloadTrackToComputer(tr)}
-                          title="Tải file nhạc TikTok về máy"
+                          title={tx(language, 'Tải file nhạc TikTok về máy', 'Download TikTok Audio')}
                           className="p-1.5 rounded-full text-zinc-300 hover:text-emerald-300 hover:bg-white/10 transition"
                         >
                           <ArrowDownToLine className="w-3.5 h-3.5" />
