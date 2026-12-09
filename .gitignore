@@ -10,7 +10,9 @@ dist/
 apps/api/.bin/
 apps/api/.cache/
 /release/
-/update-server/releases/
+/update-server/
 /apps/desktop/build/
 /apps/desktop/extra/bin/
+/*.cmd
+/scripts/push-github.mjs
 *.tsbuildinfo

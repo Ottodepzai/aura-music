@@ -16,7 +16,6 @@
     "desktop:start": "npm run build && npm run start --workspace=@auramix/desktop",
     "desktop:build": "npm run build && npm run dist:win --workspace=@auramix/desktop",
     "desktop:publish": "node scripts/release-update.mjs --publish",
-    "update-server": "node update-server/server.mjs",
     "release:new": "node scripts/release-update.mjs"
   },
   "devDependencies": {

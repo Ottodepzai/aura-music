@@ -38,7 +38,7 @@ Bản Windows x64 kiểm tra bản mới khi mở và sau mỗi 30 phút. Trong 
 
 Đưa mã nguồn cùng `.github/workflows/release.yml` lên kho công khai. Vào **Actions → Build & Publish AuraMix Auto-Update Release → Run workflow**, nhập phiên bản, hoặc đẩy tag dạng `v1.0.3`. Workflow lấy phiên bản từ đầu vào hoặc tag, nhúng đúng tên kho, kiểm tra SHA-512 rồi tải cả ba tệp lên một bản nháp trước khi công bố. Workflow dùng `GITHUB_TOKEN` do GitHub cấp với quyền ghi nội dung kho. Khi một lần tải bị gián đoạn, chạy lại cùng phiên bản để hoàn tất bản nháp.
 
-Trong bản build tại máy, có thể đặt nguồn chung trong `apps/desktop/extra/update-config.json` hoặc truyền `AURAMIX_GH_REPO`. Các cài đặt GitHub đã lưu dùng được sau khi khởi động lại. Cấu hình Web Portal riêng vẫn dùng được qua `--url` hoặc **Custom Server URL**.
+Trong bản build tại máy, nguồn mặc định đã được gắn sẵn vào `Ottodepzai/aura-music` trong `apps/desktop/extra/update-config.json` (hoặc tùy biến qua biến môi trường `AURAMIX_GH_REPO`).
 
 ## Highlights
 
