@@ -21,6 +21,20 @@ function sanitizeFilename(input: string): string {
     .slice(0, 110);
 }
 
+function buildAttachmentContentDisposition(rawFilename: string): string {
+  const cleanUtf8 = sanitizeFilename(rawFilename) || 'AuraMix-TikTok.m4a';
+  const asciiFallback =
+    cleanUtf8
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[^\x20-\x7E]/g, '_')
+      .replace(/["\\]/g, '')
+      .trim() || 'AuraMix-TikTok.m4a';
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(cleanUtf8)}`;
+}
+
 /**
  * POST /api/tiktok/resolve
  * Resolves any TikTok video, shortlink (vt.tiktok.com / vm.tiktok.com), sound, or @creator profile URL.
@@ -88,7 +102,7 @@ tiktokRoutes.get('/download-audio/:ttId', async (c) => {
     headers: {
       'Content-Type': cached.mimeType,
       'Content-Length': String(cached.totalBytes),
-      'Content-Disposition': `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Content-Disposition': buildAttachmentContentDisposition(filename),
       'Access-Control-Allow-Origin': '*',
     },
   });
@@ -122,7 +136,7 @@ tiktokRoutes.get('/download-video/:ttId', async (c) => {
     headers: {
       'Content-Type': 'video/mp4',
       'Content-Length': String(stat.size),
-      'Content-Disposition': `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Content-Disposition': buildAttachmentContentDisposition(filename),
       'Access-Control-Allow-Origin': '*',
     },
   });

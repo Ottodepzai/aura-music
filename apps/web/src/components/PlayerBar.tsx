@@ -610,7 +610,7 @@ export const PlayerBar: React.FC<{
               type="button"
               onClick={() => downloadTrackToComputer(currentTrack)}
               title="Tải file nhạc (.m4a) trực tiếp về máy tính"
-              className="hidden lg:flex p-2 rounded-xl text-zinc-400 hover:text-emerald-300 hover:bg-white/[0.06] transition"
+              className="flex p-2 rounded-xl text-zinc-400 hover:text-emerald-300 hover:bg-white/[0.06] transition"
             >
               <ArrowDownToLine className="w-3.5 h-3.5" />
             </button>

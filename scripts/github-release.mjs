@@ -43,7 +43,16 @@ export async function publishRelease(repo, version, directory, names, token) {
     release = releases.find(item => item.tag_name === tag);
     if (release || releases.length < 100) break;
   }
-  if (release && !release.draft) throw new Error(`${tag} đã được phát hành. Hãy chọn số phiên bản mới.`);
+  if (release && !release.draft) {
+    const hasAllAssets = names.every((n) =>
+      release.assets?.some((a) => a.name === n && a.state === 'uploaded')
+    );
+    if (process.env.GITHUB_ACTIONS === 'true' && hasAllAssets) {
+      console.log(`[AuraMix] ${tag} đã có sẵn đầy đủ tệp phát hành trên GitHub Releases.`);
+      return;
+    }
+    throw new Error(`${tag} đã được phát hành. Hãy chọn số phiên bản mới.`);
+  }
   if (!release) {
     const target = repo.toLowerCase() === process.env.GITHUB_REPOSITORY?.toLowerCase()
       ? process.env.GITHUB_SHA : undefined;

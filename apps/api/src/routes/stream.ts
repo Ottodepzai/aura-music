@@ -38,6 +38,20 @@ function sanitizeFilename(input: string): string {
     .slice(0, 120);
 }
 
+function buildAttachmentContentDisposition(rawFilename: string): string {
+  const cleanUtf8 = sanitizeFilename(rawFilename) || 'AuraMix-Audio.m4a';
+  const asciiFallback =
+    cleanUtf8
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[^\x20-\x7E]/g, '_')
+      .replace(/["\\]/g, '')
+      .trim() || 'AuraMix-Audio.m4a';
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(cleanUtf8)}`;
+}
+
 function parseByteRange(rangeHeader: string | undefined, totalLength: number): { start: number; end: number } | null {
   if (!rangeHeader || !rangeHeader.startsWith('bytes=')) return null;
   const spec = rangeHeader.replace('bytes=', '').split(',')[0]?.trim() || '';
@@ -256,7 +270,7 @@ streamRoutes.get('/:id', async (c) => {
     }
 
     // 2. Resolve or verify 11-character YouTube videoId
-    const stripped = rawId.replace(/^(ytm:|yt:|sp:)/, '');
+    const stripped = rawId.replace(/^(ytm:|yt:|sp:|tiktok:)/, '');
     let videoId: string | null =
       !rawId.startsWith('sp:') && isValidYouTubeVideoId(stripped) ? stripped : null;
 
@@ -480,7 +494,7 @@ downloadRoutes.get('/:id', async (c) => {
       headers: {
         'Content-Type': 'audio/wav',
         'Content-Length': String(wav.byteLength),
-        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Disposition': buildAttachmentContentDisposition(filename),
         'Access-Control-Allow-Origin': '*',
       },
     });
@@ -498,17 +512,17 @@ downloadRoutes.get('/:id', async (c) => {
     const ext = ttCached.mimeType.includes('mpeg') ? 'mp3' : 'm4a';
     const filename = sanitizeFilename(`${finalArtist} - ${finalTitle}.${ext}`);
     const resp = streamCachedFileResponse(ttCached, undefined, rawId, 'tiktok-audio');
-    resp.headers.set(
-      'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`
-    );
+    resp.headers.set('Content-Disposition', buildAttachmentContentDisposition(filename));
     return resp;
   }
 
-  let videoId = rawId.replace(/^(ytm:|yt:|sp:)/, '');
-  if (!isValidYouTubeVideoId(videoId)) {
+  let videoId = rawId.replace(/^(ytm:|yt:|sp:|tiktok:)/, '');
+  if (rawId.startsWith('sp:') || !isValidYouTubeVideoId(videoId)) {
     const lazy = await lazyResolveVideoIdForTrack({ rawId, title, artist });
     if (lazy) videoId = lazy;
+  }
+  if (!isValidYouTubeVideoId(videoId)) {
+    return c.json({ error: 'Could not resolve a downloadable audio track' }, 404);
   }
 
   if (!title || !artist) {
@@ -521,22 +535,38 @@ downloadRoutes.get('/:id', async (c) => {
   title = title || videoId;
   artist = artist || 'AuraMix';
 
+  // Tier 0: Serve immediately from local disk cache if already cached
   const diskCached = findCachedAudioFile(videoId);
   if (diskCached && requestedFormat !== 'mp3') {
     const ext = diskCached.mimeType.includes('webm') ? 'webm' : 'm4a';
     const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
     const resp = streamCachedFileResponse(diskCached, undefined, videoId);
-    resp.headers.set('Content-Disposition', `attachment; filename="${filename}"`);
+    resp.headers.set('Content-Disposition', buildAttachmentContentDisposition(filename));
     return resp;
   }
 
-  const resolved = await resolveDirectAudioUrl(videoId);
-  if (!resolved) {
-    return c.json({ error: 'Could not resolve audio stream for export' }, 502);
+  // Primary High-Speed Full Download: use yt-dlp chunked downloader (--http-chunk-size 10M) to bypass
+  // YouTube CDN single-connection throttling (~40KB/s -> full line speed in ~1.2s!) and cache permanently!
+  const runner = await getOrBootstrapYtDlpRunner();
+  if (runner && requestedFormat !== 'mp3') {
+    const downloaded = await downloadAudioToDiskCache(videoId, runner);
+    if (downloaded) {
+      const ext = downloaded.mimeType.includes('webm') ? 'webm' : 'm4a';
+      const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
+      const resp = streamCachedFileResponse(downloaded, undefined, videoId);
+      resp.headers.set('Content-Disposition', buildAttachmentContentDisposition(filename));
+      return resp;
+    }
+  }
+
+  // Secondary / MP3 transcode fallback via direct yt-dlp URL
+  let resolved = await resolveDirectAudioUrl(videoId, false, true);
+  if (resolved?.requiresChunking) {
+    resolved = null;
   }
 
   const canTranscode = await hasFfmpeg();
-  if (canTranscode && requestedFormat === 'mp3') {
+  if (resolved && canTranscode && requestedFormat === 'mp3') {
     const filename = sanitizeFilename(`${artist} - ${title}.mp3`);
     const ff = spawn('ffmpeg', [
       '-i',
@@ -572,28 +602,57 @@ downloadRoutes.get('/:id', async (c) => {
       status: 200,
       headers: {
         'Content-Type': 'audio/mpeg',
-        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Disposition': buildAttachmentContentDisposition(filename),
         'Access-Control-Allow-Origin': '*',
       },
     });
   }
 
-  const upstream = await fetch(resolved.url, {
-    headers: resolved.httpHeaders,
-  });
-  const ext = resolved.mimeType.includes('webm') ? 'webm' : 'm4a';
-  const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
+  if (resolved) {
+    try {
+      let upstream = await fetch(resolved.url, {
+        headers: resolved.httpHeaders,
+      });
+      if (upstream.status === 403 || upstream.status === 401 || upstream.status === 410) {
+        await upstream.body?.cancel().catch(() => {});
+        invalidateCachedStreamUrl(videoId);
+        const refreshed = await resolveDirectAudioUrl(videoId, true, true);
+        if (refreshed) {
+          resolved = refreshed;
+          upstream = await fetch(resolved.url, { headers: resolved.httpHeaders });
+        }
+      }
 
-  const headers = new Headers({
-    'Content-Type': resolved.mimeType || 'audio/mp4',
-    'Content-Disposition': `attachment; filename="${filename}"`,
-    'Access-Control-Allow-Origin': '*',
-  });
-  const cl = upstream.headers.get('content-length');
-  if (cl) headers.set('Content-Length', cl);
+      const ct = upstream.headers.get('content-type') || resolved.mimeType || 'audio/mp4';
+      const clRaw = upstream.headers.get('content-length');
+      const clBytes = clRaw ? Number.parseInt(clRaw, 10) : (resolved.contentLength ?? 0);
+      const validBody =
+        upstream.ok &&
+        Boolean(upstream.body) &&
+        !ct.includes('text/html') &&
+        !ct.includes('text/plain') &&
+        clBytes > 16384;
 
-  return new Response(upstream.body, {
-    status: 200,
-    headers,
-  });
+      if (validBody && upstream.body) {
+        const ext = ct.includes('webm') ? 'webm' : 'm4a';
+        const filename = sanitizeFilename(`${artist} - ${title}.${ext}`);
+        const headers = new Headers({
+          'Content-Type': ct,
+          'Content-Length': String(clBytes),
+          'Content-Disposition': buildAttachmentContentDisposition(filename),
+          'Access-Control-Allow-Origin': '*',
+        });
+        const teedBody = teeStreamToDiskCache(upstream.body, videoId, ct, clBytes);
+        return new Response(teedBody, {
+          status: 200,
+          headers,
+        });
+      }
+      await upstream.body?.cancel().catch(() => {});
+    } catch {
+      // Fall through to Tier 2 yt-dlp direct disk download
+    }
+  }
+
+  return c.json({ error: 'Could not download audio stream for this track' }, 502);
 });

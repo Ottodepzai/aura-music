@@ -898,14 +898,17 @@ export const PlaylistMixView: React.FC<{
                             >
                               <ArrowUpDown className="w-3.5 h-3.5" />
                             </button>
-                            <a
-                              href={`/api/download/${encodeURIComponent(track.streamId)}?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&album=${encodeURIComponent(track.album)}`}
-                              onClick={(e) => e.stopPropagation()}
-                              title="Export Audio File (.m4a / .wav)"
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                useAuraStore.getState().downloadTrackToComputer(track);
+                              }}
+                              title="Tải file nhạc (.m4a) về máy tính"
                               className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-cyan-300"
                             >
                               <FileDown className="w-3.5 h-3.5" />
-                            </a>
+                            </button>
                           </>
                         )}
                         <button

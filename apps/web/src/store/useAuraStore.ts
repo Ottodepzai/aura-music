@@ -1768,25 +1768,33 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setUpdateStatus: (status) => set({ updateStatus: status }),
 
   downloadTrackToComputer: (track) => {
-    if (!track.streamId || track.streamId.startsWith('local:')) {
+    const targetId = (track.streamId || track.id || '').trim();
+    if (!targetId || targetId.startsWith('local:') || track.source === 'local') {
       get().showToast('Bài nhạc này đã nằm sẵn trên máy tính của bạn');
       return;
     }
-    const isDirectTt = /^tt:\d+/i.test(track.streamId);
+    const safeName =
+      `${track.artist || 'AuraMix'} - ${track.title || 'Track'}`
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/[. ]+$/g, '')
+        .trim()
+        .slice(0, 110) || 'AuraMix-Track';
+    const isDirectTt = /^tt:\d+/i.test(targetId);
     const url = isDirectTt
-      ? `/api/tiktok/download-audio/${encodeURIComponent(track.streamId)}?title=${encodeURIComponent(
+      ? `/api/tiktok/download-audio/${encodeURIComponent(targetId)}?title=${encodeURIComponent(
           track.title
         )}&artist=${encodeURIComponent(track.artist)}`
-      : `/api/download/${encodeURIComponent(track.streamId)}?title=${encodeURIComponent(
+      : `/api/download/${encodeURIComponent(targetId)}?title=${encodeURIComponent(
           track.title
         )}&artist=${encodeURIComponent(track.artist)}&album=${encodeURIComponent(track.album || 'AuraMix')}`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${track.artist} - ${track.title}.m4a`;
+    a.download = `${safeName}.m4a`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    get().showToast(`Đang tải file nhạc "${track.title}" về thư mục Downloads...`);
+    get().showToast(`⏳ Đang tải nhạc "${track.title}" về thư mục Downloads...`);
   },
 
   downloadTikTokVideoToComputer: (track) => {
@@ -1794,16 +1802,23 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       get().showToast('Chỉ link video TikTok gốc mới hỗ trợ tải Video MP4');
       return;
     }
+    const safeName =
+      `${track.artist || 'TikTok'} - ${track.title || 'Video'} (TikTok HD)`
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/[. ]+$/g, '')
+        .trim()
+        .slice(0, 110) || 'AuraMix-TikTok-Video';
     const url = `/api/tiktok/download-video/${encodeURIComponent(
       track.streamId
     )}?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${track.artist} - ${track.title} (TikTok HD).mp4`;
+    a.download = `${safeName}.mp4`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    get().showToast(`Đang tải Video TikTok HD "${track.title}" (.mp4) về máy...`);
+    get().showToast(`⏳ Đang tải Video TikTok HD "${track.title}" (.mp4) về thư mục Downloads...`);
   },
 
   topUpAutoRadioIfNeeded: async () => {

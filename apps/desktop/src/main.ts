@@ -555,6 +555,58 @@ if (!gotSingleInstanceLock) {
 
     mainWindow.setMenuBarVisibility(false);
 
+    // Save audio (.m4a/.mp3/.wav), video (.mp4), lyrics (.lrc), and backup (.json) downloads
+    // directly into the user's Windows Downloads folder with safe deduplicated filenames & progress feedback!
+    mainWindow.webContents.session.on('will-download', (_event, item) => {
+      try {
+        const downloadsDir = app.getPath('downloads');
+        fs.mkdirSync(downloadsDir, { recursive: true });
+        const rawName = item.getFilename() || `AuraMix-${Date.now()}.m4a`;
+        const sanitized =
+          rawName
+            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+            .replace(/\s+/g, ' ')
+            .replace(/[. ]+$/g, '')
+            .trim() || `AuraMix-${Date.now()}.m4a`;
+
+        const ext = path.extname(sanitized);
+        const base = ext ? sanitized.slice(0, -ext.length) : sanitized;
+        let finalName = sanitized;
+        let savePath = path.join(downloadsDir, finalName);
+        let counter = 1;
+        while (fs.existsSync(savePath) && counter < 100) {
+          finalName = `${base} (${counter})${ext}`;
+          savePath = path.join(downloadsDir, finalName);
+          counter++;
+        }
+
+        item.setSavePath(savePath);
+
+        item.on('updated', (_e, state) => {
+          if (state === 'progressing' && !item.isPaused() && updateState.phase !== 'downloading') {
+            const total = item.getTotalBytes();
+            if (total > 0 && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.setProgressBar(Math.max(0, Math.min(1, item.getReceivedBytes() / total)));
+            }
+          }
+        });
+
+        item.once('done', (_e, state) => {
+          if (updateState.phase !== 'downloading' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.setProgressBar(-1);
+          }
+          sendCommandToRenderer('download-finished', {
+            ok: state === 'completed',
+            filename: finalName,
+            savePath,
+            state,
+          });
+        });
+      } catch (dlErr) {
+        console.warn('[AuraMix Desktop] will-download handler warning:', dlErr);
+      }
+    });
+
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url) && !url.startsWith(`http://127.0.0.1:${port}`)) {
         void shell.openExternal(url);

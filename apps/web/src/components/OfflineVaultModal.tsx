@@ -144,13 +144,14 @@ export const OfflineVaultModal: React.FC<{
                   <Play className="w-3.5 h-3.5 fill-black" />
                 </button>
 
-                <a
-                  href={`/api/download/${encodeURIComponent(rec.track.streamId)}?title=${encodeURIComponent(rec.track.title)}&artist=${encodeURIComponent(rec.track.artist)}`}
-                  title="Export Audio File"
+                <button
+                  type="button"
+                  onClick={() => useAuraStore.getState().downloadTrackToComputer(rec.track)}
+                  title="Tải file nhạc (.m4a) ra thư mục Downloads"
                   className="p-2 rounded-full bg-white/8 hover:bg-white/15 text-zinc-200"
                 >
                   <FileDown className="w-3.5 h-3.5" />
-                </a>
+                </button>
 
                 <button
                   onClick={async () => {

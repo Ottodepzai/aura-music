@@ -560,6 +560,17 @@ export const App: React.FC = () => {
       else if (cmd === 'updater-status') {
         const payload = (ev as CustomEvent<{ payload?: AppUpdateStatus }>).detail?.payload;
         if (payload) st.setUpdateStatus(payload);
+      } else if (cmd === 'download-finished') {
+        const payload = (
+          ev as CustomEvent<{
+            payload?: { ok?: boolean; filename?: string; state?: string };
+          }>
+        ).detail?.payload;
+        if (payload?.ok) {
+          st.showToast(`✓ Đã tải xong "${payload.filename}" vào thư mục Downloads!`);
+        } else if (payload && payload.state !== 'cancelled') {
+          st.showToast(`Không thể tải tệp "${payload.filename || 'âm thanh'}". Vui lòng thử lại.`);
+        }
       }
     };
 

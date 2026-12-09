@@ -469,7 +469,6 @@ async function extractWithYtDlp(videoId: string): Promise<ResolvedStreamInfo | n
         ...runner.prefixArgs,
         '--no-playlist',
         '--no-warnings',
-        '--no-check-certificates',
         '--skip-download',
         '-g',
         '-f',
