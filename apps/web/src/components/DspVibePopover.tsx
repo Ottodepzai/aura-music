@@ -25,6 +25,7 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AUTOEQ_HEADPHONE_CURVES } from '../audio/DualDeckAudioEngine';
+import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { EQ_PRESETS, useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { formatDuration } from './CamelotPill';
@@ -186,6 +187,7 @@ export const DspVibePopover: React.FC = () => {
   const [draggingBandIdx, setDraggingBandIdx] = useState<number | null>(null);
   const [reconnectingRpc, setReconnectingRpc] = useState(false);
   const eqSvgRef = useRef<SVGSVGElement>(null);
+  const eqSpectrumBarRefs = useRef<Array<SVGRectElement | null>>([]);
 
   useEffect(() => {
     if (!dspPopoverOpen) return;
@@ -195,6 +197,35 @@ export const DspVibePopover: React.FC = () => {
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [dspPopoverOpen, setDspPopoverOpen]);
+
+  // Zero-React-rerender 30fps post-DSP 10-band spectrum visualizer behind the EQ curve
+  useEffect(() => {
+    if (!dspPopoverOpen || activeTab !== 'fx') return;
+    let raf = 0;
+    let lastTs = 0;
+    const baseBottom = 164 - 20;
+    const maxBarH = 164 - 40;
+
+    const tick = (ts: number) => {
+      raf = requestAnimationFrame(tick);
+      if (ts - lastTs < 33) return;
+      lastTs = ts;
+      const eng = getGlobalAudioEngine();
+      if (!eng) return;
+      const levels = eng.getTenBandSpectrum();
+      for (let i = 0; i < 10; i++) {
+        const rect = eqSpectrumBarRefs.current[i];
+        if (!rect) continue;
+        const lv = Math.max(0, Math.min(1, levels[i] ?? 0));
+        const h = Math.max(2, lv * maxBarH * 0.92);
+        rect.setAttribute('y', (baseBottom - h).toFixed(1));
+        rect.setAttribute('height', h.toFixed(1));
+        rect.setAttribute('opacity', (0.12 + lv * 0.34).toFixed(2));
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [dspPopoverOpen, activeTab]);
 
   if (!dspPopoverOpen) return null;
 
@@ -225,20 +256,39 @@ export const DspVibePopover: React.FC = () => {
   const usableW = W - padX * 2;
   const usableH = H - padY * 2;
 
+  const autoEqOffsets =
+    AUTOEQ_HEADPHONE_CURVES[autoEqProfile]?.gains ?? AUTOEQ_HEADPHONE_CURVES.none.gains;
+
   const points = FREQ_LABELS.map((_, idx) => {
     const val = Math.max(-12, Math.min(12, dsp.eqBands[idx] ?? 0));
+    const totalVal = Math.max(-15, Math.min(15, val + (autoEqOffsets[idx] ?? 0)));
+    const clampedTotal = Math.max(-12, Math.min(12, totalVal));
     const x = padX + (idx / 9) * usableW;
     const y = padY + ((12 - val) / 24) * usableH;
-    return { x, y, val };
+    const totalY = padY + ((12 - clampedTotal) / 24) * usableH;
+    return { x, y, val, totalVal, totalY };
   });
 
-  const polylineD = points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+  const polylineD = points
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(' ');
+  const compositePolylineD = points
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)},${pt.totalY.toFixed(1)}`)
+    .join(' ');
   const areaD = `${polylineD} L ${points[9]!.x.toFixed(1)},${H - padY} L ${points[0]!.x.toFixed(1)},${H - padY} Z`;
 
-  const updateEqFromPointer = (bandIdx: number, clientY: number) => {
-    if (!eqSvgRef.current || !eqEnabled) return;
+  const resolveNearestBandFromClientX = (clientX: number): number => {
+    if (!eqSvgRef.current) return 0;
     const rect = eqSvgRef.current.getBoundingClientRect();
-    const relY = ((clientY - rect.top) / rect.height) * H;
+    const relX = ((clientX - rect.left) / Math.max(1, rect.width)) * W;
+    const idx = Math.round(((relX - padX) / usableW) * 9);
+    return Math.max(0, Math.min(9, idx));
+  };
+
+  const updateEqFromPointer = (bandIdx: number, clientY: number) => {
+    if (!eqSvgRef.current) return;
+    const rect = eqSvgRef.current.getBoundingClientRect();
+    const relY = ((clientY - rect.top) / Math.max(1, rect.height)) * H;
     const clampedY = Math.max(padY, Math.min(H - padY, relY));
     const db = 12 - ((clampedY - padY) / usableH) * 24;
     setEqBand(bandIdx, Math.round(db * 2) / 2);
@@ -388,8 +438,11 @@ export const DspVibePopover: React.FC = () => {
                 <div className="p-4 sm:p-5 rounded-2xl bg-[#19191D] border border-white/[0.06] space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="flex items-center gap-3">
-                      <span className="text-zinc-400 w-14 shrink-0">Presets</span>
+                      <span className="text-zinc-400 w-14 shrink-0">
+                        {tx(language, 'Cấu hình', 'Presets')}
+                      </span>
                       <select
+                        data-testid="eq-preset-select"
                         value={dsp.eqPreset}
                         disabled={!eqEnabled}
                         onChange={(e) => setEqPreset(e.target.value as EqPresetName)}
@@ -406,16 +459,22 @@ export const DspVibePopover: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <span className="text-zinc-400 w-14 shrink-0">AutoEq</span>
                       <select
+                        data-testid="eq-autoeq-select"
                         value={autoEqProfile}
                         disabled={!eqEnabled}
                         onChange={(e) =>
-                          updateDsp({ autoEqProfile: e.target.value as AutoEqHeadphoneId })
+                          updateDsp({
+                            eqEnabled: true,
+                            autoEqProfile: e.target.value as AutoEqHeadphoneId,
+                          })
                         }
                         className="flex-1 h-8 px-2.5 rounded-lg bg-[#24242A] border border-white/10 text-white font-semibold outline-none"
                       >
                         {autoEqList.map(([id, meta]) => (
                           <option key={id} value={id} className="bg-[#19191D]">
-                            {meta.name}
+                            {id === 'none'
+                              ? tx(language, 'Chọn tai nghe (Tắt)', meta.name)
+                              : meta.name}
                           </option>
                         ))}
                       </select>
@@ -430,55 +489,99 @@ export const DspVibePopover: React.FC = () => {
                       max={12}
                       step={0.5}
                       disabled={!eqEnabled}
-                      readout={`${preampDb > 0 ? '+' : ''}${preampDb.toFixed(0)} dB`}
-                      onChange={(val) => updateDsp({ preampDb: val })}
+                      readout={`${preampDb > 0 ? '+' : ''}${preampDb.toFixed(1).replace(/\.0$/, '')} dB`}
+                      onChange={(val) => updateDsp({ eqEnabled: true, preampDb: val })}
                     />
                   </div>
 
-                  {/* Interactive 10-Band Connected Curve SVG */}
+                  {/* Interactive 10-Band Connected Curve SVG + Real-Time Spectrum Backdrop */}
                   <div className={!eqEnabled ? 'opacity-40 pointer-events-none' : ''}>
                     <svg
                       ref={eqSvgRef}
+                      data-testid="eq-10band-svg"
                       viewBox={`0 0 ${W} ${H}`}
+                      onPointerDown={(e) => {
+                        if (!eqEnabled) return;
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        const idx = resolveNearestBandFromClientX(e.clientX);
+                        setDraggingBandIdx(idx);
+                        updateEqFromPointer(idx, e.clientY);
+                      }}
                       onPointerMove={(e) => {
                         if (draggingBandIdx !== null) {
                           updateEqFromPointer(draggingBandIdx, e.clientY);
                         }
                       }}
-                      onPointerUp={() => setDraggingBandIdx(null)}
-                      onPointerLeave={() => setDraggingBandIdx(null)}
-                      className="w-full h-40 overflow-visible select-none touch-none"
+                      onPointerUp={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                        setDraggingBandIdx(null);
+                      }}
+                      onPointerCancel={() => setDraggingBandIdx(null)}
+                      onLostPointerCapture={() => setDraggingBandIdx(null)}
+                      onDoubleClick={(e) => {
+                        if (!eqEnabled) return;
+                        const idx = resolveNearestBandFromClientX(e.clientX);
+                        setEqBand(idx, 0);
+                      }}
+                      className="w-full h-40 overflow-visible select-none touch-none cursor-ns-resize"
                     >
                       <defs>
                         <linearGradient id="eqAreaGrad" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
                           <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.02" />
                         </linearGradient>
+                        <linearGradient id="eqSpecBarGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.85" />
+                          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.18" />
+                        </linearGradient>
                       </defs>
 
-                      <text x="2" y={padY + 4} fill="#9CA3AF" fontSize="10">
+                      <text x="0" y={padY + 4} fill="#9CA3AF" fontSize="10">
                         +12dB
                       </text>
-                      <text x="2" y={H - padY + 3} fill="#9CA3AF" fontSize="10">
+                      <text x="2" y={H / 2 + 3} fill="#71717A" fontSize="9.5">
+                        0dB
+                      </text>
+                      <text x="0" y={H - padY + 3} fill="#9CA3AF" fontSize="10">
                         -12dB
                       </text>
 
-                      {/* Vertical Band Guides */}
+                      {/* Live Post-DSP Spectrum Pillars + Vertical Band Guides */}
                       {points.map((pt, idx) => (
                         <g key={FREQ_LABELS[idx]}>
+                          <rect
+                            ref={(el) => {
+                              eqSpectrumBarRefs.current[idx] = el;
+                            }}
+                            x={pt.x - 11}
+                            y={H - padY - 2}
+                            width="22"
+                            height="2"
+                            rx="4"
+                            fill="url(#eqSpecBarGrad)"
+                            opacity="0.12"
+                            className="pointer-events-none"
+                          />
                           <line
                             x1={pt.x}
                             y1={padY}
                             x2={pt.x}
                             y2={H - padY}
-                            stroke="rgba(255,255,255,0.09)"
-                            strokeWidth="1"
+                            stroke={
+                              draggingBandIdx === idx
+                                ? 'rgba(255,255,255,0.35)'
+                                : 'rgba(255,255,255,0.09)'
+                            }
+                            strokeWidth={draggingBandIdx === idx ? '1.5' : '1'}
                           />
                           <text
                             x={pt.x}
                             y={H - 2}
                             textAnchor="middle"
-                            fill="#A1A1AA"
+                            fill={draggingBandIdx === idx ? '#FFFFFF' : '#A1A1AA'}
+                            fontWeight={draggingBandIdx === idx ? '700' : '400'}
                             fontSize="10.5"
                           >
                             {FREQ_LABELS[idx]}
@@ -492,9 +595,21 @@ export const DspVibePopover: React.FC = () => {
                         y1={H / 2}
                         x2={W - padX}
                         y2={H / 2}
-                        stroke="rgba(255,255,255,0.12)"
+                        stroke="rgba(255,255,255,0.14)"
                         strokeDasharray="3 3"
                       />
+
+                      {/* AutoEq Composite Target Curve (visible when a headphone profile is active) */}
+                      {autoEqProfile !== 'none' && (
+                        <path
+                          d={compositePolylineD}
+                          fill="none"
+                          stroke="#38BDF8"
+                          strokeWidth="1.6"
+                          strokeDasharray="4 3"
+                          opacity="0.82"
+                        />
+                      )}
 
                       {/* Filled Area + Connected White Curve */}
                       <path d={areaD} fill="url(#eqAreaGrad)" />
@@ -502,47 +617,68 @@ export const DspVibePopover: React.FC = () => {
                         d={polylineD}
                         fill="none"
                         stroke="#FFFFFF"
-                        strokeWidth="2.2"
+                        strokeWidth="2.3"
                         strokeLinejoin="round"
                       />
 
-                      {/* 10 Draggable White Nodes */}
-                      {points.map((pt, idx) => (
-                        <g key={`node-${idx}`}>
-                          <circle
-                            cx={pt.x}
-                            cy={pt.y}
-                            r="13"
-                            fill="transparent"
-                            className="cursor-ns-resize"
-                            onPointerDown={(e) => {
-                              e.currentTarget.setPointerCapture(e.pointerId);
-                              setDraggingBandIdx(idx);
-                              updateEqFromPointer(idx, e.clientY);
-                            }}
-                          />
-                          <circle
-                            cx={pt.x}
-                            cy={pt.y}
-                            r="5.5"
-                            fill="#FFFFFF"
-                            className="pointer-events-none"
-                          />
-                        </g>
-                      ))}
+                      {/* 10 Draggable White Nodes + Live dB Readout Labels */}
+                      {points.map((pt, idx) => {
+                        const isDragging = draggingBandIdx === idx;
+                        const showLabel = isDragging || Math.abs(pt.val) >= 0.5;
+                        const labelY = pt.y < padY + 18 ? pt.y + 18 : pt.y - 10;
+                        return (
+                          <g key={`node-${idx}`} className="pointer-events-none">
+                            {isDragging && (
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r="11"
+                                fill="rgba(255,255,255,0.18)"
+                              />
+                            )}
+                            <circle
+                              data-testid={`eq-band-dot-${idx}`}
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isDragging ? '6.8' : '5.5'}
+                              fill="#FFFFFF"
+                            />
+                            {showLabel && (
+                              <text
+                                x={pt.x}
+                                y={labelY}
+                                textAnchor="middle"
+                                fill={isDragging ? '#38BDF8' : '#E4E4E7'}
+                                fontSize={isDragging ? '10.5' : '9'}
+                                fontWeight="700"
+                              >
+                                {pt.val > 0 ? `+${pt.val.toFixed(1).replace(/\.0$/, '')}` : pt.val.toFixed(1).replace(/\.0$/, '')}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
                     </svg>
                   </div>
 
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-500">
+                      {tx(
+                        language,
+                        'Kéo thả cột tần số để chỉnh (-12dB..+12dB) • Nhấp đúp cột để về 0dB',
+                        'Drag any frequency column (-12dB..+12dB) • Double-click band to zero'
+                      )}
+                    </span>
                     <button
                       type="button"
+                      data-testid="eq-reset-btn"
                       onClick={() => {
                         setEqPreset('Flat');
-                        updateDsp({ preampDb: 0, autoEqProfile: 'none' });
+                        updateDsp({ eqEnabled: true, preampDb: 0, autoEqProfile: 'none' });
                       }}
-                      className="px-4 py-1.5 rounded-full border border-white/15 hover:bg-white/10 text-xs font-semibold text-white transition"
+                      className="px-4 py-1.5 rounded-full border border-white/15 hover:bg-white/10 text-xs font-semibold text-white shrink-0 transition"
                     >
-                      Reset
+                      {tx(language, 'Đặt lại', 'Reset')}
                     </button>
                   </div>
                 </div>
@@ -573,7 +709,9 @@ export const DspVibePopover: React.FC = () => {
 
                 <div className="p-4 sm:p-5 rounded-2xl bg-[#19191D] border border-white/[0.06] space-y-3.5">
                   <div>
-                    <div className="text-xs text-zinc-400 mb-2">Rotation direction</div>
+                    <div className="text-xs text-zinc-400 mb-2">
+                      {tx(language, 'Hướng xoay âm thanh', 'Rotation direction')}
+                    </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -584,7 +722,7 @@ export const DspVibePopover: React.FC = () => {
                             : 'bg-transparent border-white/15 text-zinc-300 hover:text-white'
                         }`}
                       >
-                        Left → Right
+                        {tx(language, 'Trái → Phải', 'Left → Right')}
                       </button>
                       <button
                         type="button"
@@ -595,13 +733,15 @@ export const DspVibePopover: React.FC = () => {
                             : 'bg-transparent border-white/15 text-zinc-300 hover:text-white'
                         }`}
                       >
-                        Right → Left
+                        {tx(language, 'Phải → Trái', 'Right → Left')}
                       </button>
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-xs text-zinc-400 mb-1">Time per revolution</div>
+                    <div className="text-xs text-zinc-400 mb-1">
+                      {tx(language, 'Thời gian mỗi vòng xoay', 'Time per revolution')}
+                    </div>
                     <StudioPillSlider
                       value={period8D}
                       min={3}
@@ -622,15 +762,31 @@ export const DspVibePopover: React.FC = () => {
                   <div className="flex items-center gap-3">
                     <Radio className="w-5 h-5 text-zinc-200 shrink-0" />
                     <div>
-                      <div className="text-sm font-bold text-white">Reverb</div>
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>Reverb</span>
+                        {reverbEnabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[10px] font-mono-dsp text-emerald-300 uppercase">
+                            {reverbPreset} • {Math.round(reverbMix * 100)}%
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-zinc-400">
-                        Place the music in a room, hall or plate
+                        {tx(
+                          language,
+                          'Tái tạo không gian âm học Phòng thu, Thính phòng, Plate hoặc Nhà thờ lớn',
+                          'Place the music in a room, hall, plate or cathedral'
+                        )}
                       </div>
                     </div>
                   </div>
                   <StudioToggle
                     checked={reverbEnabled}
-                    onChange={(v) => updateDsp({ reverbEnabled: v })}
+                    onChange={(v) =>
+                      updateDsp({
+                        reverbEnabled: v,
+                        ...(v && reverbMix <= 0.01 ? { reverbMix: 0.36 } : {}),
+                      })
+                    }
                     testId="toggle-reverb-btn"
                   />
                 </div>
@@ -639,23 +795,37 @@ export const DspVibePopover: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     {(
                       [
-                        { id: 'room', label: 'Room' },
-                        { id: 'hall', label: 'Hall' },
-                        { id: 'plate', label: 'Plate' },
-                        { id: 'cathedral', label: 'Cathedral' },
-                      ] as Array<{ id: ReverbSpacePreset; label: string }>
+                        { id: 'room', label: 'Room', decay: '0.86s' },
+                        { id: 'hall', label: 'Hall', decay: '2.25s' },
+                        { id: 'plate', label: 'Plate', decay: '1.72s' },
+                        { id: 'cathedral', label: 'Cathedral', decay: '3.85s' },
+                      ] as Array<{ id: ReverbSpacePreset; label: string; decay: string }>
                     ).map((sp) => (
                       <button
                         key={sp.id}
                         type="button"
-                        onClick={() => updateDsp({ reverbEnabled: true, reverbPreset: sp.id })}
-                        className={`px-4 py-1.5 rounded-full text-xs font-bold border transition ${
+                        data-testid={`reverb-space-${sp.id}`}
+                        onClick={() =>
+                          updateDsp({
+                            reverbEnabled: true,
+                            reverbPreset: sp.id,
+                            ...(reverbMix <= 0.01 ? { reverbMix: 0.36 } : {}),
+                          })
+                        }
+                        className={`px-4 py-1.5 rounded-full text-xs font-bold border transition inline-flex items-center gap-1.5 ${
                           reverbPreset === sp.id
                             ? 'bg-white text-black border-white'
                             : 'bg-transparent border-white/15 text-zinc-300 hover:text-white'
                         }`}
                       >
-                        {sp.label}
+                        <span>{sp.label}</span>
+                        <span
+                          className={`text-[10px] font-mono-dsp ${
+                            reverbPreset === sp.id ? 'text-black/65' : 'text-zinc-500'
+                          }`}
+                        >
+                          {sp.decay}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -682,13 +852,22 @@ export const DspVibePopover: React.FC = () => {
                     <div>
                       <div className="text-sm font-bold text-white">Delay</div>
                       <div className="text-xs text-zinc-400">
-                        Echo the sound with a repeating delay
+                        {tx(
+                          language,
+                          'Hiệu ứng vang vọng lặp lại theo nhịp không gian',
+                          'Echo the sound with a repeating delay'
+                        )}
                       </div>
                     </div>
                   </div>
                   <StudioToggle
                     checked={delayEnabled}
-                    onChange={(v) => updateDsp({ delayEnabled: v })}
+                    onChange={(v) =>
+                      updateDsp({
+                        delayEnabled: v,
+                        ...(v && delayMix <= 0.01 ? { delayMix: 0.23 } : {}),
+                      })
+                    }
                     testId="toggle-delay-btn"
                   />
                 </div>

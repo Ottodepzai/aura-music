@@ -9,6 +9,9 @@ export function getGlobalAudioEngine(): DualDeckAudioEngine | null {
 
 export function setGlobalAudioEngine(engine: DualDeckAudioEngine | null): void {
   singletonEngine = engine;
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __auramixEngine?: DualDeckAudioEngine | null }).__auramixEngine = engine;
+  }
 }
 
 let customOfflineResolver: ((track: Track) => Promise<string | null>) | null = null;

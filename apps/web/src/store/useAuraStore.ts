@@ -364,19 +364,48 @@ const DEFAULT_DSP_STATE: DspState = {
   },
 };
 
+function loadSavedCustomEqBands(): number[] {
+  if (typeof window === 'undefined') return [...EQ_PRESETS.Flat];
+  try {
+    const raw = window.localStorage.getItem('auramix.customEqBands');
+    if (!raw) return [...EQ_PRESETS.Flat];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length === 10) {
+      return parsed.map((v) => (Number.isFinite(Number(v)) ? Math.max(-12, Math.min(12, Number(v))) : 0));
+    }
+  } catch {
+    // ignore
+  }
+  return [...EQ_PRESETS.Flat];
+}
+
+function saveCustomEqBands(bands: number[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem('auramix.customEqBands', JSON.stringify(bands));
+  } catch {
+    // ignore
+  }
+}
+
 function loadInitialDspState(): DspState {
   if (typeof window === 'undefined') return DEFAULT_DSP_STATE;
   try {
     const raw = window.localStorage.getItem('auramix.dspState');
     if (!raw) return DEFAULT_DSP_STATE;
     const parsed = JSON.parse(raw) as Partial<DspState>;
+    const loadedBands =
+      Array.isArray(parsed.eqBands) && parsed.eqBands.length === 10
+        ? parsed.eqBands.map((v) =>
+            Number.isFinite(Number(v)) ? Math.max(-12, Math.min(12, Number(v))) : 0
+          )
+        : [...DEFAULT_DSP_STATE.eqBands];
     return {
       ...DEFAULT_DSP_STATE,
       ...parsed,
-      eqBands:
-        Array.isArray(parsed.eqBands) && parsed.eqBands.length === 10
-          ? parsed.eqBands
-          : [...DEFAULT_DSP_STATE.eqBands],
+      // Always boot with Web Audio DSP graph active so Equalizer, Reverb, 8D & Transitions work
+      directAudioFallback: false,
+      eqBands: loadedBands,
       ambient: {
         ...DEFAULT_DSP_STATE.ambient,
         ...(parsed.ambient ?? {}),
@@ -1551,17 +1580,42 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   },
 
   setEqPreset: (preset) => {
-    const bands = [...(EQ_PRESETS[preset] ?? EQ_PRESETS.Flat)];
-    const nextDsp: DspState = { ...get().dsp, eqPreset: preset, eqBands: bands };
+    const curDsp = get().dsp;
+    let bands: number[];
+    if (preset === 'Custom') {
+      const savedCustom = loadSavedCustomEqBands();
+      const hasNonZeroSaved = savedCustom.some((v) => Math.abs(v) > 0.01);
+      const hasNonZeroCurrent = curDsp.eqBands.some((v) => Math.abs(v) > 0.01);
+      bands = hasNonZeroSaved
+        ? savedCustom
+        : hasNonZeroCurrent
+          ? [...curDsp.eqBands]
+          : [...EQ_PRESETS.Flat];
+    } else {
+      bands = [...(EQ_PRESETS[preset] ?? EQ_PRESETS.Flat)];
+    }
+    const nextDsp: DspState = {
+      ...curDsp,
+      eqEnabled: true,
+      eqPreset: preset,
+      eqBands: bands,
+    };
     saveDspStateToStorage(nextDsp);
     set({ dsp: nextDsp });
     audioBridge?.syncDsp(nextDsp);
   },
 
   setEqBand: (index, gainDb) => {
-    const bands = [...get().dsp.eqBands];
+    const curDsp = get().dsp;
+    const bands = [...curDsp.eqBands];
     bands[index] = Math.max(-12, Math.min(12, gainDb));
-    const nextDsp: DspState = { ...get().dsp, eqPreset: 'Custom', eqBands: bands };
+    saveCustomEqBands(bands);
+    const nextDsp: DspState = {
+      ...curDsp,
+      eqEnabled: true,
+      eqPreset: 'Custom',
+      eqBands: bands,
+    };
     saveDspStateToStorage(nextDsp);
     set({ dsp: nextDsp });
     audioBridge?.syncDsp(nextDsp);

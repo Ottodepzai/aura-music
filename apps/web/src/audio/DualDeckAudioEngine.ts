@@ -255,7 +255,9 @@ export class DualDeckAudioEngine {
   private masterEqNodes: BiquadFilterNode[] = [];
   private lastMasterEqOut: AudioNode | null = null;
   private postReverbDryGain: GainNode | null = null;
+  private masterReverbSend: GainNode | null = null;
   private masterReverbConvolver: ConvolverNode | null = null;
+  private masterRevHp: BiquadFilterNode | null = null;
   private masterRevLp: BiquadFilterNode | null = null;
   private masterReverbConnected = false;
   private masterReverbWet: GainNode | null = null;
@@ -284,6 +286,9 @@ export class DualDeckAudioEngine {
   private safetyLimiter: DynamicsCompressorNode | null = null;
   private masterVolumeGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private spectrumAnalyser: AnalyserNode | null = null;
+  private spectrumBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
+  private tenBandLevels: Float32Array = new Float32Array(10);
   private ambientEngine: AmbientNoiseEngine | null = null;
   private fftData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(128));
   private meterTimeBuf: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
@@ -600,9 +605,21 @@ export class DualDeckAudioEngine {
       let prevEqNode: AudioNode = this.preampGain;
       this.masterEqNodes = EQ_FREQUENCIES.map((freq, idx) => {
         const f = ctx.createBiquadFilter();
-        f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
-        f.frequency.value = freq;
-        f.Q.value = idx === 0 || idx === EQ_FREQUENCIES.length - 1 ? 0.707 : 1.1;
+        if (idx === 0) {
+          // Sub-bass lowshelf centered at 48 Hz so the 31 Hz slider lifts 28-60 Hz sub & kick weight audibly
+          f.type = 'lowshelf';
+          f.frequency.value = 48;
+          f.Q.value = 0.707;
+        } else if (idx === EQ_FREQUENCIES.length - 1) {
+          // Air highshelf centered at 13.2 kHz so the 16 kHz slider adds unmistakable silky brilliance
+          f.type = 'highshelf';
+          f.frequency.value = 13200;
+          f.Q.value = 0.707;
+        } else {
+          f.type = 'peaking';
+          f.frequency.value = freq;
+          f.Q.value = 1.05;
+        }
         f.gain.value = 0;
         prevEqNode.connect(f);
         prevEqNode = f;
@@ -617,22 +634,30 @@ export class DualDeckAudioEngine {
       this.postReverbDryGain.connect(postReverbBus);
 
       // Master 4-Space Studio Reverb Convolver (Room / Hall / Plate / Cathedral) — LAZILY connected!
-      this.masterReverbConvolver = ctx.createConvolver();
-      this.masterReverbConvolver.normalize = true;
-      this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, 'hall');
-      this.activeReverbSpace = 'hall';
-      const masterRevHp = ctx.createBiquadFilter();
-      masterRevHp.type = 'highpass';
-      masterRevHp.frequency.value = 135;
-      masterRevHp.Q.value = 0.707;
+      // NOTE: Per W3C Web Audio spec, ConvolverNode.buffer can only be assigned ONCE per ConvolverNode
+      // instance, so switching spaces instantiates a fresh ConvolverNode via swapMasterReverbConvolver().
+      this.masterReverbSend = ctx.createGain();
+      this.masterReverbSend.gain.value = 1.0;
+      this.masterRevHp = ctx.createBiquadFilter();
+      this.masterRevHp.type = 'highpass';
+      this.masterRevHp.frequency.value = 125;
+      this.masterRevHp.Q.value = 0.707;
       this.masterRevLp = ctx.createBiquadFilter();
       this.masterRevLp.type = 'lowpass';
-      this.masterRevLp.frequency.value = 2650;
+      this.masterRevLp.frequency.value = 3800;
       this.masterRevLp.Q.value = 0.707;
       this.masterReverbWet = ctx.createGain();
       this.masterReverbWet.gain.value = 0;
-      this.masterReverbConvolver.connect(masterRevHp);
-      masterRevHp.connect(this.masterRevLp);
+
+      const initialSpace: ReverbSpacePreset = this.currentDsp?.reverbPreset ?? 'hall';
+      this.masterReverbConvolver = ctx.createConvolver();
+      this.masterReverbConvolver.normalize = true;
+      this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, initialSpace);
+      this.activeReverbSpace = initialSpace;
+
+      this.masterReverbSend.connect(this.masterReverbConvolver);
+      this.masterReverbConvolver.connect(this.masterRevHp);
+      this.masterRevHp.connect(this.masterRevLp);
       this.masterRevLp.connect(this.masterReverbWet);
       this.masterReverbWet.connect(postReverbBus);
       this.masterReverbConnected = false;
@@ -761,8 +786,14 @@ export class DualDeckAudioEngine {
       this.analyser.smoothingTimeConstant = 0.82;
       this.fftData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
 
+      this.spectrumAnalyser = ctx.createAnalyser();
+      this.spectrumAnalyser.fftSize = 2048;
+      this.spectrumAnalyser.smoothingTimeConstant = 0.76;
+      this.spectrumBins = new Uint8Array(new ArrayBuffer(this.spectrumAnalyser.frequencyBinCount));
+
       preLimiterBus.connect(this.safetyLimiter);
       this.safetyLimiter.connect(this.analyser);
+      this.safetyLimiter.connect(this.spectrumAnalyser);
       this.analyser.connect(this.masterVolumeGain);
 
       this.ambientEngine = new AmbientNoiseEngine(ctx, preLimiterBus);
@@ -779,6 +810,58 @@ export class DualDeckAudioEngine {
     return Promise.resolve();
   }
 
+  private swapMasterReverbConvolver(ctx: AudioContext, targetSpace: ReverbSpacePreset): void {
+    if (!this.masterRevHp || !this.masterReverbSend) return;
+    if (this.masterReverbConvolver && this.activeReverbSpace === targetSpace) return;
+
+    const prevConvolver = this.masterReverbConvolver;
+    if (prevConvolver) {
+      try {
+        this.masterReverbSend.disconnect(prevConvolver);
+      } catch {
+        try {
+          this.masterReverbSend.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const nextConvolver = ctx.createConvolver();
+    nextConvolver.normalize = true;
+    nextConvolver.buffer = this.getOrCreateReverbSpaceBuffer(ctx, targetSpace);
+    nextConvolver.connect(this.masterRevHp);
+    this.masterReverbSend.connect(nextConvolver);
+
+    this.masterReverbConvolver = nextConvolver;
+    this.activeReverbSpace = targetSpace;
+
+    // Allow old convolver's remaining reflection energy to decay smoothly before GC disconnect
+    if (prevConvolver) {
+      setTimeout(() => {
+        try {
+          prevConvolver.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 450);
+    }
+  }
+
+  private getReverbSpaceGainComp(space: ReverbSpacePreset): number {
+    // Compensates ConvolverNode.normalize = true equal-energy scaling on longer impulse buffers
+    switch (space) {
+      case 'room':
+        return 1.06;
+      case 'plate':
+        return 1.20;
+      case 'hall':
+        return 1.28;
+      case 'cathedral':
+        return 1.50;
+    }
+  }
+
   private getOrCreateReverbSpaceBuffer(
     ctx: AudioContext,
     space: ReverbSpacePreset
@@ -787,26 +870,66 @@ export class DualDeckAudioEngine {
     if (cached) return cached;
     const spec =
       space === 'room'
-        ? { dur: 0.78, decay: 3.9 }
+        ? {
+            dur: 0.86,
+            decay: 3.7,
+            preDelayMs: 8,
+            attackSec: 0.014,
+            lpHz: 5200,
+            diffusion: 0.60,
+            earlyTapsMs: [11, 18, 27, 39],
+          }
         : space === 'plate'
-          ? { dur: 1.48, decay: 2.35 }
+          ? {
+              dur: 1.72,
+              decay: 2.25,
+              preDelayMs: 3,
+              attackSec: 0.010,
+              lpHz: 6800,
+              diffusion: 0.66,
+              earlyTapsMs: [6, 13, 21, 31],
+            }
           : space === 'cathedral'
-            ? { dur: 3.1, decay: 1.95 }
-            : { dur: 1.95, decay: 2.7 };
-    const buf = this.createSilkyDampedImpulse(ctx, spec.dur, spec.decay);
+            ? {
+                dur: 3.85,
+                decay: 1.82,
+                preDelayMs: 38,
+                attackSec: 0.085,
+                lpHz: 3900,
+                diffusion: 0.65,
+                earlyTapsMs: [44, 67, 96, 134],
+              }
+            : {
+                dur: 2.25,
+                decay: 2.55,
+                preDelayMs: 22,
+                attackSec: 0.048,
+                lpHz: 4300,
+                diffusion: 0.63,
+                earlyTapsMs: [26, 41, 58, 79],
+              };
+    const buf = this.createSilkyDampedImpulse(ctx, spec.dur, spec.decay, spec);
     this.reverbImpulseCache[space] = buf;
     return buf;
   }
 
   /**
-   * Generates a Schroeder all-pass diffused, 3200Hz/2400Hz-damped stereo impulse response:
+   * Generates a Schroeder all-pass diffused, damped stereo impulse response:
+   *  - Authentic pre-delay + discrete stereo-decorrelated early reflections for spatial realism
    *  - 4 cascaded Schroeder all-pass diffusers eliminate random-noise comb-filter grain (`rè rè`)
-   *  - Low-passed at 3200 Hz & 2500 Hz + high-passed at 120 Hz for pure warm velvet decay
+   *  - Space-tailored low-pass damping + 120 Hz bass cut for pure warm velvet decay
    */
   private createSilkyDampedImpulse(
     ctx: AudioContext,
     durationSec: number,
-    decay: number
+    decay: number,
+    opts?: {
+      preDelayMs?: number;
+      attackSec?: number;
+      lpHz?: number;
+      diffusion?: number;
+      earlyTapsMs?: number[];
+    }
   ): AudioBuffer {
     const sr = ctx.sampleRate;
     const len = Math.floor(sr * durationSec);
@@ -825,31 +948,49 @@ export class DualDeckAudioEngine {
       return seedR / 2147483648 - 1;
     };
 
-    const attackSec = 0.05;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      const attack = Math.min(1, t / attackSec);
-      const env = attack * Math.pow(1 - i / len, decay);
+    const preDelaySamples = Math.min(len - 1, Math.max(0, Math.floor(((opts?.preDelayMs ?? 0) / 1000) * sr)));
+    const tailLen = Math.max(1, len - preDelaySamples);
+    const attackSec = opts?.attackSec ?? 0.045;
+
+    for (let i = preDelaySamples; i < len; i++) {
+      const localIdx = i - preDelaySamples;
+      const t = localIdx / sr;
+      const attack = Math.min(1, t / Math.max(0.004, attackSec));
+      const env = attack * Math.pow(1 - localIdx / tailLen, decay);
       L[i] = nextRandL() * env;
       R[i] = nextRandR() * env;
     }
 
+    // Discrete early architectural reflections (stereo-decorrelated L/R wall taps)
+    if (opts?.earlyTapsMs) {
+      opts.earlyTapsMs.forEach((tapMs, idx) => {
+        const gain = 0.42 * Math.pow(0.76, idx);
+        const sL = Math.floor((tapMs / 1000) * sr);
+        const sR = Math.floor(((tapMs + (idx % 2 === 0 ? 2.3 : -1.9)) / 1000) * sr);
+        if (sL >= 0 && sL < len) L[sL] = (L[sL] ?? 0) + (idx % 2 === 0 ? gain : -gain * 0.9);
+        if (sR >= 0 && sR < len) R[sR] = (R[sR] ?? 0) + (idx % 2 === 0 ? -gain * 0.9 : gain);
+      });
+    }
+
     // 4-stage Schroeder all-pass diffusion per channel -> dense, grain-free modal tail
     const scale = sr / 48000;
+    const diffG = opts?.diffusion ?? 0.62;
     for (const d of [227, 347, 461, 577]) {
-      applyOfflineSchroederAllpass(L, Math.round(d * scale), 0.62);
+      applyOfflineSchroederAllpass(L, Math.round(d * scale), diffG);
     }
     for (const d of [239, 359, 479, 593]) {
-      applyOfflineSchroederAllpass(R, Math.round(d * scale), 0.62);
+      applyOfflineSchroederAllpass(R, Math.round(d * scale), diffG);
     }
 
-    // Damped 3200 Hz + 2500 Hz low-pass cascade + 120 Hz bass cut
-    applyOfflineBiquad(L, 'lowpass', 3200, sr, 0.7071);
-    applyOfflineBiquad(L, 'lowpass', 2500, sr, 0.7071);
+    // Space-voicing low-pass damping + 120 Hz bass cut
+    const lpPrimary = opts?.lpHz ?? 3200;
+    const lpSecondary = Math.min(8200, Math.round(lpPrimary * 1.18));
+    applyOfflineBiquad(L, 'lowpass', lpSecondary, sr, 0.7071);
+    applyOfflineBiquad(L, 'lowpass', lpPrimary, sr, 0.7071);
     applyOfflineBiquad(L, 'highpass', 120, sr, 0.7071);
 
-    applyOfflineBiquad(R, 'lowpass', 3200, sr, 0.7071);
-    applyOfflineBiquad(R, 'lowpass', 2500, sr, 0.7071);
+    applyOfflineBiquad(R, 'lowpass', lpSecondary, sr, 0.7071);
+    applyOfflineBiquad(R, 'lowpass', lpPrimary, sr, 0.7071);
     applyOfflineBiquad(R, 'highpass', 120, sr, 0.7071);
 
     const tailSamples = Math.min(len, Math.floor(sr * 0.04));
@@ -1799,66 +1940,102 @@ export class DualDeckAudioEngine {
     const now = this.ctx.currentTime;
 
     const k = Math.max(0, Math.min(1, dsp.karaokeLevel));
-    this.dryGain?.gain.setTargetAtTime(1 - k, now, 0.04);
-    this.karaokeWetGain?.gain.setTargetAtTime(k, now, 0.04);
+    if (this.dryGain) {
+      holdParam(this.dryGain.gain, now);
+      this.dryGain.gain.setTargetAtTime(1 - k, now, 0.035);
+    }
+    if (this.karaokeWetGain) {
+      holdParam(this.karaokeWetGain.gain, now);
+      this.karaokeWetGain.gain.setTargetAtTime(k, now, 0.035);
+    }
 
-    // 1. Preamp + 10-Band EQ + Headphone AutoEq Compensation
+    // 1. Preamp + 10-Band EQ + Headphone AutoEq Compensation (with anti-ducking headroom guard)
     const eqActive = dsp.eqEnabled !== false;
-    const preampDb = eqActive ? Math.max(-12, Math.min(12, dsp.preampDb ?? 0)) : 0;
-    const preampLinear = Math.pow(10, preampDb / 20);
-    this.preampGain?.gain.setTargetAtTime(preampLinear, now, 0.04);
+    const rawPreampDb = eqActive ? Math.max(-12, Math.min(12, dsp.preampDb ?? 0)) : 0;
 
     const autoEqKey: AutoEqHeadphoneId = dsp.autoEqProfile ?? 'none';
     const autoEqOffsets = AUTOEQ_HEADPHONE_CURVES[autoEqKey]?.gains ?? AUTOEQ_HEADPHONE_CURVES.none.gains;
+
+    let maxPositiveBandBoostDb = 0;
+    const targetBandGainsDb: number[] = [];
 
     this.masterEqNodes.forEach((node, i) => {
       const userDb = eqActive ? (dsp.eqBands[i] ?? 0) : 0;
       const autoDb = eqActive ? (autoEqOffsets[i] ?? 0) : 0;
       const totalDb = Math.max(-15, Math.min(15, userDb + autoDb));
-      node.gain.setTargetAtTime(totalDb, now, 0.04);
+      if (totalDb > maxPositiveBandBoostDb) maxPositiveBandBoostDb = totalDb;
+      targetBandGainsDb.push(totalDb);
+      holdParam(node.gain, now);
+      node.gain.setTargetAtTime(totalDb, now, 0.024);
     });
+
+    // Gentle headroom trim only when extreme positive EQ + preamp would slam the limiter (> +6 dB)
+    const combinedPeakDb = rawPreampDb + maxPositiveBandBoostDb * 0.65;
+    const headroomTrimDb = combinedPeakDb > 6.0 ? (combinedPeakDb - 6.0) * 0.48 : 0;
+    const effectivePreampDb = rawPreampDb - headroomTrimDb;
+    const preampLinear = Math.pow(10, effectivePreampDb / 20);
+    if (this.preampGain) {
+      holdParam(this.preampGain.gain, now);
+      this.preampGain.gain.setTargetAtTime(preampLinear, now, 0.024);
+    }
 
     // 2. Master 4-Space Studio Reverb (Room / Hall / Plate / Cathedral + Slowed+Reverb)
     const reverbOn = Boolean(dsp.reverbEnabled || dsp.slowedReverb);
     const targetSpace: ReverbSpacePreset = dsp.reverbPreset ?? 'hall';
-    if (
-      reverbOn &&
-      this.masterReverbConvolver &&
-      targetSpace !== this.activeReverbSpace
-    ) {
-      this.masterReverbConvolver.buffer = this.getOrCreateReverbSpaceBuffer(this.ctx, targetSpace);
-      this.activeReverbSpace = targetSpace;
+    if (reverbOn && targetSpace !== this.activeReverbSpace) {
+      try {
+        this.swapMasterReverbConvolver(this.ctx, targetSpace);
+      } catch {
+        // Fallback smoothly if audio graph busy
+      }
     }
     if (this.masterRevLp) {
       const lpHz =
         targetSpace === 'plate'
-          ? 4100
+          ? 6000
           : targetSpace === 'room'
-            ? 2950
+            ? 4600
             : targetSpace === 'cathedral'
-              ? 2350
-              : 2650;
-      this.masterRevLp.frequency.setTargetAtTime(lpHz, now, 0.05);
+              ? 3400
+              : 3800;
+      holdParam(this.masterRevLp.frequency, now);
+      this.masterRevLp.frequency.setTargetAtTime(lpHz, now, 0.04);
     }
 
-    if (this.lastMasterEqOut && this.masterReverbConvolver) {
+    if (this.lastMasterEqOut && this.masterReverbSend) {
       if (reverbOn && !this.masterReverbConnected) {
-        this.lastMasterEqOut.connect(this.masterReverbConvolver);
+        this.lastMasterEqOut.connect(this.masterReverbSend);
         this.masterReverbConnected = true;
       } else if (!reverbOn && this.masterReverbConnected) {
         try {
-          this.lastMasterEqOut.disconnect(this.masterReverbConvolver);
+          this.lastMasterEqOut.disconnect(this.masterReverbSend);
         } catch {
           // ignore
         }
         this.masterReverbConnected = false;
       }
     }
-    const rawRevMix = dsp.reverbEnabled ? Math.max(0, Math.min(1, dsp.reverbMix ?? 0.35)) : dsp.slowedReverb ? 0.45 : 0;
-    const safeRevWet = reverbOn ? rawRevMix * 0.34 : 0;
-    const revDryTrim = reverbOn ? 1 - rawRevMix * 0.14 : 1;
-    this.masterReverbWet?.gain.setTargetAtTime(safeRevWet, now, 0.08);
-    this.postReverbDryGain?.gain.setTargetAtTime(revDryTrim, now, 0.08);
+
+    const userRevMix = Math.max(0, Math.min(1, dsp.reverbMix ?? 0.35));
+    const rawRevMix = dsp.reverbEnabled
+      ? dsp.slowedReverb
+        ? Math.max(userRevMix, 0.42)
+        : userRevMix
+      : dsp.slowedReverb
+        ? 0.45
+        : 0;
+    const spaceComp = this.getReverbSpaceGainComp(this.activeReverbSpace);
+    const safeRevWet = reverbOn ? Math.sin(rawRevMix * (Math.PI / 2)) * 0.68 * spaceComp : 0;
+    const revDryTrim = reverbOn ? Math.max(0.36, 1 - 0.62 * Math.pow(rawRevMix, 1.35)) : 1;
+
+    if (this.masterReverbWet) {
+      holdParam(this.masterReverbWet.gain, now);
+      this.masterReverbWet.gain.setTargetAtTime(safeRevWet, now, 0.045);
+    }
+    if (this.postReverbDryGain) {
+      holdParam(this.postReverbDryGain.gain, now);
+      this.postReverbDryGain.gain.setTargetAtTime(revDryTrim, now, 0.045);
+    }
 
     // 3. Master Studio Delay (Slapback / Quarter / Dub — lazily connected!)
     const delayOn = Boolean(dsp.delayEnabled);
@@ -1877,14 +2054,32 @@ export class DualDeckAudioEngine {
     }
     const delaySec = Math.max(0.04, Math.min(1.2, (dsp.delayTimeMs ?? 400) / 1000));
     const isDubDelay = (dsp.delayPreset ?? 'quarter') === 'dub';
-    this.masterDelayL?.delayTime.setTargetAtTime(delaySec, now, 0.04);
-    this.masterDelayR?.delayTime.setTargetAtTime(isDubDelay ? delaySec * 0.75 : delaySec, now, 0.04);
+    if (this.masterDelayL) {
+      holdParam(this.masterDelayL.delayTime, now);
+      this.masterDelayL.delayTime.setTargetAtTime(delaySec, now, 0.035);
+    }
+    if (this.masterDelayR) {
+      holdParam(this.masterDelayR.delayTime, now);
+      this.masterDelayR.delayTime.setTargetAtTime(isDubDelay ? delaySec * 0.75 : delaySec, now, 0.035);
+    }
     const delayFb = Math.max(0, Math.min(0.82, dsp.delayFeedback ?? 0.45));
-    this.masterDelayFbL?.gain.setTargetAtTime(delayFb, now, 0.04);
-    this.masterDelayFbR?.gain.setTargetAtTime(delayFb, now, 0.04);
+    if (this.masterDelayFbL) {
+      holdParam(this.masterDelayFbL.gain, now);
+      this.masterDelayFbL.gain.setTargetAtTime(delayFb, now, 0.035);
+    }
+    if (this.masterDelayFbR) {
+      holdParam(this.masterDelayFbR.gain, now);
+      this.masterDelayFbR.gain.setTargetAtTime(delayFb, now, 0.035);
+    }
     const delayMix = delayOn ? Math.max(0, Math.min(0.8, dsp.delayMix ?? 0.23)) : 0;
-    this.masterDelaySend?.gain.setTargetAtTime(delayOn ? 1 : 0, now, 0.04);
-    this.masterDelayWet?.gain.setTargetAtTime(delayMix * 0.56, now, 0.05);
+    if (this.masterDelaySend) {
+      holdParam(this.masterDelaySend.gain, now);
+      this.masterDelaySend.gain.setTargetAtTime(delayOn ? 1 : 0, now, 0.035);
+    }
+    if (this.masterDelayWet) {
+      holdParam(this.masterDelayWet.gain, now);
+      this.masterDelayWet.gain.setTargetAtTime(delayMix * 0.62, now, 0.04);
+    }
 
     if (!this.transitionInProgress) {
       if (this.deckA) this.applyBaseSpeedToElement(this.deckA.audio);
@@ -2721,6 +2916,70 @@ export class DualDeckAudioEngine {
     if (!this.analyser) return this.fftData;
     this.analyser.getByteFrequencyData(this.fftData);
     return this.fftData;
+  }
+
+  /**
+   * High-resolution 10-band post-DSP spectrum (0..1 per ISO octave band: 31Hz..16kHz).
+   * Only runs FFT when called (e.g. while Equalizer modal is open).
+   */
+  public getTenBandSpectrum(): Float32Array {
+    if (!this.spectrumAnalyser || !this.ctx) {
+      this.tenBandLevels.fill(0);
+      return this.tenBandLevels;
+    }
+    this.spectrumAnalyser.getByteFrequencyData(this.spectrumBins);
+    const sr = this.ctx.sampleRate || 48000;
+    const binHz = sr / this.spectrumAnalyser.fftSize;
+    const nBins = this.spectrumBins.length;
+
+    for (let i = 0; i < EQ_FREQUENCIES.length; i++) {
+      const center = EQ_FREQUENCIES[i]!;
+      const loHz = i === 0 ? 20 : center * 0.707;
+      const hiHz = i === EQ_FREQUENCIES.length - 1 ? 20000 : center * 1.414;
+      const b0 = Math.max(1, Math.min(nBins - 1, Math.floor(loHz / binHz)));
+      const b1 = Math.max(b0, Math.min(nBins - 1, Math.ceil(hiHz / binHz)));
+      let sum = 0;
+      let count = 0;
+      for (let b = b0; b <= b1; b++) {
+        sum += this.spectrumBins[b] ?? 0;
+        count++;
+      }
+      this.tenBandLevels[i] = count > 0 ? sum / (count * 255) : 0;
+    }
+    return this.tenBandLevels;
+  }
+
+  /**
+   * Returns live Web Audio DSP node state & real-time post-DSP band energies for diagnostics & UI metering.
+   */
+  public getDspDiagnostics(): {
+    ctxState: string;
+    directMode: boolean;
+    preampGain: number;
+    eqBandGainsDb: number[];
+    reverbConnected: boolean;
+    activeReverbSpace: ReverbSpacePreset;
+    reverbBufferDurationSec: number;
+    reverbWetGain: number;
+    reverbDryGain: number;
+    reverbLpHz: number;
+    delayConnected: boolean;
+    delayWetGain: number;
+  } {
+    return {
+      ctxState: this.ctx?.state ?? 'uninitialized',
+      directMode: this.isDirectMode(),
+      preampGain: this.preampGain?.gain.value ?? 1,
+      eqBandGainsDb: this.masterEqNodes.map((n) => Number(n.gain.value.toFixed(2))),
+      reverbConnected: this.masterReverbConnected,
+      activeReverbSpace: this.activeReverbSpace,
+      reverbBufferDurationSec: Number((this.masterReverbConvolver?.buffer?.duration ?? 0).toFixed(2)),
+      reverbWetGain: Number((this.masterReverbWet?.gain.value ?? 0).toFixed(4)),
+      reverbDryGain: Number((this.postReverbDryGain?.gain.value ?? 1).toFixed(4)),
+      reverbLpHz: Math.round(this.masterRevLp?.frequency.value ?? 0),
+      delayConnected: this.masterDelayConnected,
+      delayWetGain: Number((this.masterDelayWet?.gain.value ?? 0).toFixed(4)),
+    };
   }
 
   public getBassEnergy(): number {
