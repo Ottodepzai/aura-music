@@ -1,5 +1,6 @@
 import type { LyricsPayload, Track, TrackAnalysis } from '@auramix/shared';
 import { openDB, type IDBPDatabase } from 'idb';
+import { profileKey } from './profile';
 
 interface VaultTrackRecord {
   id: string;
@@ -30,7 +31,7 @@ const activeObjectUrls = new Map<string, string>();
 
 function getVaultDb(): Promise<IDBPDatabase<AuraVaultSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<AuraVaultSchema>('auramix-offline-vault-v1', 1, {
+    dbPromise = openDB<AuraVaultSchema>(profileKey('auramix-offline-vault-v1'), 1, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('tracks')) {
           db.createObjectStore('tracks', { keyPath: 'id' });
@@ -45,7 +46,7 @@ function getVaultDb(): Promise<IDBPDatabase<AuraVaultSchema>> {
 }
 
 function opfsFileName(id: string): string {
-  return `track_${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.bin`;
+  return profileKey(`track_${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.bin`);
 }
 
 async function writeOpfsAudio(id: string, blob: Blob): Promise<boolean> {

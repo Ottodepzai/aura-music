@@ -159,6 +159,7 @@ export interface LyricLine {
 
 export interface LyricsPayload {
   trackId: string;
+  customLrc?: string;
   syncType: 'syllable' | 'line' | 'plain' | 'instrumental';
   source: string;
   lines: LyricLine[];

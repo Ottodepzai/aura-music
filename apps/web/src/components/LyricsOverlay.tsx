@@ -1,5 +1,7 @@
 import {
   ALCHEMY_RECIPE_META,
+  findActiveLyricLine,
+  formatLrcTimestamp,
   transitionGuardFloor,
   type ClickMixStyle,
   type LyricsPayload,
@@ -22,6 +24,7 @@ import {
   MicOff,
   Minimize2,
   Pause,
+  PencilLine,
   Play,
   Repeat,
   Repeat1,
@@ -38,6 +41,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { getOfflineLyricsIfSaved } from '../storage/offlineVault';
+import { profileStorage } from '../storage/profile';
 import { useAuraStore } from '../store/useAuraStore';
 import { extractFourDominantColors, type RgbVec3 } from '../utils/colorExtractor';
 import { tx } from '../utils/i18n';
@@ -45,6 +49,7 @@ import { exportShareLyricCard } from '../utils/lyricCardExporter';
 import { clampAccentForObsidian, pickMostVibrantPair } from '../utils/themeEngine';
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
+import { LyricStudio } from './LyricStudio';
 import { WebGLFluidBackground } from './WebGLFluidBackground';
 
 type StageMode = 'cover_flow' | 'full_lyrics';
@@ -201,7 +206,11 @@ export const LyricsOverlay: React.FC = () => {
   );
   const [useFluidShader, setUseFluidShader] = useState(false);
   const [clockDate, setClockDate] = useState(() => new Date());
-  const [lyrics, setLyrics] = useState<LyricsPayload | null>(null);
+  const lyricsId = currentTrack?.streamId || currentTrack?.id || '';
+  const [loadedLyrics, setLyrics] = useState<LyricsPayload | null>(null);
+  const lyrics = loadedLyrics?.trackId === lyricsId ? loadedLyrics : null;
+  const [studioTrack, setStudioTrack] = useState<string | null>(null);
+  const [reloadLyrics, setReloadLyrics] = useState(0);
   const [activeLineIdx, setActiveLineIdx] = useState<number>(-1);
   const [palette, setPalette] = useState<[RgbVec3, RgbVec3, RgbVec3, RgbVec3]>([
     [0.9, 0.72, 0.34],
@@ -240,13 +249,15 @@ export const LyricsOverlay: React.FC = () => {
     if (!lyricsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        setLyricsOpen(false);
+        if (studioTrack) setStudioTrack(null);
+        else setLyricsOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lyricsOpen, setLyricsOpen]);
+  }, [lyricsOpen, setLyricsOpen, studioTrack]);
 
   // Live clock update (every 10s so HH:MM stays exact with zero overhead)
   useEffect(() => {
@@ -269,41 +280,47 @@ export const LyricsOverlay: React.FC = () => {
       setCoverRgbB(clampAccentForObsidian(sec, [116, 146, 214]));
     });
 
+    return () => { cancelled = true; };
+  }, [currentTrack?.id, currentTrack?.coverUrl]);
+
+  useEffect(() => {
+    if (!lyricsOpen || !currentTrack) return;
+    const track = currentTrack;
+    const controller = new AbortController();
+    setActiveLineIdx(-1);
+    setSelectedLineIndices(new Set());
+    setLyrics(null);
+    const offset = Number(profileStorage.getItem(`auramix.lyricsOffset.${lyricsId}`));
+    setLyricsOffsetSec(Number.isFinite(offset) ? offset : 0);
     const loadLyrics = async () => {
-      const offline = await getOfflineLyricsIfSaved(currentTrack.id);
-      if (offline && !cancelled) {
-        setLyrics(offline);
-        setActiveLineIdx(-1);
-        return;
-      }
       try {
-        const resp = await fetch(
-          `/api/lyrics?id=${encodeURIComponent(currentTrack.streamId)}&title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artist)}&album=${encodeURIComponent(currentTrack.album)}&duration=${currentTrack.duration}`
-        );
-        if (!resp.ok) return;
-        const json = (await resp.json()) as LyricsPayload;
-        if (!cancelled) {
-          setLyrics(json);
-          setActiveLineIdx(-1);
-          setSelectedLineIndices(new Set());
+        const query = new URLSearchParams({
+          id: lyricsId, title: track.title, artist: track.artist, album: track.album, duration: String(track.duration),
+        });
+        const resp = await fetch(`/api/lyrics?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+        if (resp.ok) {
+          const payload = await resp.json() as LyricsPayload;
+          if (!controller.signal.aborted) setLyrics(payload);
+          return;
         }
-      } catch {
-        // Offline safe
-      }
+      } catch { /* Load the saved copy if the source cannot be reached. */ }
+      if (controller.signal.aborted) return;
+      const offline = await getOfflineLyricsIfSaved(track.id).catch(() => null);
+      if (!controller.signal.aborted) setLyrics(offline
+        ? { ...offline, trackId: lyricsId }
+        : { trackId: lyricsId, lines: [], source: 'AuraMix', syncType: 'instrumental' });
     };
 
     void loadLyrics();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTrack?.id, currentTrack?.coverUrl]);
+    return () => controller.abort();
+  }, [lyricsOpen, lyricsId, currentTrack?.title, currentTrack?.duration, reloadLyrics, setLyricsOffsetSec]);
 
   // Auto-translate foreign lyrics into chosen target language (VI / EN) when dual-language mode is active
   useEffect(() => {
     if (
       !lyricsOpen ||
       !showDualLangLyrics ||
-      !lyrics ||
+      !lyrics || lyrics.customLrc ||
       lyrics.syncType === 'instrumental' ||
       lyrics.lines.length === 0
     ) {
@@ -337,7 +354,7 @@ export const LyricsOverlay: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [lyricsOpen, showDualLangLyrics, lyrics?.trackId, lyricsTranslateLang]);
+  }, [lyricsOpen, showDualLangLyrics, lyrics?.trackId, lyrics?.customLrc, lyricsTranslateLang]);
 
   const targetOutgoing = outgoingTrack ?? currentTrack;
   const targetIncoming = incomingTrack ?? queue[0] ?? null;
@@ -358,7 +375,9 @@ export const LyricsOverlay: React.FC = () => {
   // Sync active lyric line (updates React state ONLY when line index changes — ~0.25 Hz!)
   // and runs 60fps word-fill DOM styling ONLY when stageMode === 'full_lyrics'
   useEffect(() => {
-    if (!lyricsOpen || !lyrics || lyrics.lines.length === 0) return;
+    if (!lyricsOpen || !lyrics || !currentTrack || lyrics.lines.length === 0 ||
+        lyrics.syncType === 'plain' || lyrics.syncType === 'instrumental') return;
+    const trackId = currentTrack.id;
 
     let rafId = 0;
     let prevIdx = -2;
@@ -368,22 +387,12 @@ export const LyricsOverlay: React.FC = () => {
       if (document.hidden) return;
 
       const engine = getGlobalAudioEngine();
-      const rawT = engine ? engine.getActiveCurrentTime() : useAuraStore.getState().currentTime;
-      const t = Math.max(0, rawT + useAuraStore.getState().lyricsOffsetSec);
+      const rawT = engine ? engine.getTrackPlaybackTime(trackId) : null;
+      const t = rawT == null ? -1 : rawT + useAuraStore.getState().lyricsOffsetSec;
+      const idx = findActiveLyricLine(lyrics.lines, t);
 
-      let idx = -1;
-      for (let i = 0; i < lyrics.lines.length; i++) {
-        const line = lyrics.lines[i]!;
-        if (t >= line.startTime && t < line.endTime) {
-          idx = i;
-          break;
-        }
-      }
-      if (idx === -1 && lyrics.lines.length > 0 && t >= lyrics.lines[lyrics.lines.length - 1]!.endTime) {
-        idx = lyrics.lines.length - 1;
-      }
-
-      if (idx !== prevIdx) {
+      const lineChanged = idx !== prevIdx;
+      if (lineChanged) {
         prevIdx = idx;
         setActiveLineIdx(idx);
         if (stageMode === 'full_lyrics' && idx !== -1 && !manualYieldRef.current) {
@@ -398,9 +407,11 @@ export const LyricsOverlay: React.FC = () => {
           const dist = idx === -1 ? Math.min(3, i) : Math.abs(i - idx);
 
           if (i === idx) {
-            el.style.opacity = '1';
-            el.style.filter = 'blur(0px)';
-            el.style.transform = 'scale(1.03) translateX(6px)';
+            if (lineChanged) {
+              el.style.opacity = '1';
+              el.style.filter = 'blur(0px)';
+              el.style.transform = 'scale(1.03) translateX(6px)';
+            }
 
             const words = lyrics.lines[i]?.words ?? [];
             const wSpans = wordRefs.current[i] ?? [];
@@ -412,10 +423,10 @@ export const LyricsOverlay: React.FC = () => {
               const pct = Math.max(0, Math.min(100, ((t - word.startTime) / spanDur) * 100));
               span.style.backgroundImage = `linear-gradient(90deg, #ffffff ${pct}%, rgba(255,255,255,0.34) ${pct}%)`;
             }
-          } else {
+          } else if (lineChanged) {
             const isPast = idx !== -1 && i < idx;
-            const blurPx = Math.min(3.6, dist * 1.05);
-            el.style.opacity = isPast ? '0.32' : String(Math.max(0.24, 0.58 - dist * 0.08));
+            const blurPx = Math.min(1.4, dist * 0.45);
+            el.style.opacity = isPast ? '0.45' : String(Math.max(0.4, 0.7 - dist * 0.06));
             el.style.filter = `blur(${blurPx.toFixed(1)}px)`;
             el.style.transform = 'scale(1) translateX(0px)';
           }
@@ -425,7 +436,7 @@ export const LyricsOverlay: React.FC = () => {
 
     rafId = requestAnimationFrame(updateFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [lyricsOpen, lyrics, stageMode]);
+  }, [lyricsOpen, lyrics, stageMode, currentTrack?.id]);
 
   // 120fps Direct-DOM Curved SVG Arc Orb & Bottom Scrubber Loop (zero React re-renders!)
   useEffect(() => {
@@ -634,13 +645,8 @@ export const LyricsOverlay: React.FC = () => {
   };
 
   const handleExportLrcFile = () => {
-    if (!lyrics || lyrics.lines.length === 0) return;
-    const fmt = (sec: number) => {
-      const safe = Math.max(0, sec - lyricsOffsetSec);
-      const mm = Math.floor(safe / 60).toString().padStart(2, '0');
-      const ss = (safe % 60).toFixed(2).padStart(5, '0');
-      return `[${mm}:${ss}]`;
-    };
+    if (!lyrics || lyrics.syncType === 'plain' || lyrics.lines.length === 0) return;
+    const fmt = (sec: number) => formatLrcTimestamp(sec - lyricsOffsetSec);
     const header = [
       `[ti:${currentTrack.title}]`,
       `[ar:${currentTrack.artist}]`,
@@ -867,9 +873,13 @@ export const LyricsOverlay: React.FC = () => {
 
           {stageMode === 'full_lyrics' && (
             <>
+              <button type="button" onClick={() => setStudioTrack(currentTrack.id)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1.5 text-xs font-semibold hover:bg-black/55">
+                <PencilLine size={14} /> {tx(language, 'Chỉnh lời', 'Edit lyrics')}
+              </button>
               <div
-                title="Căn chỉnh độ trễ lời bài hát (±0.25s)"
-                className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/12 text-[10.5px] font-mono-dsp"
+                title={tx(language, 'Dấu + hiển thị lời sớm hơn, dấu − hiển thị muộn hơn', '+ shows lyrics earlier, − shows them later')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/12 text-[10.5px] font-mono-dsp"
               >
                 <button
                   type="button"
@@ -898,8 +908,9 @@ export const LyricsOverlay: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportLrcFile}
+                disabled={!lyrics?.lines.length || lyrics.syncType === 'plain'}
                 title="Tải file lời bài hát (.LRC) về máy"
-                className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xl border border-white/12 text-xs font-semibold text-white transition"
+                className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xl border border-white/12 text-xs font-semibold text-white transition disabled:opacity-40"
               >
                 <FileDown className="w-3.5 h-3.5" />
                 <span>.LRC</span>
@@ -1362,13 +1373,18 @@ export const LyricsOverlay: React.FC = () => {
                 onTouchMove={handleUserScroll}
                 className="flex-1 overflow-y-auto py-[16vh] px-3 sm:px-8 space-y-6 no-scrollbar"
               >
+                {lyrics?.syncType === 'plain' && (
+                  <p className="text-xs text-white/75">
+                    {tx(language, 'Nguồn này chỉ có lời văn bản. Chọn Chỉnh lời để canh theo bản thu đang phát.', 'This source provides plain lyrics. Choose Edit lyrics to sync this recording.')}
+                  </p>
+                )}
                 {!lyrics || lyrics.lines.length === 0 ? (
                   <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center gap-2 text-white/75">
-                    <Disc3 className="w-8 h-8 animate-spin text-amber-200/80" style={{ animationDuration: '6s' }} />
+                    <Disc3 className={`w-8 h-8 text-amber-200/80 ${lyrics ? '' : 'animate-spin'}`} />
                     <div className="text-base sm:text-lg font-bold">
                       {lyrics?.syncType === 'instrumental'
-                        ? tx(language, 'Bản nhạc hòa tấu / Không lời', 'Instrumental Track')
-                        : tx(language, 'Đang đồng bộ lời bài hát...', 'Syncing lyrics for this song...')}
+                        ? tx(language, 'Chưa tìm thấy lời cho bản thu này', 'No lyrics found for this recording')
+                        : tx(language, 'Đang tìm lời bài hát…', 'Finding lyrics…')}
                     </div>
                   </div>
                 ) : (
@@ -1383,8 +1399,8 @@ export const LyricsOverlay: React.FC = () => {
                       onClick={() => {
                         if (shareSelectMode) {
                           toggleLineForCard(lineIdx);
-                        } else {
-                          seekTo(line.startTime);
+                        } else if (lyrics.syncType !== 'plain') {
+                          seekTo(Math.max(0, line.startTime - lyricsOffsetSec));
                         }
                       }}
                       className={`origin-left cursor-pointer transition-[transform,opacity,filter] duration-300 ease-out rounded-2xl p-2 ${
@@ -1392,7 +1408,7 @@ export const LyricsOverlay: React.FC = () => {
                       }`}
                     >
                       <div className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight flex flex-wrap gap-x-2.5 gap-y-1">
-                        {line.words && line.words.length > 0 ? (
+                        {lyrics.syncType === 'syllable' && line.words && line.words.length > 0 ? (
                           line.words.map((word, wIdx) => (
                             <span
                               key={`${wIdx}-${word.text}`}
@@ -1651,6 +1667,18 @@ export const LyricsOverlay: React.FC = () => {
           </div>
         </div>
       </div>
+      {studioTrack === currentTrack.id && (
+        <LyricStudio key={currentTrack.id} track={currentTrack} lyrics={lyrics}
+          onClose={() => setStudioTrack(null)} onSave={(payload) => {
+            setStudioTrack(null);
+            if (useAuraStore.getState().currentTrack?.id !== currentTrack.id) return;
+            setLyricsOffsetSec(0);
+            setActiveLineIdx(-1);
+            setSelectedLineIndices(new Set());
+            if (payload) setLyrics(payload);
+            else setReloadLyrics((value) => value + 1);
+          }} />
+      )}
     </div>
   );
 };

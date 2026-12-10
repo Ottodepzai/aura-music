@@ -7,6 +7,7 @@ import { createNodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { appVersion } from './appVersion.js';
+import { accountRoutes, getAccount, isLocalAccountRequest, requireAccount, type AccountEnv } from './routes/accounts.js';
 import { updaterRoutes } from './routes/updater.js';
 export { registerDesktopUpdaterBridge, type DesktopUpdaterBridgeHandler } from './routes/updater.js';
 import { analyzeRoutes } from './routes/analyze.js';
@@ -32,7 +33,7 @@ import {
   searchYouTubeMusic,
 } from './services/youtube.js';
 
-export const app = new Hono();
+export const app = new Hono<AccountEnv>();
 export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
 
 app.use(
@@ -62,7 +63,7 @@ app.get('/api/health', (c) =>
   })
 );
 
-app.get('/api/health/audio', async (c) => {
+app.get('/api/health/audio', requireAccount, async (c) => {
   const startedAt = Date.now();
   const q = c.req.query('q') || 'Nắng có mang em về Orinn Lofi';
   const runner = await getOrBootstrapYtDlpRunner();
@@ -113,6 +114,13 @@ app.get('/api/health/audio', async (c) => {
   });
 });
 
+app.route('/api/account', accountRoutes);
+app.use('/api/*', requireAccount);
+app.use('/ws/*', requireAccount);
+app.use('/api/discord/*', async (c, next) => {
+  if (getAccount(c)?.id !== 'legacy' || !isLocalAccountRequest(c)) return c.json({ error: 'host_only' }, 403);
+  await next();
+});
 app.route('/api/updater', updaterRoutes);
 
 app.route('/api/search', searchRoutes);
@@ -135,7 +143,7 @@ app.route('/api', libraryRoutes);
 // Real-Time WebSocket Listening Rooms ("Jam Mode")
 app.get(
   '/ws/jam',
-  upgradeWebSocket(() => {
+  upgradeWebSocket((c) => {
     const ctxRef = {
       peerId: `peer-${Math.random().toString(36).slice(2, 9)}`,
       roomId: null as string | null,
@@ -143,6 +151,10 @@ app.get(
 
     return {
       onMessage(event, ws) {
+        if (!getAccount(c)) {
+          ws.close(1008, 'Session ended');
+          return;
+        }
         handleJamMessage(ws, String(event.data), ctxRef);
       },
       onClose() {
@@ -187,7 +199,7 @@ app.get('*', (c) => {
 
   const rootResolved = path.resolve(staticRoot);
   const candidate = path.resolve(rootResolved, `.${reqPath === '/' ? '/index.html' : reqPath}`);
-  if (!candidate.startsWith(rootResolved)) {
+  if (!candidate.startsWith(rootResolved + path.sep)) {
     return c.text('Forbidden', 403);
   }
 
@@ -211,7 +223,7 @@ app.get('*', (c) => {
 
 export function startApiServer(
   preferredPort = Number.parseInt(process.env.PORT || '3001', 10),
-  hostname = process.env.AURAMIX_HOST || '0.0.0.0'
+  hostname = process.env.AURAMIX_HOST || '127.0.0.1'
 ): Promise<{ port: number; close: () => void }> {
   return new Promise((resolve, reject) => {
     const tryListen = (portToTry: number, allowFallback: boolean) => {

@@ -7,6 +7,17 @@ import { searchStandardYouTube, searchYouTubeMusic } from '../services/youtube.j
 
 export const searchRoutes = new Hono();
 
+searchRoutes.get('/suggestions', async (c) => {
+  const query = (c.req.query('q') || '').trim();
+  if (query.length < 2 || query.length > 160) return c.json({ tracks: [] });
+  const source = c.req.query('source');
+  const found = source === 'tiktok' ? await searchTikTokMusic(query, 6)
+    : source === 'youtube' ? await searchStandardYouTube(query, 6)
+    : await searchYouTubeMusic(query, 6);
+  const tracks = [...new Map(found.filter((track) => track.streamId).map((track) => [track.streamId, track])).values()];
+  return c.json({ tracks });
+});
+
 searchRoutes.get('/', async (c) => {
   const q = (c.req.query('q') || '').trim();
   const source = (c.req.query('source') || 'all').toLowerCase();

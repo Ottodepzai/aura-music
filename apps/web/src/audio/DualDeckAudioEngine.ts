@@ -2689,6 +2689,18 @@ export class DualDeckAudioEngine {
     return this.getActiveDeck()?.audio.currentTime ?? 0;
   }
 
+  public getTrackPlaybackTime(id: string): number | null {
+    if (this.isDirectMode()) return this.directFallbackTrack?.id === id ? this.directAudio.currentTime : null;
+    if (this.auditionMode) return null;
+    const active = this.getActiveDeck();
+    if (active?.loadedTrack?.id === id) return active.audio.currentTime;
+    const other = this.getInactiveDeck();
+    if ((this.transitionInProgress || this.transitionLaunching) && other?.loadedTrack?.id === id && !other.audio.paused) {
+      return other.audio.currentTime;
+    }
+    return null;
+  }
+
   public getFrequencyData(): Uint8Array {
     if (!this.analyser) return this.fftData;
     this.analyser.getByteFrequencyData(this.fftData);

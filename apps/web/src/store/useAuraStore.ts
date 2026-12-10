@@ -1,3 +1,4 @@
+import { profileStorage } from '../storage/profile';
 import {
   craftSignatureMixSet,
   createPresetTransition,
@@ -29,7 +30,7 @@ import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
 
-export type CenterViewMode = 'playlist' | 'search' | 'home' | 'favorites';
+export type CenterViewMode = 'playlist' | 'search' | 'home' | 'favorites' | 'radio';
 export type SettingsModalTab = 'updater' | 'plugins' | 'backup' | 'shortcuts';
 export type LibraryFilter = 'all' | 'downloaded' | 'playlists' | 'local';
 export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam';
@@ -279,6 +280,7 @@ export interface AuraStoreState {
   fetchFavorites: () => Promise<void>;
   toggleFavorite: (track: Track) => Promise<void>;
   openFavoritesView: () => void;
+  openRadio: () => void;
   fetchRecentHistory: () => Promise<void>;
   clearRecentHistory: () => Promise<void>;
   setSponsorBlockEnabled: (enabled: boolean) => void;
@@ -333,6 +335,7 @@ export function getAudioBridge(): AudioControllerBridge | null {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSearch: AbortController | null = null;
 
 const DEFAULT_DSP_STATE: DspState = {
   loudnessNormalization: true,
@@ -367,7 +370,7 @@ const DEFAULT_DSP_STATE: DspState = {
 function loadSavedCustomEqBands(): number[] {
   if (typeof window === 'undefined') return [...EQ_PRESETS.Flat];
   try {
-    const raw = window.localStorage.getItem('auramix.customEqBands');
+    const raw = profileStorage.getItem('auramix.customEqBands');
     if (!raw) return [...EQ_PRESETS.Flat];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length === 10) {
@@ -382,7 +385,7 @@ function loadSavedCustomEqBands(): number[] {
 function saveCustomEqBands(bands: number[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem('auramix.customEqBands', JSON.stringify(bands));
+    profileStorage.setItem('auramix.customEqBands', JSON.stringify(bands));
   } catch {
     // ignore
   }
@@ -391,7 +394,7 @@ function saveCustomEqBands(bands: number[]): void {
 function loadInitialDspState(): DspState {
   if (typeof window === 'undefined') return DEFAULT_DSP_STATE;
   try {
-    const raw = window.localStorage.getItem('auramix.dspState');
+    const raw = profileStorage.getItem('auramix.dspState');
     if (!raw) return DEFAULT_DSP_STATE;
     const parsed = JSON.parse(raw) as Partial<DspState>;
     const loadedBands =
@@ -419,7 +422,7 @@ function loadInitialDspState(): DspState {
 function saveDspStateToStorage(dsp: DspState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem('auramix.dspState', JSON.stringify(dsp));
+    profileStorage.setItem('auramix.dspState', JSON.stringify(dsp));
   } catch {
     // ignore
   }
@@ -435,9 +438,9 @@ interface SavedPlaybackSession {
 
 function loadSavedSession(): SavedPlaybackSession | null {
   if (typeof window === 'undefined') return null;
-  if (window.localStorage.getItem('auramix.sessionResumeEnabled') === 'false') return null;
+  if (profileStorage.getItem('auramix.sessionResumeEnabled') === 'false') return null;
   try {
-    const raw = window.localStorage.getItem('auramix.lastSession');
+    const raw = profileStorage.getItem('auramix.lastSession');
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedPlaybackSession;
     if (!parsed?.currentTrack || parsed.currentTrack.source === 'local') return null;
@@ -459,7 +462,7 @@ function loadSavedSession(): SavedPlaybackSession | null {
 const initialSession = loadSavedSession();
 const initialVolume = ((): number => {
   if (typeof window === 'undefined') return 0.85;
-  const v = Number.parseFloat(window.localStorage.getItem('auramix.volume') || '');
+  const v = Number.parseFloat(profileStorage.getItem('auramix.volume') || '');
   return Number.isFinite(v) ? Math.max(0.05, Math.min(1, v)) : 0.85;
 })();
 
@@ -503,10 +506,10 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   upcomingTransition: null,
   vibeRadioEnabled:
     typeof window === 'undefined' ||
-    window.localStorage.getItem('auramix.vibeRadioEnabled') !== 'false',
+    profileStorage.getItem('auramix.vibeRadioEnabled') !== 'false',
   clickMixStyle: ((): ClickMixStyle => {
     const raw =
-      typeof window !== 'undefined' ? window.localStorage.getItem('auramix.clickMixStyle') : null;
+      typeof window !== 'undefined' ? profileStorage.getItem('auramix.clickMixStyle') : null;
     return raw === 'auto' ||
       raw === 'silk' ||
       raw === 'club' ||
@@ -517,15 +520,15 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       : 'auto';
   })(),
   clickMixHotDrop:
-    typeof window !== 'undefined' && window.localStorage.getItem('auramix.clickMixHotDrop') === 'true',
+    typeof window !== 'undefined' && profileStorage.getItem('auramix.clickMixHotDrop') === 'true',
 
   themePreset: normalizeAuraThemePreset(
-    typeof window !== 'undefined' ? window.localStorage.getItem('auramix.themePreset') : null
+    typeof window !== 'undefined' ? profileStorage.getItem('auramix.themePreset') : null
   ),
   reduceMotion:
     typeof window !== 'undefined' &&
-    (window.localStorage.getItem('auramix.reduceMotion') === 'true' ||
-      (window.localStorage.getItem('auramix.reduceMotion') === null &&
+    (profileStorage.getItem('auramix.reduceMotion') === 'true' ||
+      (profileStorage.getItem('auramix.reduceMotion') === null &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)),
   mixCascadeTick: 0,
   deleteTargetPlaylist: null,
@@ -547,19 +550,19 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   dsp: loadInitialDspState(),
   discordRpcEnabled:
     typeof window === 'undefined' ||
-    window.localStorage.getItem('auramix.discordRpcEnabled') !== 'false',
+    profileStorage.getItem('auramix.discordRpcEnabled') !== 'false',
   discordClientId:
-    (typeof window !== 'undefined' && window.localStorage.getItem('auramix.discordClientId')) || '',
+    (typeof window !== 'undefined' && profileStorage.getItem('auramix.discordClientId')) || '',
   discordStatus: null,
   setDiscordRpcEnabled: (enabled) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.discordRpcEnabled', enabled ? 'true' : 'false');
+      profileStorage.setItem('auramix.discordRpcEnabled', enabled ? 'true' : 'false');
     }
     set({ discordRpcEnabled: enabled });
   },
   setDiscordClientId: (clientId) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.discordClientId', clientId);
+      profileStorage.setItem('auramix.discordClientId', clientId);
     }
     set({ discordClientId: clientId });
   },
@@ -579,19 +582,19 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   recentHistory: [],
   sponsorBlockEnabled:
     typeof window === 'undefined' ||
-    window.localStorage.getItem('auramix.sponsorBlockEnabled') !== 'false',
+    profileStorage.getItem('auramix.sponsorBlockEnabled') !== 'false',
   currentSponsorSegments: [],
   abLoop: null,
   visualizerEnabled:
     typeof window === 'undefined' ||
-    window.localStorage.getItem('auramix.visualizerEnabled') !== 'false',
+    profileStorage.getItem('auramix.visualizerEnabled') !== 'false',
   sessionResumeEnabled:
     typeof window === 'undefined' ||
-    window.localStorage.getItem('auramix.sessionResumeEnabled') !== 'false',
+    profileStorage.getItem('auramix.sessionResumeEnabled') !== 'false',
   lyricsOffsetSec: 0,
   lyricsTranslateLang:
     ((typeof window !== 'undefined' &&
-      window.localStorage.getItem('auramix.lyricsTranslateLang')) as LyricsTranslationLang) || 'vi',
+      profileStorage.getItem('auramix.lyricsTranslateLang')) as LyricsTranslationLang) || 'vi',
   language: getInitialLanguage(),
   mobileConnectOpen: false,
   mobileLibraryOpen: false,
@@ -602,7 +605,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setLanguage: (lang) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.language', lang);
+      profileStorage.setItem('auramix.language', lang);
       document.documentElement.lang = lang;
     }
     set({ language: lang });
@@ -1003,7 +1006,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setThemePreset: (preset) => {
     try {
-      window.localStorage.setItem('auramix.themePreset', preset);
+      profileStorage.setItem('auramix.themePreset', preset);
     } catch {
       // ignore
     }
@@ -1012,7 +1015,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setReduceMotion: (reduce) => {
     try {
-      window.localStorage.setItem('auramix.reduceMotion', String(reduce));
+      profileStorage.setItem('auramix.reduceMotion', String(reduce));
     } catch {
       // ignore
     }
@@ -1031,14 +1034,18 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   performSearch: async (q, sourceOverride) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    pendingSearch?.abort();
 
     // Detect pasted URLs automatically in the universal bar!
     if (/^https?:\/\/|^spotify:(track|album|playlist):/i.test(trimmed)) {
+      set({ isSearching: false });
       await get().resolveUrlAndAct(trimmed);
       return;
     }
 
     const source = sourceOverride ?? get().searchSource;
+    const controller = new AbortController();
+    pendingSearch = controller;
     const { navHistory, navIndex } = get();
     const trimmedNav = navHistory.slice(0, navIndex + 1);
     trimmedNav.push({ view: 'search', playlistId: get().activePlaylistId, searchQuery: trimmed });
@@ -1052,11 +1059,13 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     });
 
     try {
-      const resp = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&source=${source}`);
+      const resp = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&source=${source}`, { signal: controller.signal });
+      if (!resp.ok) throw new Error('Search unavailable');
       const json = (await resp.json()) as { tracks?: Track[] };
-      set({ searchResults: json.tracks ?? [], isSearching: false });
+      if (!controller.signal.aborted) set({ searchResults: json.tracks ?? [], isSearching: false });
     } catch {
-      set({ isSearching: false });
+      if (controller.signal.aborted) return;
+      set({ searchResults: [], isSearching: false });
       get().showToast('Search failed — check network or offline vault');
     }
   },
@@ -1269,7 +1278,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setVolume: (v) => {
     const clamped = Math.max(0, Math.min(1, v));
     if (typeof window !== 'undefined' && clamped > 0) {
-      window.localStorage.setItem('auramix.volume', clamped.toFixed(3));
+      profileStorage.setItem('auramix.volume', clamped.toFixed(3));
     }
     set({ volume: clamped, isMuted: clamped === 0 });
     audioBridge?.setVolume(clamped);
@@ -1367,7 +1376,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   },
   setVibeRadioEnabled: (enabled) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.vibeRadioEnabled', enabled ? 'true' : 'false');
+      profileStorage.setItem('auramix.vibeRadioEnabled', enabled ? 'true' : 'false');
     }
     set({ vibeRadioEnabled: enabled });
     get().showToast(
@@ -1378,13 +1387,13 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   },
   setClickMixStyle: (style) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.clickMixStyle', style);
+      profileStorage.setItem('auramix.clickMixStyle', style);
     }
     set({ clickMixStyle: style });
   },
   setClickMixHotDrop: (hotDrop) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.clickMixHotDrop', hotDrop ? 'true' : 'false');
+      profileStorage.setItem('auramix.clickMixHotDrop', hotDrop ? 'true' : 'false');
     }
     set({ clickMixHotDrop: hotDrop });
   },
@@ -1790,6 +1799,13 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     void get().fetchFavorites();
   },
 
+  openRadio: () => {
+    const { centerView, navHistory, navIndex } = get();
+    const history = navHistory.slice(0, navIndex + 1);
+    if (centerView !== 'radio') history.push({ view: 'radio', playlistId: null });
+    set({ centerView: 'radio', navHistory: history, navIndex: history.length - 1, mobileLibraryOpen: false });
+  },
+
   fetchRecentHistory: async () => {
     try {
       const resp = await fetch('/api/stats/recent?limit=40');
@@ -1815,7 +1831,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setSponsorBlockEnabled: (enabled) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.sponsorBlockEnabled', enabled ? 'true' : 'false');
+      profileStorage.setItem('auramix.sponsorBlockEnabled', enabled ? 'true' : 'false');
     }
     set({ sponsorBlockEnabled: enabled });
     get().showToast(
@@ -1871,26 +1887,28 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   setVisualizerEnabled: (enabled) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.visualizerEnabled', enabled ? 'true' : 'false');
+      profileStorage.setItem('auramix.visualizerEnabled', enabled ? 'true' : 'false');
     }
     set({ visualizerEnabled: enabled });
   },
 
   setSessionResumeEnabled: (enabled) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.sessionResumeEnabled', enabled ? 'true' : 'false');
+      profileStorage.setItem('auramix.sessionResumeEnabled', enabled ? 'true' : 'false');
     }
     set({ sessionResumeEnabled: enabled });
   },
 
   setLyricsOffsetSec: (offset) => {
     const clamped = Math.max(-5, Math.min(5, Math.round(offset * 4) / 4));
+    const track = get().currentTrack;
+    if (track) profileStorage.setItem(`auramix.lyricsOffset.${track.streamId || track.id}`, String(clamped));
     set({ lyricsOffsetSec: clamped });
   },
 
   setLyricsTranslateLang: (lang) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('auramix.lyricsTranslateLang', lang);
+      profileStorage.setItem('auramix.lyricsTranslateLang', lang);
     }
     set({ lyricsTranslateLang: lang });
   },

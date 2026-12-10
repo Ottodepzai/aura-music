@@ -1,3 +1,4 @@
+import { profileStorage } from './storage/profile';
 import type { AppUpdateStatus, DiscordPresenceStatus, SponsorSegment, Track } from '@auramix/shared';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,6 +27,7 @@ import { PipMiniPlayer } from './components/PipMiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistMixView } from './components/PlaylistMixView';
 import { QueueDrawer } from './components/QueueDrawer';
+import { RadioBuilder } from './components/RadioBuilder';
 import { SearchResultsView } from './components/SearchResultsView';
 import { SettingsUpdateModal } from './components/SettingsUpdateModal';
 import { StreamSwapModal } from './components/StreamSwapModal';
@@ -587,7 +589,7 @@ export const App: React.FC = () => {
     const st = useAuraStore.getState();
     if (!st.currentTrack || st.currentTrack.source === 'local') return;
     try {
-      window.localStorage.setItem(
+      profileStorage.setItem(
         'auramix.lastSession',
         JSON.stringify({
           currentTrack: st.currentTrack,
@@ -863,6 +865,8 @@ export const App: React.FC = () => {
               onDropLocalFiles={(files) => void handleDropLocalFiles(files)}
               onResyncPlaylist={(id) => setResyncPlaylistId(id)}
             />
+          ) : centerView === 'radio' ? (
+            <RadioBuilder />
           ) : centerView === 'favorites' ? (
             <FavoritesView onSaveTrackOffline={(t) => void handleSaveTrackOffline(t)} />
           ) : (

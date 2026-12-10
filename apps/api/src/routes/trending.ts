@@ -6,6 +6,7 @@ import type {
   TrendingFeedResponse,
 } from '@auramix/shared';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { upsertPlaylist } from '../db/sqlite.js';
 import {
   getInnertube,
@@ -277,10 +278,10 @@ trendingRoutes.post('/import-playlist', async (c) => {
 
 trendingRoutes.get('/radio', async (c) => {
   const videoId = (c.req.query('videoId') || '').trim();
-  const title = (c.req.query('title') || '').trim();
-  const artist = (c.req.query('artist') || '').trim();
+  const title = (c.req.query('title') || '').trim().slice(0, 160);
+  const artist = (c.req.query('artist') || '').trim().slice(0, 160);
   const excludeRaw = (c.req.query('exclude') || '').trim();
-  const exclude = excludeRaw ? excludeRaw.split(',').filter(Boolean) : [];
+  const exclude = excludeRaw ? excludeRaw.split(',').filter(Boolean).slice(0, 48) : [];
 
   const tracks = await getRelatedRadioTracks(videoId, title, artist, exclude, 10);
   return c.json({
@@ -289,4 +290,42 @@ trendingRoutes.get('/radio', async (c) => {
       coverUrl: ensureSquareCover(t.coverUrl),
     })),
   });
+});
+
+trendingRoutes.post('/radio/build', bodyLimit({ maxSize: 4096 }), async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const seeds: unknown = body?.seeds;
+  if (!Array.isArray(seeds) || seeds.length === 0 || seeds.length > 6) {
+    return c.json({ error: 'Choose between 1 and 6 seeds.' }, 400);
+  }
+  const inputs = seeds.map((seed: unknown) => {
+    if (!seed || typeof seed !== 'object' || !('kind' in seed) || !('label' in seed) ||
+        typeof seed.label !== 'string' || !seed.label.trim() || seed.label.length > 160) return null;
+    const label = seed.label.trim();
+    if (seed.kind === 'artist' || seed.kind === 'genre') return { kind: seed.kind, label };
+    if (seed.kind !== 'song' || !('streamId' in seed) || !('artist' in seed) ||
+        typeof seed.streamId !== 'string' || !isValidYouTubeVideoId(seed.streamId) ||
+        typeof seed.artist !== 'string' || seed.artist.length > 160) return null;
+    return { kind: 'song' as const, label, streamId: seed.streamId, artist: seed.artist };
+  });
+  if (inputs.some((seed) => !seed)) return c.json({ error: 'Invalid radio seed.' }, 400);
+  const chosen = inputs.filter((seed) => seed !== null);
+  const seedIds = chosen.flatMap((seed) => seed.streamId ? [seed.streamId] : []);
+  const pools = await Promise.allSettled(chosen.map((seed) =>
+    seed.streamId
+      ? getRelatedRadioTracks(seed.streamId, seed.label, seed.artist, seedIds, 16)
+      : searchYouTubeMusic(seed.kind === 'genre' ? `${seed.label} music` : seed.label, 16)
+  ));
+  const seen = new Set(seedIds);
+  const tracks: Track[] = [];
+  for (let rank = 0; rank < 16 && tracks.length < 24; rank++) {
+    for (const pool of pools) {
+      const track = pool.status === 'fulfilled' ? pool.value[rank] : undefined;
+      if (!track || seen.has(track.streamId) || !isValidYouTubeVideoId(track.streamId)) continue;
+      seen.add(track.streamId);
+      tracks.push({ ...track, coverUrl: ensureSquareCover(track.coverUrl) });
+      if (tracks.length === 24) break;
+    }
+  }
+  return c.json({ tracks });
 });

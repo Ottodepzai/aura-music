@@ -35,6 +35,7 @@ import { useAuraStore } from '../store/useAuraStore';
 import { MOOD_CHIP_LABELS, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
+import { SearchRecommendations } from './SearchRecommendations';
 
 const MOOD_CHIPS = [
   'Relax',
@@ -945,6 +946,7 @@ export const SearchResultsView: React.FC<{
         </div>
       </div>
 
+      {!isSearching && searchResults.length > 0 && <SearchRecommendations results={searchResults} />}
       {isSearching ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-zinc-400">
           <Loader2 className="w-7 h-7 text-[var(--aura-accent)] animate-spin" />

@@ -10,6 +10,7 @@ import {
   Maximize2,
   Music2,
   Plus,
+  Radio,
   Search,
   Settings,
   Smartphone,
@@ -169,6 +170,16 @@ export const LeftSidebar: React.FC<{
         >
           <Search className="w-4 h-4 shrink-0" />
           <span>{tx(language, 'Tìm kiếm', 'Search')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => useAuraStore.getState().openRadio()}
+          aria-current={centerView === 'radio' ? 'page' : undefined}
+          className={`w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-[13px] font-semibold transition ${centerView === 'radio' ? 'bg-[#25252C] text-white' : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'}`}
+        >
+          <Radio className="w-4 h-4 shrink-0 text-teal-300" />
+          <span>{tx(language, 'Tạo Radio', 'Radio Builder')}</span>
         </button>
 
         <button

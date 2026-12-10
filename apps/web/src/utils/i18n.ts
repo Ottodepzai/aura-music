@@ -1,8 +1,9 @@
+import { profileStorage } from '../storage/profile';
 export type AppLanguage = 'vi' | 'en';
 
 export function getInitialLanguage(): AppLanguage {
   if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem('auramix.language');
+    const saved = profileStorage.getItem('auramix.language');
     if (saved === 'vi' || saved === 'en') return saved;
     const navLang = (window.navigator?.language || '').toLowerCase();
     if (navLang.startsWith('en')) return 'en';

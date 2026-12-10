@@ -20,7 +20,17 @@ AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể 
 
 Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
 
-Bộ cài GitHub **v1.0.8** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+Bộ cài GitHub **v1.1.0** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+
+## Tìm nhạc, tạo radio và chỉnh lời
+
+Trong bản 1.1.0, ô tìm kiếm gợi ý bài ngay khi bạn gõ. Dùng **↑ / ↓** và **Enter** để phát một bài gợi ý, hoặc nhấn **Enter** khi chưa chọn bài để xem đầy đủ kết quả và các bài liên quan.
+
+- **Tạo Radio** nhận tối đa sáu bài hát, nghệ sĩ hoặc thể loại. Nghe danh sách ngay, thêm từng bài vào hàng chờ, hoặc lưu thành playlist để phối sau.
+- **Sân khấu → Lời Nhạc Full → Chỉnh lời** mở trình canh nhịp. Dán lời, nhập tệp LRC hoặc nghe nhạc rồi nhấn **Ctrl + Enter** ở đầu mỗi câu. Các nút **−0.25s** và **+0.25s** chỉnh độ lệch cho riêng bản thu đó. Khi nguồn chỉ có văn bản, AuraMix hiển thị lời để đọc.
+- **Tài khoản AuraMix** giữ riêng playlist, bài yêu thích, lịch sử và lời tự chỉnh trên máy chủ đang chạy AuraMix. Tài khoản đầu tiên được tạo trực tiếp trên máy cài đặt nhận thư viện cũ. Kho ngoại tuyến và tùy chọn được tách theo tài khoản trên từng thiết bị.
+
+Để đăng nhập trên điện thoại, dùng địa chỉ HTTPS của cùng máy chủ AuraMix. Khi chạy sau reverse proxy trên cùng máy, đặt `AURAMIX_PUBLIC_ORIGIN` thành địa chỉ công khai, chuyển tiếp `Host` gốc và đặt `X-Forwarded-Proto: https` tại proxy. AuraMix sẽ dùng địa chỉ đó cho mã QR.
 
 ## Chạy từ mã nguồn
 

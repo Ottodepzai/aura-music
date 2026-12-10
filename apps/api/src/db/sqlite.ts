@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -16,7 +17,7 @@ import {
   type WrappedStats,
 } from '@auramix/shared';
 import { buildDemoTrackObject, DEMO_TRACKS } from '../services/demoAudio.js';
-import { openUniversalSqlite } from './sqliteDriver.js';
+import { openUniversalSqlite, type UniversalSqliteDb } from './sqliteDriver.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const AURAMIX_DATA_DIR = process.env.AURAMIX_DATA_DIR
@@ -27,8 +28,40 @@ if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'auramix.db');
-export const db = openUniversalSqlite(dbPath);
+const legacyDb = openUniversalSqlite(path.join(dataDir, 'auramix.db'));
+const accountDb = new AsyncLocalStorage<UniversalSqliteDb>();
+const profiles = new Map<string, UniversalSqliteDb>();
+const currentDb = () => accountDb.getStore() ?? legacyDb;
+const db: Omit<UniversalSqliteDb, 'close'> = {
+  prepare: (sql) => currentDb().prepare(sql),
+  exec: (sql) => currentDb().exec(sql),
+  pragma: (sql, opts) => currentDb().pragma(sql, opts),
+  transaction: (fn) => (...args) => currentDb().transaction(fn)(...args),
+};
+
+export function withAccountDatabase<T>(id: string, fn: () => T): T {
+  if (id === 'legacy') return accountDb.run(legacyDb, fn);
+  if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Invalid account id');
+  let profile = profiles.get(id);
+  if (!profile) {
+    const dir = path.join(dataDir, 'profiles', id);
+    fs.mkdirSync(dir, { recursive: true });
+    profile = openUniversalSqlite(path.join(dir, 'auramix.db'));
+    try {
+      accountDb.run(profile, () => {
+        initializeDatabase();
+        seedInitialDataIfNeeded();
+      });
+    } catch (error) {
+      profile.close();
+      throw error;
+    }
+    profiles.set(id, profile);
+  }
+  return accountDb.run(profile, fn);
+}
+
+function initializeDatabase(): void {
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 
@@ -171,6 +204,7 @@ if (currentDbVer < 2) {
   });
   migrateV2();
 }
+}
 
 function seedInitialDataIfNeeded() {
   const countRow = db.prepare('SELECT COUNT(*) as count FROM playlists').get() as { count: number };
@@ -216,30 +250,6 @@ function seedInitialDataIfNeeded() {
     upsertPlaylist(pl);
   }
 
-  // Seed realistic initial Wrapped listening history so local analytics dashboard looks vibrant immediately
-  const insertPlay = db.prepare(`
-    INSERT INTO play_history (track_id, title, artist, album, cover_url, bpm, camelot_key, seconds_played, played_at)
-    VALUES (@trackId, @title, @artist, @album, @coverUrl, @bpm, @camelotKey, @secondsPlayed, @playedAt)
-  `);
-  const hours = [22, 23, 0, 1, 14, 15, 21, 22, 23, 20, 19, 22];
-  starterTracks.forEach((tr, idx) => {
-    const plays = 5 - Math.min(3, idx);
-    for (let p = 0; p < plays; p++) {
-      const d = new Date(Date.now() - (idx * 3 + p) * 3600_000 * 6);
-      d.setHours(hours[(idx + p) % hours.length]!, 15, 0, 0);
-      insertPlay.run({
-        trackId: tr.id,
-        title: tr.title,
-        artist: tr.artist,
-        album: tr.album,
-        coverUrl: tr.coverUrl,
-        bpm: tr.bpm,
-        camelotKey: tr.camelotKey,
-        secondsPlayed: 185 + idx * 22,
-        playedAt: d.toISOString(),
-      });
-    }
-  });
 }
 
 export function listPlaylists(): Playlist[] {
@@ -657,6 +667,10 @@ export function saveCachedLyrics(payload: LyricsPayload): void {
   `).run(payload.trackId, JSON.stringify(payload), new Date().toISOString());
 }
 
+export function deleteCachedLyrics(trackId: string): void {
+  db.prepare('DELETE FROM lyrics_cache WHERE track_id = ?').run(trackId);
+}
+
 export function getStreamMapping(trackKey: string): { streamId: string; confidence: number } | null {
   const row = db
     .prepare('SELECT stream_id, confidence FROM stream_mappings WHERE track_key = ?')
@@ -1055,6 +1069,7 @@ export const importFullLibraryBackup = db.transaction(
   }
 );
 
+initializeDatabase();
 seedInitialDataIfNeeded();
 
 try {

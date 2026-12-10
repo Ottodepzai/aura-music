@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import {
@@ -433,7 +434,6 @@ if (!gotSingleInstanceLock) {
     if (storeManaged) process.env.AURAMIX_STORE_MANAGED = '1';
     process.env.AURAMIX_EMBEDDED = '1';
     process.env.AURAMIX_APP_VERSION = app.getVersion();
-    process.env.AURAMIX_HOST = '0.0.0.0';
     process.env.AURAMIX_DATA_DIR = path.join(userDataDir, 'data');
     process.env.AURAMIX_CACHE_DIR = path.join(userDataDir, 'audio-cache');
     process.env.AURAMIX_BIN_DIR = app.isPackaged
@@ -531,9 +531,7 @@ if (!gotSingleInstanceLock) {
     });
 
     const preferredPort = Number.parseInt(process.env.AURAMIX_PORT || '3001', 10);
-    // Bind 0.0.0.0 so iOS & Android phones on the same Wi-Fi LAN can connect via QR code
-    // (native updater actions remain strictly locked to 127.0.0.1 / localhost in updater.ts)
-    const { port, close } = await apiMod.startApiServer(preferredPort, '0.0.0.0');
+    const { port, close } = await apiMod.startApiServer(preferredPort);
     apiCloseFn = close;
 
     ipcMain.handle('auramix:open-external', async (_e, url: string) => {
@@ -660,8 +658,18 @@ if (!gotSingleInstanceLock) {
     // Headless smoke-test hook for automated CI / build verification
     if (process.env.AURAMIX_SMOKE_TEST_OUT) {
       try {
+        const base = `http://127.0.0.1:${port}/api`;
+        const registration = await fetch(`${base}/account/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'smoke-test', password: randomBytes(32).toString('hex') }),
+        });
+        const cookie = registration.headers.get('set-cookie')?.split(';', 1)[0];
+        if (!registration.ok || !cookie) throw new Error('Could not create isolated smoke-test account');
+        const authenticatedFetch = (route: string, init: RequestInit = {}) =>
+          fetch(`${base}${route}`, { ...init, headers: { ...init.headers, Cookie: cookie } });
         if (process.env.AURAMIX_UPDATE_URL) {
-          await fetch(`http://127.0.0.1:${port}/api/updater/config`, {
+          await authenticatedFetch('/updater/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -670,11 +678,11 @@ if (!gotSingleInstanceLock) {
               autoDownload: false,
             }),
           });
-          await fetch(`http://127.0.0.1:${port}/api/updater/check`, { method: 'POST' });
+          await authenticatedFetch('/updater/check', { method: 'POST' });
         }
-        const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.json());
-        const upd = await fetch(`http://127.0.0.1:${port}/api/updater/status`).then((r) => r.json());
-        const sys = await fetch(`http://127.0.0.1:${port}/api/system/status`).then((r) => r.json());
+        const health = await authenticatedFetch('/health').then((r) => r.json());
+        const upd = await authenticatedFetch('/updater/status').then((r) => r.json());
+        const sys = await authenticatedFetch('/system/status').then((r) => r.json());
         fs.writeFileSync(
           process.env.AURAMIX_SMOKE_TEST_OUT,
           JSON.stringify({ ok: true, port, health, updater: upd, system: sys }, null, 2),

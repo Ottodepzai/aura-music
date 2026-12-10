@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import { AccountGate } from './components/AccountGate';
+import { bindAccountFetch, setProfile, type Profile } from './storage/profile';
 import './index.css';
 
 // Dev hygiene: unregister any stale PWA Service Workers so old cached layout/CSS bundles
@@ -17,8 +18,22 @@ if (import.meta.env.DEV && typeof navigator !== 'undefined' && 'serviceWorker' i
     .catch(() => {});
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+const root = ReactDOM.createRoot(document.getElementById('root')!);
+async function start() {
+  try {
+    const response = await fetch('/api/account/session', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Unable to read session');
+    const state = await response.json() as { account: Profile | null; canAuthenticate: boolean };
+    if (state.account && state.canAuthenticate) {
+      setProfile(state.account);
+      bindAccountFetch(state.account);
+      const { default: App } = await import('./App');
+      root.render(<React.StrictMode><App /></React.StrictMode>);
+    } else {
+      root.render(<AccountGate canAuthenticate={state.canAuthenticate} />);
+    }
+  } catch {
+    root.render(<AccountGate canAuthenticate={false} unavailable />);
+  }
+}
+void start();

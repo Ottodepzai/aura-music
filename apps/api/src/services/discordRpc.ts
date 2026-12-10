@@ -84,6 +84,14 @@ class LocalDiscordRichPresenceManager {
     };
   }
 
+  public endSession(): void {
+    this.enabled = false;
+    this.lastPayload = null;
+    this.clearActivity();
+    this.disconnectSocket();
+    this.discordUser = null;
+  }
+
   public async updatePresence(payload: DiscordPresencePayload): Promise<DiscordPresenceStatus> {
     const nextClientId = (payload.clientId || '').trim() || this.clientId || DEFAULT_DISCORD_CLIENT_ID;
     const clientChanged = nextClientId !== this.clientId;
