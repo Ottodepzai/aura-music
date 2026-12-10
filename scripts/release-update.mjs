@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { resolveBuildFeed } from '../apps/desktop/scripts/build-feed.mjs';
-import { publishRelease, verifyRelease } from './github-release.mjs';
+import { checkPublishedRelease, publishRelease, verifyRelease } from './github-release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = rel => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
@@ -63,6 +63,8 @@ async function main() {
   if (values.publish && (feed.feedProvider !== 'github' || !feed.feedTarget || !token)) {
     throw new Error('--publish cần đăng nhập GitHub tài khoản chủ kho (hoặc đặt GH_TOKEN có quyền Contents: write).');
   }
+  if (values.publish && process.env.GITHUB_ACTIONS === 'true' &&
+      await checkPublishedRelease(feed.feedTarget, version, token)) return;
 
   const lock = readJson('package-lock.json');
   for (const dir of ['', 'apps/api', 'apps/web', 'apps/desktop', 'packages/shared']) {

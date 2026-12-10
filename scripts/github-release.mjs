@@ -3,6 +3,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 
+function githubHeaders(token) {
+  return {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'AuraMix-Release',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+}
+
+export async function checkPublishedRelease(repo, version, token) {
+  const tag = `v${version}`;
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, {
+    headers: githubHeaders(token),
+    cache: 'no-store',
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`Không kiểm tra được release ${tag} (GitHub HTTP ${response.status}).`);
+  const release = await response.json();
+  if (release.draft) return false;
+  const name = `AuraMix-Setup-${version}.exe`;
+  const names = [name, name + '.blockmap', 'latest.yml'];
+  if (process.env.GITHUB_ACTIONS === 'true' && !release.prerelease && names.every((file) =>
+    release.assets?.some((asset) => asset.name === file && asset.state === 'uploaded' && asset.size > 0)
+  )) {
+    console.log(`[AuraMix] ${tag} đã có sẵn đầy đủ tệp phát hành trên GitHub Releases.`);
+    return true;
+  }
+  throw new Error(`${tag} đã được phát hành. Hãy chọn số phiên bản mới.`);
+}
+
 export async function verifyRelease(directory, version) {
   const name = `AuraMix-Setup-${version}.exe`;
   const manifest = yaml.load(fs.readFileSync(path.join(directory, 'latest.yml'), 'utf8'));
@@ -21,16 +51,14 @@ export async function verifyRelease(directory, version) {
 
 // Keep incomplete uploads in a draft. A retry replaces assets on that draft only.
 export async function publishRelease(repo, version, directory, names, token) {
+  if (await checkPublishedRelease(repo, version, token)) return;
   const api = `https://api.github.com/repos/${repo}/releases`;
-  const headers = {
-    Accept: 'application/vnd.github+json',
-    Authorization: `Bearer ${token}`,
-    'User-Agent': 'AuraMix-Release',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
+  const headers = githubHeaders(token);
   async function request(url, options = {}) {
     const response = await fetch(url, { ...options, headers: { ...headers, ...options.headers } });
-    if (!response.ok) throw new Error(`GitHub HTTP ${response.status}: ${await response.text()}`);
+    if (!response.ok) {
+      throw Object.assign(new Error(`GitHub HTTP ${response.status}: ${await response.text()}`), { status: response.status });
+    }
     return response.status === 204 ? null : response.json();
   }
   function json(method, body) {
@@ -40,18 +68,8 @@ export async function publishRelease(repo, version, directory, names, token) {
   let release;
   for (let page = 1; ; page++) {
     const releases = await request(`${api}?per_page=100&page=${page}`);
-    release = releases.find(item => item.tag_name === tag);
+    release = releases.find(item => item.tag_name === tag && item.draft);
     if (release || releases.length < 100) break;
-  }
-  if (release && !release.draft) {
-    const hasAllAssets = names.every((n) =>
-      release.assets?.some((a) => a.name === n && a.state === 'uploaded')
-    );
-    if (process.env.GITHUB_ACTIONS === 'true' && hasAllAssets) {
-      console.log(`[AuraMix] ${tag} đã có sẵn đầy đủ tệp phát hành trên GitHub Releases.`);
-      return;
-    }
-    throw new Error(`${tag} đã được phát hành. Hãy chọn số phiên bản mới.`);
   }
   if (!release) {
     const target = repo.toLowerCase() === process.env.GITHUB_REPOSITORY?.toLowerCase()
@@ -78,6 +96,13 @@ export async function publishRelease(repo, version, directory, names, token) {
       throw new Error(`GitHub chưa nhận đủ tệp ${name}.`);
     }
   }
-  const published = await request(`${api}/${release.id}`, json('PATCH', { draft: false, make_latest: 'legacy' }));
-  console.log(`[AuraMix] Published ${published.html_url}`);
+  try {
+    const published = await request(`${api}/${release.id}`, json('PATCH', {
+      draft: false, make_latest: 'legacy', body: release.body ?? undefined,
+    }));
+    console.log(`[AuraMix] Published ${published.html_url}`);
+  } catch (error) {
+    if (error.status === 422 && await checkPublishedRelease(repo, version, token)) return;
+    throw error;
+  }
 }
