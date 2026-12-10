@@ -15,6 +15,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "desktop:start": "npm run build && npm run start --workspace=@auramix/desktop",
     "desktop:build": "npm run build && npm run dist:win --workspace=@auramix/desktop",
+    "desktop:store": "npm run build && npm run prepare:bundle --workspace=@auramix/desktop && node apps/desktop/scripts/build-store.mjs",
     "desktop:publish": "node scripts/release-update.mjs --publish",
     "release:new": "node scripts/release-update.mjs"
   },

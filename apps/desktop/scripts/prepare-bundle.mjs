@@ -44,19 +44,19 @@ function pngChunk(type, data) {
 /**
  * Renders a crisp Studio Noir Obsidian + Liquid Gold Vinyl Disc RGBA PNG at `size x size`
  */
-function renderAuraMixIconPng(size) {
-  const raw = Buffer.alloc(size * (1 + size * 4));
+function renderAuraMixIconPng(size, width = size) {
+  const raw = Buffer.alloc(size * (1 + width * 4));
   const cx = (size - 1) / 2;
   const cy = (size - 1) / 2;
   const half = size / 2;
   const cornerR = size * 0.23;
 
   for (let y = 0; y < size; y++) {
-    const rowStart = y * (1 + size * 4);
+    const rowStart = y * (1 + width * 4);
     raw[rowStart] = 0; // PNG filter type None
 
     for (let x = 0; x < size; x++) {
-      const pxOffset = rowStart + 1 + x * 4;
+      const pxOffset = rowStart + 1 + (x + Math.floor((width - size) / 2)) * 4;
       // Rounded squircle SDF
       const qx = Math.abs(x - cx) - (half - cornerR);
       const qy = Math.abs(y - cy) - (half - cornerR);
@@ -130,7 +130,7 @@ function renderAuraMixIconPng(size) {
   }
 
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = 6; // RGBA
@@ -199,6 +199,14 @@ async function main() {
   const png256 = renderAuraMixIconPng(256);
   fs.writeFileSync(path.join(buildResDir, 'icon.png'), png256);
   fs.writeFileSync(path.join(distDir, 'icon.png'), png256);
+  const tileDir = path.join(buildResDir, 'appx');
+  fs.mkdirSync(tileDir, { recursive: true });
+  for (const [filename, size, width] of [
+    ['StoreLogo.png', 50, 50], ['Square44x44Logo.png', 44, 44],
+    ['Square150x150Logo.png', 150, 150], ['Wide310x150Logo.png', 150, 310],
+  ]) {
+    fs.writeFileSync(path.join(tileDir, filename), renderAuraMixIconPng(size, width));
+  }
 
   // 2. Copy compiled @auramix/web SPA into apps/desktop/dist/web
   const webDistSrc = path.join(repoRoot, 'apps', 'web', 'dist');

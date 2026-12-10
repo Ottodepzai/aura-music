@@ -1,55 +1,60 @@
-# AuraMix Ultimate
+# AuraMix
 
-An all-in-one **Progressive Web App (PWA)** music streaming, Dual-Deck DJ mixing, and audio-reactive WebGL2 lyrics studio built as a strict TypeScript monorepo.
+AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể để hai bài nối nhau tự nhiên, hoặc mở bàn mix hai deck để nghe thử đoạn chuyển, chỉnh thời điểm vào bài và thêm độ vang theo ý mình.
 
-## Quick Start
+**[Tải AuraMix cho Windows x64](https://github.com/Ottodepzai/aura-music/releases/latest)** · [Lịch sử phiên bản](https://github.com/Ottodepzai/aura-music/releases)
 
-```bash
-# Install workspace dependencies
-npm install
+## Bắt đầu nghe
 
-# Launch both Backend Media/Sync/Jam API (:3001) & Frontend Vite PWA (:5173) together
+1. Mở trang tải xuống, tìm mục **Assets** và chọn tệp `AuraMix-Setup-….exe`. Các tệp `.blockmap` và `latest.yml` dành cho trình cập nhật.
+2. Cài và mở AuraMix. Tìm bài đầu tiên, thêm vài bài vào playlist rồi nhấn phát. Dùng **Ctrl + K** để mở bảng lệnh.
+3. Muốn chỉnh đoạn nối giữa hai bài, mở **Transition Studio**, nghe thử rồi thay đổi thời lượng crossfade. Chỉ muốn đổi màu âm của bài đang phát, mở bảng hiệu ứng và thử thanh **Mix** của reverb.
+
+| Khi bạn muốn | Trong AuraMix |
+| --- | --- |
+| Phối một playlist | Dùng BPM và tông Camelot để xếp bài, nghe thử cách deck thứ hai vào nhạc. |
+| Chỉnh không gian âm thanh | Chọn Room, Hall, Plate hoặc Cathedral rồi tăng giảm lượng vang. |
+| Hát theo | Mở lời toàn màn hình với những bài có lời đồng bộ. |
+| Nghe khi mất mạng | Lưu playlist vào **Offline Vault** khi còn mạng và đợi tải xong trước khi ngắt kết nối. |
+| Chuyển máy | Vào **Cài đặt → Sao lưu & Bộ nhớ** để xuất playlist và mục yêu thích ra tệp sao lưu. |
+
+Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
+
+Bộ cài GitHub **v1.0.8** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+
+## Chạy từ mã nguồn
+
+Dùng Node.js 22.13 trở lên thuộc nhánh 22 và chạy từ thư mục gốc của kho.
+
+```sh
+npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173** in your browser.
+Mở [giao diện web trên máy](http://localhost:5173). Vite phục vụ giao diện ở cổng 5173 và chuyển yêu cầu API tới cổng 3001. Để chạy giao diện trong Electron trên Windows, dùng `npm run desktop:start`.
 
-> **PowerShell Execution Policy Tip (Windows):** If PowerShell blocks `npm.ps1`, run `npm.cmd run dev` or run inside Command Prompt / Git Bash.
+| Thư mục | Thành phần |
+| --- | --- |
+| `apps/web` | Giao diện React, bộ phát hai deck và hiệu ứng Web Audio |
+| `apps/api` | API phát nhạc, tìm kiếm và thư viện SQLite |
+| `apps/desktop` | Ứng dụng Electron, khay hệ thống và bộ cài Windows |
+| `packages/shared` | Kiểu dữ liệu và các hàm dùng chung |
 
-## Cập nhật AuraMix qua GitHub Releases
+Chạy `npm run typecheck` để kiểm tra TypeScript và `npm run desktop:build` để tạo bộ cài Windows x64 trong `release/`.
 
-Bản Windows x64 kiểm tra bản mới khi mở và sau mỗi 30 phút. Trong **Cài đặt → Cập nhật tự động** bạn có thể kiểm tra ngay, chọn tự tải nền và chọn tự cài khi thoát hẳn. Nếu AuraMix đang thu nhỏ ở khay hệ thống, chọn **Thoát hẳn AuraMix** hoặc **Cài đặt & Khởi động lại** để áp dụng bản đã tải.
+## Phát hành trên Windows
 
-### Dùng kho chỉ chứa bộ cài
+**GitHub Releases.** Đẩy tag ổn định dạng `vX.Y.Z` hoặc chạy workflow **Build & Publish AuraMix Auto-Update Release** với số phiên bản mới. Workflow đóng gói bộ cài, kiểm tra SHA-512 và đăng bộ cài cùng hai tệp cập nhật. Để thực hiện từ máy Windows đã đăng nhập GitHub, dùng `npm run release:new -- X.Y.Z --publish`, thay `X.Y.Z` bằng phiên bản cần phát hành.
 
-1. Kho phát hành mặc định đã được gắn sẵn: **[Ottodepzai/aura-music](https://github.com/Ottodepzai/aura-music)**.
-2. Trên Windows có Node.js 22 và các phụ thuộc đã cài (`npm ci` ở thư mục gốc), đóng gói phiên bản:
-   ```powershell
-   node scripts/release-update.mjs 1.0.2 --repo Ottodepzai/aura-music
-   ```
-3. Trong GitHub **Releases → Draft a new release**, chọn hoặc tạo tag `v1.0.2`. Đính kèm đúng ba tệp trong `release/` rồi chọn **Publish release**. Bản ổn định cần được đánh dấu **Latest**. Giữ các release trước để ứng dụng có thể tải phần chênh lệch giữa hai bộ cài.
-   - `AuraMix-Setup-1.0.2.exe`
-   - `AuraMix-Setup-1.0.2.exe.blockmap`
-   - `latest.yml`
-4. Cài bộ `.exe` lần đầu. Bộ cài đã gắn sẵn kho `Ottodepzai/aura-music` cho mọi máy. Nếu dùng bộ cài tạo trước khi có kho, vào **Cài đặt → Cập nhật tự động → GitHub Releases**, nhập `Ottodepzai/aura-music` rồi chọn **Lưu nguồn cập nhật**.
-5. Lần sau, dùng số lớn hơn (ví dụ `1.0.3`) và tag tương ứng. Để đăng tự động từ máy build, đặt `GH_TOKEN` có quyền **Contents: write** trên kho phát hành và thêm `--publish` vào lệnh. Máy người nghe chỉ cần truy cập mạng.
+**Ký bộ cài GitHub.** Workflow hỗ trợ hồ sơ **Public Trust** của Microsoft Artifact Signing. Trong GitHub Actions, đặt các repository variables `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` và `SIGNING_PUBLISHER` (tên CN trên chứng chỉ). Lưu thông tin của ứng dụng Azure được cấp quyền ký vào repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` và `AZURE_CLIENT_SECRET`. Khi đã cấu hình, quy trình kiểm tra nhà phát hành, chữ ký Authenticode và dấu thời gian trước khi đăng. SmartScreen còn xét uy tín của tệp khi người dùng tải trực tiếp.
 
-### Tự phát hành khi mã nguồn ở trên GitHub
+**Microsoft Store.** Trên Windows, dùng `npm run desktop:store -- --preview` để thử đóng gói APPX x64. Gói trong `release/store-preview/` dùng danh tính thử nghiệm. Để tạo gói nộp Store, giữ tên ứng dụng trong Partner Center rồi đặt các biến môi trường theo **Product identity** của sản phẩm.
 
-Đưa mã nguồn cùng `.github/workflows/release.yml` lên kho công khai. Vào **Actions → Build & Publish AuraMix Auto-Update Release → Run workflow**, nhập phiên bản, hoặc đẩy tag dạng `v1.0.3`. Workflow lấy phiên bản từ đầu vào hoặc tag, nhúng đúng tên kho, kiểm tra SHA-512 rồi tải cả ba tệp lên một bản nháp trước khi công bố. Workflow dùng `GITHUB_TOKEN` do GitHub cấp với quyền ghi nội dung kho. Khi một lần tải bị gián đoạn, chạy lại cùng phiên bản để hoàn tất bản nháp.
+| Biến môi trường | Giá trị trong Partner Center |
+| --- | --- |
+| `STORE_IDENTITY_NAME` | Package/Identity/Name |
+| `STORE_PUBLISHER` | Package/Identity/Publisher, bao gồm `CN=` |
+| `STORE_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
+| `STORE_DISPLAY_NAME` | Tên ứng dụng đã giữ chỗ |
 
-Trong bản build tại máy, nguồn mặc định đã được gắn sẵn vào `Ottodepzai/aura-music` trong `apps/desktop/extra/update-config.json` (hoặc tùy biến qua biến môi trường `AURAMIX_GH_REPO`).
-
-## Highlights
-
-1. **Spotify Desktop 3-Column UI & Mix Mode**
-   - Resizable Left (`Your Library`), Center (`Mix Playlist` / `Universal Search`), and Right (`Edit Transition Studio` / `Queue` / `Jam Room`) panels.
-   - Color-coded **Camelot Wheel (`1A`–`12B`)** & **BPM** pills, **`Smart DJ Sort`** harmonic path optimizer, inline transition connector pills (`Auto`, `Fade`, `Rise`, `Blend`, `Custom`), and **`Ctrl+K` Command Palette**.
-2. **Sample-Accurate Dual-Deck DJ Web Audio Engine (`Deck A` + `Deck B`)**
-   - 20-second ahead pre-buffering on inactive deck, `setValueCurveAtTime` volume crossfades, **45%–55% `Center bass swap`** EQ automation, resonant filter sweeps, tempo-synced echo & hall reverb washes, `±8%` pitch-locked Beatmatching, and real-time **Audition** preview over an interactive Dual-Waveform `<canvas>`.
-3. **Liner-Style Full-Screen WebGL2 Shader, Kinetic Lyrics & Floating PiP**
-   - 60fps custom **WebGL2 GLSL** fluid mesh shader interpolating 4 dominant colors extracted from CORS-proxied album art and pulsing with FFT bass energy (auto-pauses when `document.hidden`).
-   - Zero-React-re-render `requestAnimationFrame` word/syllable kinetic lyrics, Romanization/Translation toggle, real-time Mid-Side Karaoke vocal attenuation, PNG **Share Lyric Card** exporter, and **Document Picture-in-Picture** mini-player.
-4. **Audiophile DSP Lab, Offline Vault, Multi-Platform Sync, Jam Rooms & Wrapped**
-   - 10-band Parametric EQ, Loudness Normalizer, `Slowed + Reverb`, `Nightcore`, `8D Spatial Audio`, and 4-channel procedural Ambient Soundscape Mixer (*Soft Rain*, *Vinyl Crackle*, *Late-Night Cafe*, *Focus Air*).
-   - **OPFS + IndexedDB Offline Vault**, drag-and-drop local audio BPM/Camelot analyzer, `.m4a`/`.wav`/`.mp3` file export, live **SSE** Spotify & YouTube Music playlist importer + mismatch swapper, **WebSocket Jam Rooms** (`±150ms` drift tolerance), Focus/Sleep timers, and local SQLite **Your Wrapped** analytics.
+Chạy `npm run desktop:store` rồi tải tệp `.appx` trong `release/store/` lên mục **Packages** của hồ sơ gửi duyệt. Microsoft ký gói khi phát hành sau khi ứng dụng đạt chứng nhận. Bản Store nhận cả bản cập nhật ứng dụng và bộ giải mã âm thanh qua Microsoft Store. [Yêu cầu gói ứng dụng](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements) · [Thông tin định danh sản phẩm](https://learn.microsoft.com/en-us/windows/apps/publish/view-app-identity-details)

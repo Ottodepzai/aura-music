@@ -83,6 +83,12 @@ async function main() {
   }
   const names = await verifyRelease(directory, version);
   console.log(`[AuraMix] Verified SHA-512 and release files in ${directory}`);
+  if ([env.SIGNING_ENDPOINT, env.SIGNING_ACCOUNT, env.SIGNING_PROFILE, env.SIGNING_PUBLISHER].some(Boolean)) {
+    const verification = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$sig = Get-AuthenticodeSignature -LiteralPath $env:AURAMIX_INSTALLER; if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -ne $env:SIGNING_PUBLISHER) { throw 'Invalid installer signature, publisher or timestamp' }",
+    ], { stdio: 'inherit', env: { ...env, AURAMIX_INSTALLER: path.join(directory, names[0]) } });
+    if (verification.status !== 0) throw new Error('Bộ cài chưa vượt qua kiểm tra chữ ký Authenticode.');
+  }
 
   if (values.publish) {
     await publishRelease(feed.feedTarget, version, directory, names, token);

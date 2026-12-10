@@ -328,6 +328,12 @@ export async function getOrBootstrapYtDlpRunner(): Promise<YtDlpCommandSpec | nu
     const exeName = isWin ? 'yt-dlp.exe' : 'yt-dlp';
     const localBinPath = path.join(localBinDir, exeName);
     const bundledBinPath = path.join(bundledBinDir, exeName);
+    if (process.env.AURAMIX_STORE_MANAGED === '1') {
+      cachedYtDlpRunner = fs.existsSync(bundledBinPath)
+        ? { cmd: bundledBinPath, prefixArgs: [], label: 'bundled-bin:yt-dlp' }
+        : null;
+      return cachedYtDlpRunner;
+    }
 
     const candidates: YtDlpCommandSpec[] = [
       { cmd: localBinPath, prefixArgs: [], label: 'user-bin:yt-dlp' },
@@ -749,6 +755,9 @@ export async function getYtDlpVersionInfo(): Promise<{ runner: string | null; ve
  * directory (`%APPDATA%/AuraMix/bin/yt-dlp.exe`) so any installed PC stays compatible with YouTube.
  */
 export async function forceUpdateYtDlpBinary(): Promise<{ ok: boolean; version: string | null; message: string }> {
+  if (process.env.AURAMIX_STORE_MANAGED === '1') {
+    return { ok: false, version: null, message: 'Bộ giải mã được cập nhật cùng AuraMix qua Microsoft Store.' };
+  }
   const isWin = process.platform === 'win32';
   const asset = isWin
     ? 'yt-dlp.exe'

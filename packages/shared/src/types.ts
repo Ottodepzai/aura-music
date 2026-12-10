@@ -372,6 +372,7 @@ export type AppUpdatePhase =
 
 export interface AppUpdateStatus {
   isDesktop: boolean;
+  storeManaged?: boolean;
   appVersion: string;
   phase: AppUpdatePhase;
   availableVersion?: string | null;

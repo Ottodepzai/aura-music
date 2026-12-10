@@ -17,6 +17,7 @@ import { normalizeFeedTarget, type AppUpdateStatus } from '@auramix/shared';
 import { readDesktopSettings, type DesktopConfig, type FeedConfig } from './desktopSettings';
 
 const nodeRequire = createRequire(__filename);
+const storeManaged = process.windowsStore === true || nodeRequire('../package.json').distribution === 'microsoft-store';
 
 process.on('uncaughtException', (err) => {
   console.error('[AuraMix Main] Handled background exception:', err);
@@ -27,7 +28,10 @@ process.on('unhandledRejection', (reason) => {
 
 // Unlock Web Audio & Dual-Deck crossfade playback immediately without browser gesture gates
 app.setName('AuraMix');
-app.setPath('userData', path.join(app.getPath('appData'), 'AuraMix'));
+const userDataPath = process.env.AURAMIX_SMOKE_TEST_OUT
+  ? fs.mkdtempSync(path.join(app.getPath('temp'), 'auramix-smoke-'))
+  : path.join(app.getPath('appData'), 'AuraMix');
+app.setPath('userData', userDataPath);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -93,6 +97,7 @@ const clearRelease = {
 
 let updateState: AppUpdateStatus = {
   isDesktop: true,
+  storeManaged,
   appVersion: app.getVersion(),
   phase: 'idle',
   ...clearRelease,
@@ -139,6 +144,7 @@ function updateError(err: unknown): void {
 }
 
 async function triggerUpdateCheck(manual = false): Promise<AppUpdateStatus> {
+  if (storeManaged) return updateState;
   if (['checking', 'downloading', 'downloaded'].includes(updateState.phase)) return updateState;
   const dev = process.env.AURAMIX_FORCE_DEV_UPDATER === '1';
   if (!desktopCfg.feedTarget || (!app.isPackaged && !dev)) {
@@ -401,27 +407,30 @@ if (!gotSingleInstanceLock) {
   });
 
   void app.whenReady().then(async () => {
-    app.setAppUserModelId('com.auramix.ultimate');
+    if (!storeManaged) app.setAppUserModelId('com.auramix.ultimate');
 
     const userDataDir = app.getPath('userData');
     desktopCfg = loadDesktopConfig();
-    autoUpdater.autoDownload = desktopCfg.autoDownload;
-    autoUpdater.autoInstallOnAppQuit = desktopCfg.autoInstallOnQuit;
+    if (!storeManaged) {
+      autoUpdater.autoDownload = desktopCfg.autoDownload;
+      autoUpdater.autoInstallOnAppQuit = desktopCfg.autoInstallOnQuit;
+    }
 
     updateState = {
       ...updateState,
       appVersion: app.getVersion(),
       feedProvider: desktopCfg.feedProvider,
-      feedTarget: desktopCfg.feedTarget,
-      autoDownload: desktopCfg.autoDownload,
-      autoInstallOnQuit: desktopCfg.autoInstallOnQuit,
+      feedTarget: storeManaged ? '' : desktopCfg.feedTarget,
+      autoDownload: !storeManaged && desktopCfg.autoDownload,
+      autoInstallOnQuit: !storeManaged && desktopCfg.autoInstallOnQuit,
       minimizeToTray: desktopCfg.minimizeToTray,
-      launchOnStartup: desktopCfg.launchOnStartup,
+      launchOnStartup: !storeManaged && desktopCfg.launchOnStartup,
     };
 
     // Configure embedded backend paths inside writable %APPDATA%/AuraMix BEFORE loading API module
     // Note: Keep audio-cache separate from Chromium's internal %APPDATA%/AuraMix/Cache directory!
     process.env.AURAMIX_DESKTOP = '1';
+    if (storeManaged) process.env.AURAMIX_STORE_MANAGED = '1';
     process.env.AURAMIX_EMBEDDED = '1';
     process.env.AURAMIX_APP_VERSION = app.getVersion();
     process.env.AURAMIX_HOST = '0.0.0.0';
@@ -469,6 +478,16 @@ if (!gotSingleInstanceLock) {
       }
       if (action === 'config') {
         const next = { ...desktopCfg };
+        if (storeManaged) {
+          if (typeof body.minimizeToTray === 'boolean') {
+            next.minimizeToTray = body.minimizeToTray;
+            saveDesktopConfig(next);
+            desktopCfg = next;
+            updateState.minimizeToTray = next.minimizeToTray;
+            pushUpdaterState();
+          }
+          return updateState;
+        }
         if ('feedProvider' in body || 'feedTarget' in body) {
           const provider = body.feedProvider ?? next.feedProvider;
           if (provider !== 'github' && provider !== 'generic') throw new Error('Nguồn cập nhật không hợp lệ.');
@@ -532,7 +551,7 @@ if (!gotSingleInstanceLock) {
       return updateState;
     });
 
-    wireAutoUpdaterEvents();
+    if (!storeManaged) wireAutoUpdaterEvents();
     setupSystemTray();
     registerGlobalMediaShortcuts();
 
@@ -675,6 +694,7 @@ if (!gotSingleInstanceLock) {
       return;
     }
 
+    if (storeManaged) return;
     // Automatic background update check on launch (4s after boot) + every 30 minutes
     setTimeout(() => {
       void triggerUpdateCheck(false);

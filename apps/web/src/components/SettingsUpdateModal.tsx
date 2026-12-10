@@ -588,6 +588,17 @@ export const SettingsUpdateModal: React.FC = () => {
                 </div>
               </div>
 
+              {updateStatus?.storeManaged && (
+                <div className="p-4 rounded-2xl bg-[#14141A] border border-white/[0.06]">
+                  <h3 className="text-sm font-bold text-white">Microsoft Store</h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    {tx(language,
+                      'Mở Thư viện trong Microsoft Store để cập nhật AuraMix và bộ giải mã âm thanh.',
+                      'Open Library in Microsoft Store to update AuraMix and its audio extractor.')}
+                  </p>
+                </div>
+              )}
+              {!updateStatus?.storeManaged && <>
               {/* Current Update Status Card */}
               <div className="p-4 rounded-2xl bg-gradient-to-br from-[#161822] to-[#111116] border border-white/[0.09] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -831,6 +842,7 @@ export const SettingsUpdateModal: React.FC = () => {
                   <span>{tx(language, 'Cập nhật lõi giải mã', 'Update Extractor')}</span>
                 </button>
               </div>
+              </>}
             </>
           )}
 
@@ -920,7 +932,7 @@ export const SettingsUpdateModal: React.FC = () => {
                     onChange={(next) => void handleSaveUpdaterConfig({ minimizeToTray: next })}
                   />
 
-                  <PluginToggleRow
+                  {!updateStatus?.storeManaged && <PluginToggleRow
                     icon={<RefreshCw className="w-4 h-4 text-sky-300" />}
                     title={tx(
                       language,
@@ -935,7 +947,7 @@ export const SettingsUpdateModal: React.FC = () => {
                     )}
                     checked={updateStatus?.launchOnStartup ?? false}
                     onChange={(next) => void handleSaveUpdaterConfig({ launchOnStartup: next })}
-                  />
+                  />}
                 </>
               )}
             </div>

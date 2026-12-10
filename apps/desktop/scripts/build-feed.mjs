@@ -26,6 +26,20 @@ export function writeBuildFeed() {
   const feed = resolveBuildFeed();
   const dir = path.join(desktopDir, 'build');
   const builder = JSON.parse(fs.readFileSync(path.join(desktopDir, 'electron-builder.json'), 'utf8'));
+  const azureSignOptions = {
+    endpoint: process.env.SIGNING_ENDPOINT?.trim(),
+    codeSigningAccountName: process.env.SIGNING_ACCOUNT?.trim(),
+    certificateProfileName: process.env.SIGNING_PROFILE?.trim(),
+    publisherName: process.env.SIGNING_PUBLISHER?.trim(),
+  };
+  const signingFields = Object.values(azureSignOptions);
+  if (signingFields.some(Boolean)) {
+    if (!signingFields.every(Boolean)) {
+      throw new Error('Cần đủ SIGNING_ENDPOINT, SIGNING_ACCOUNT, SIGNING_PROFILE và SIGNING_PUBLISHER để ký qua Azure.');
+    }
+    builder.forceCodeSigning = true;
+    builder.win.azureSignOptions = azureSignOptions;
+  }
   if (feed.feedProvider === 'github' && feed.feedTarget) {
     const [owner, repo] = feed.feedTarget.split('/');
     builder.publish = [{ provider: 'github', owner, repo }];
