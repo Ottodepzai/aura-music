@@ -28,6 +28,7 @@ import { PlayerBar } from './components/PlayerBar';
 import { PlaylistMixView } from './components/PlaylistMixView';
 import { QueueDrawer } from './components/QueueDrawer';
 import { RadioBuilder } from './components/RadioBuilder';
+import { SaveTrackToPlaylist } from './components/SaveTrackToPlaylist';
 import { SearchResultsView } from './components/SearchResultsView';
 import { SettingsUpdateModal } from './components/SettingsUpdateModal';
 import { StreamSwapModal } from './components/StreamSwapModal';
@@ -963,6 +964,7 @@ export const App: React.FC = () => {
       <TikTokStudioModal />
       <CommandPalette />
       <ConfirmDeleteModal />
+      <SaveTrackToPlaylist />
 
       {/* Live Ready-to-Install Update Pill Banner */}
       {updateStatus?.phase === 'downloaded' && (

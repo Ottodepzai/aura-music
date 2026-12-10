@@ -25,7 +25,7 @@ import {
   type TransitionPreset,
 } from '@auramix/shared';
 import { create } from 'zustand';
-import { getSavedAudioBlob, removeTrackFromOfflineVault } from '../storage/offlineVault';
+import { getSavedAudioBlob, removeTrackFromOfflineVault, saveTrackToOfflineVault } from '../storage/offlineVault';
 import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
@@ -72,6 +72,8 @@ export interface AuraStoreState {
   localTracks: Track[];
   offlineTrackIds: Set<string>;
   offlinePlaylistIds: Set<string>;
+  savePlaylistTrack: Track | null;
+  setSavePlaylistTrack: (track: Track | null) => void;
 
   // Search
   searchQuery: string;
@@ -161,7 +163,7 @@ export interface AuraStoreState {
   confirmDeletePlaylist: (id: string, purgeOffline?: boolean) => Promise<void>;
   renamePlaylist: (id: string, name: string, description?: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
-  addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
+  addTrackToPlaylist: (playlistId: string, track: Track, newName?: string) => Promise<{ playlist: Playlist; added: boolean }>;
   togglePlaylistMixMode: (playlistId: string) => Promise<void>;
   applySmartDjSort: (playlistId: string) => Promise<void>;
   craftPlaylistMixSet: (playlistId: string, arc: DjSetArcId) => Promise<void>;
@@ -472,6 +474,8 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   centerView: 'home',
   libraryFilter: 'all',
   navHistory: [{ view: 'home', playlistId: null }],
+  savePlaylistTrack: null,
+  setSavePlaylistTrack: (track) => set({ savePlaylistTrack: track }),
   navIndex: 0,
   localTracks: [],
   offlineTrackIds: new Set<string>(),
@@ -901,28 +905,25 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     }
   },
 
-  addTrackToPlaylist: async (playlistId, track) => {
-    const pl = get().playlists.find((p) => p.id === playlistId);
-    if (!pl) return;
-    const updatedTracks = [...pl.tracks, { ...track, addedAt: new Date().toISOString() }];
-    const updated: Playlist = {
-      ...pl,
-      coverUrl: pl.tracks.length === 0 ? track.coverUrl : pl.coverUrl,
-      tracks: updatedTracks,
-    };
-    set((s) => ({
-      playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)),
-    }));
-    try {
-      await fetch('/api/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated),
-      });
-    } catch {
-      // ignore
+  addTrackToPlaylist: async (playlistId, track, newName) => {
+    if (track.source === 'local') {
+      await saveTrackToOfflineVault(track);
+      set((s) => ({ offlineTrackIds: new Set([...s.offlineTrackIds, track.id]) }));
     }
-    get().showToast(`Added "${track.title}" to ${pl.name}`);
+    const response = await fetch(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ track, newName }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error('Could not save the track to this playlist');
+    const result = await response.json() as { playlist: Playlist; added: boolean };
+    set((s) => ({
+      playlists: s.playlists.some((p) => p.id === playlistId)
+        ? s.playlists.map((p) => p.id === playlistId ? result.playlist : p)
+        : [result.playlist, ...s.playlists],
+    }));
+    return result;
   },
 
   togglePlaylistMixMode: async (playlistId) => {

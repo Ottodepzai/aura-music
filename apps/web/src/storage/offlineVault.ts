@@ -102,16 +102,19 @@ async function saveTrack(track: Track): Promise<void> {
 
   if (await getSavedAudioBlob(track.id)) return;
   const params = new URLSearchParams({ title: track.title, artist: track.artist, duration: String(track.duration || 0) });
-  const audio = fetch(`/api/download/${encodeURIComponent(track.streamId || track.id)}?${params}`).then(response => {
+  if (track.source === 'local' && !track.localObjectUrl) throw new Error('Local audio must be opened on this device');
+  const audioUrl = track.source === 'local' ? track.localObjectUrl!
+    : `/api/download/${encodeURIComponent(track.streamId || track.id)}?${params}`;
+  const audio = fetch(audioUrl).then(response => {
     if (!response.ok) throw new Error(`Audio download failed (${response.status})`);
     return response.blob();
   });
   const [audioBlob, coverBlob, lyrics, analysis] = await Promise.all([
     audio,
     fetch(track.coverUrl).then(r => r.ok ? r.blob() : undefined).catch(() => undefined),
-    fetch(`/api/lyrics?id=${encodeURIComponent(track.streamId)}&${params}`)
+    track.source === 'local' ? Promise.resolve(undefined) : fetch(`/api/lyrics?id=${encodeURIComponent(track.streamId)}&${params}`)
       .then(r => r.ok ? r.json() as Promise<LyricsPayload> : undefined).catch(() => undefined),
-    fetch(`/api/analyze/${encodeURIComponent(track.streamId)}?${params}&bpm=${track.bpm}&key=${track.camelotKey}`)
+    track.source === 'local' ? Promise.resolve(undefined) : fetch(`/api/analyze/${encodeURIComponent(track.streamId)}?${params}&bpm=${track.bpm}&key=${track.camelotKey}`)
       .then(r => r.ok ? r.json() as Promise<TrackAnalysis> : undefined).catch(() => undefined),
   ]);
 
@@ -119,7 +122,7 @@ async function saveTrack(track: Track): Promise<void> {
 
   const record: VaultTrackRecord = {
     id: track.id,
-    track: { ...track, isOffline: true },
+    track: { ...track, localObjectUrl: undefined, isOffline: true },
     coverBlob,
     lyrics,
     analysis,

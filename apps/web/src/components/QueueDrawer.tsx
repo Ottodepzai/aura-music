@@ -2,6 +2,7 @@ import type { Track } from '@auramix/shared';
 import { History, ListMusic, Play, Radio, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { tx } from '../utils/i18n';
 import { CamelotPill, formatDuration } from './CamelotPill';
 
@@ -188,6 +189,7 @@ export const QueueDrawer: React.FC = () => {
                     <span className="text-[11px] font-mono-dsp text-zinc-500">
                       {formatDuration(track.duration)}
                     </span>
+                    <SaveTrackButton track={track} />
                     <button
                       onClick={() => removeQueueIndex(idx)}
                       className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-400"

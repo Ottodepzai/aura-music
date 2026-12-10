@@ -13,6 +13,7 @@ import {
 import React, { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { tx } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
@@ -293,6 +294,7 @@ export const FavoritesView: React.FC<{
                   >
                     <ArrowDownToLine className="w-4 h-4" />
                   </button>
+                  <SaveTrackButton track={track} />
                   <span className="text-xs font-mono-dsp text-zinc-400 w-9 sm:w-11 text-right">
                     {formatDuration(track.duration)}
                   </span>

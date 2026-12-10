@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import type { Playlist } from '@auramix/shared';
+import { bodyLimit } from 'hono/body-limit';
+import type { Playlist, Track } from '@auramix/shared';
 import {
   deletePlaylistById,
   getPlaylistById,
@@ -7,6 +8,7 @@ import {
   removeTrackFromPlaylist,
   renamePlaylistById,
   saveStreamMapping,
+  saveTrackInPlaylist,
   upsertPlaylist,
 } from '../db/sqlite.js';
 
@@ -65,6 +67,29 @@ libraryRoutes.delete('/playlists/:id', (c) => {
     removedTransitions: result.removedTransitions,
     playlists: listPlaylists(),
   });
+});
+
+libraryRoutes.post('/playlists/:id/tracks', bodyLimit({ maxSize: 128_000 }), async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json<{ track?: Track; newName?: string }>().catch(() => null);
+  const track = body?.track;
+  if (!track || typeof track.id !== 'string' || !track.id.trim() ||
+      typeof track.title !== 'string' || !track.title.trim() ||
+      typeof track.streamId !== 'string' || !track.streamId.trim() ||
+      typeof track.artist !== 'string' || typeof track.album !== 'string' ||
+      typeof track.coverUrl !== 'string' || !Number.isFinite(track.duration) || track.duration < 0 ||
+      !Number.isFinite(track.bpm) || !/^(?:[1-9]|1[0-2])[AB]$/.test(track.camelotKey) ||
+      !['ytm', 'youtube', 'spotify', 'tiktok', 'demo', 'local'].includes(track.source)) {
+    return c.json({ error: 'Valid track object is required' }, 400);
+  }
+  const newName = body?.newName;
+  if (newName !== undefined && (typeof newName !== 'string' || !newName.trim() || newName.trim().length > 120)) {
+    return c.json({ error: 'Playlist name must contain 1–120 characters' }, 400);
+  }
+  if (id === 'pl-local-files') return c.json({ error: 'Playlist is not editable through this route' }, 404);
+  const result = saveTrackInPlaylist(id, track, newName?.trim());
+  if (!result) return c.json({ error: 'Playlist not found' }, 404);
+  return c.json(result);
 });
 
 /** Remove a single track from a playlist (prunes its transitions) */

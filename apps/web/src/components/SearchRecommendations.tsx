@@ -3,6 +3,7 @@ import { ListPlus, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 export function SearchRecommendations({ results }: { results: Track[] }) {
   const language = useAuraStore((s) => s.language);
@@ -47,6 +48,7 @@ export function SearchRecommendations({ results }: { results: Track[] }) {
               className="shrink-0 rounded-md p-2 text-zinc-400 hover:bg-white/10 hover:text-white">
               <ListPlus size={14} />
             </button>
+            <SaveTrackButton track={track} />
           </li>
         ))}
       </ul>

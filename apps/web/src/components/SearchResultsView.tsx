@@ -23,7 +23,6 @@ import {
   Loader2,
   Maximize2,
   Play,
-  Plus,
   RefreshCw,
   Volume2,
   Wand2,
@@ -36,6 +35,7 @@ import { MOOD_CHIP_LABELS, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 import { SearchRecommendations } from './SearchRecommendations';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 const MOOD_CHIPS = [
   'Relax',
@@ -115,7 +115,6 @@ export const SearchResultsView: React.FC<{
     isSearching,
     playTrack,
     enqueueTrack,
-    addTrackToPlaylist,
     craftPlaylistMixSet,
     fetchPlaylists,
     showToast,
@@ -148,7 +147,6 @@ export const SearchResultsView: React.FC<{
       isSearching: s.isSearching,
       playTrack: s.playTrack,
       enqueueTrack: s.enqueueTrack,
-      addTrackToPlaylist: s.addTrackToPlaylist,
       craftPlaylistMixSet: s.craftPlaylistMixSet,
       fetchPlaylists: s.fetchPlaylists,
       showToast: s.showToast,
@@ -165,7 +163,6 @@ export const SearchResultsView: React.FC<{
 
   const [selectedMood, setSelectedMood] = useState<MoodChip | null>(null);
   const [radioSeed, setRadioSeed] = useState(0);
-  const [openAddMenuTrackId, setOpenAddMenuTrackId] = useState<string | null>(null);
   const [trendingCategory, setTrendingCategory] = useState<TrendingCategory>('vn');
   const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
   const [communityPlaylists, setCommunityPlaylists] = useState<CommunityPlaylistSummary[]>([]);
@@ -1067,43 +1064,7 @@ export const SearchResultsView: React.FC<{
                   <ArrowUpDown className="w-4 h-4" />
                 </button>
 
-                <div className="relative">
-                  <button
-                    onClick={() =>
-                      setOpenAddMenuTrackId(openAddMenuTrackId === track.id ? null : track.id)
-                    }
-                    title={tx(language, 'Thêm vào Playlist', 'Add to Playlist')}
-                    className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-
-                  {openAddMenuTrackId === track.id && (
-                    <div
-                      className={`absolute right-0 ${
-                        idx >= Math.max(2, searchResults.length - 4)
-                          ? 'bottom-full mb-1.5'
-                          : 'top-8'
-                      } z-40 w-52 max-h-56 overflow-y-auto bg-[#1E1E25] border border-white/15 rounded-xl shadow-2xl py-1.5`}
-                    >
-                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        {tx(language, 'Thêm vào Bộ Mix', 'Add to Mix Playlist')}
-                      </div>
-                      {playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          onClick={() => {
-                            void addTrackToPlaylist(pl.id, track);
-                            setOpenAddMenuTrackId(null);
-                          }}
-                          className="w-full px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-white/10 truncate"
-                        >
-                          {pl.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <SaveTrackButton track={track} />
 
                 <span className="text-xs font-mono-dsp text-zinc-400 w-11 text-right">
                   {formatDuration(track.duration)}

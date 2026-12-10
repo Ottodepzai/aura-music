@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   createPresetTransition,
   getHarmonicCompatibility,
+  isSamePlaylistTrack,
   type CamelotKey,
   type LibraryBackupPayload,
   type LyricsPayload,
@@ -409,6 +410,34 @@ export const renamePlaylistById = db.transaction(
       id
     );
     return getPlaylistById(id);
+  }
+);
+
+export const saveTrackInPlaylist = db.transaction(
+  (id: string, track: Track, newName?: string): { playlist: Playlist; added: boolean } | null => {
+    const playlist = getPlaylistById(id) ?? (newName ? {
+      id,
+      name: newName,
+      description: '',
+      coverUrl: '',
+      mixMode: true,
+      sourceType: 'user' as const,
+      tracks: [],
+      transitions: {},
+    } : null);
+    if (!playlist) return null;
+    if (playlist.tracks.some((saved) => isSamePlaylistTrack(saved, track))) {
+      return { playlist, added: false };
+    }
+    const added: Track = { ...track, addedAt: new Date().toISOString() };
+    delete added.localObjectUrl;
+    const updated: Playlist = {
+      ...playlist,
+      coverUrl: playlist.tracks.length ? playlist.coverUrl : track.coverUrl || playlist.coverUrl,
+      tracks: [...playlist.tracks, added],
+    };
+    upsertPlaylist(updated);
+    return { playlist: updated, added: true };
   }
 );
 

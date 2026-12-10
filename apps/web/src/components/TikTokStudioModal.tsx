@@ -18,6 +18,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { tx } from '../utils/i18n';
 import { CamelotPill, formatDuration } from './CamelotPill';
 
@@ -39,8 +40,6 @@ export const TikTokStudioModal: React.FC = () => {
     favoriteKeySet,
     downloadTrackToComputer,
     downloadTikTokVideoToComputer,
-    playlists,
-    addTrackToPlaylist,
     fetchPlaylists,
     selectPlaylist,
     showToast,
@@ -55,8 +54,6 @@ export const TikTokStudioModal: React.FC = () => {
       favoriteKeySet: s.favoriteKeySet,
       downloadTrackToComputer: s.downloadTrackToComputer,
       downloadTikTokVideoToComputer: s.downloadTikTokVideoToComputer,
-      playlists: s.playlists,
-      addTrackToPlaylist: s.addTrackToPlaylist,
       fetchPlaylists: s.fetchPlaylists,
       selectPlaylist: s.selectPlaylist,
       showToast: s.showToast,
@@ -422,20 +419,7 @@ export const TikTokStudioModal: React.FC = () => {
                           <Heart className={`w-4 h-4 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
                         </button>
 
-                        {playlists[0] && (
-                          <button
-                            type="button"
-                            onClick={() => void addTrackToPlaylist(playlists[0]!.id, tr)}
-                            title={tx(
-                              language,
-                              `Thêm vào "${playlists[0]!.name}"`,
-                              `Add to "${playlists[0]!.name}"`
-                            )}
-                            className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 transition"
-                          >
-                            <ListPlus className="w-4 h-4" />
-                          </button>
-                        )}
+                        <SaveTrackButton track={tr} className="border border-white/10 bg-white/[0.06] p-2" />
                       </div>
                     </div>
                   );
@@ -565,6 +549,7 @@ export const TikTokStudioModal: React.FC = () => {
                         >
                           <ListPlus className="w-3.5 h-3.5" />
                         </button>
+                        <SaveTrackButton track={tr} />
                         <button
                           type="button"
                           onClick={() => downloadTrackToComputer(tr)}

@@ -42,6 +42,7 @@ import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 function resolveRowTransition(
   playlistId: string,
@@ -658,8 +659,8 @@ export const PlaylistMixView: React.FC<{
         <div
           className={`grid ${
             rightPanel !== 'none'
-              ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px]'
-              : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_112px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_114px]'
+              ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px]'
+              : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_142px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_144px]'
           } gap-2 sm:gap-2.5 px-2.5 py-2.5 text-[10px] font-mono-dsp font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08]`}
         >
           <div className="text-center">#</div>
@@ -754,8 +755,8 @@ export const PlaylistMixView: React.FC<{
                     }}
                     className={`aura-row-spotlight relative group grid ${
                       rightPanel !== 'none'
-                        ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px]'
-                        : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_108px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_112px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_114px]'
+                        ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px]'
+                        : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_142px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_144px]'
                     } gap-2 sm:gap-2.5 items-center px-2.5 sm:px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
                       isMixingIn
                         ? 'bg-sky-500/12 border border-sky-400/45 shadow-md'
@@ -895,8 +896,9 @@ export const PlaylistMixView: React.FC<{
                       </div>
                     )}
 
-                    {/* Duration + Hover Quick Actions (contained cleanly inside 108px-114px column, zero overlap!) */}
+                    {/* Duration and quick actions */}
                     <div className="flex items-center justify-end gap-0.5 min-w-0 overflow-hidden">
+                      <SaveTrackButton track={track} className="max-sm:hidden" />
                       <button
                         type="button"
                         onClick={(e) => {

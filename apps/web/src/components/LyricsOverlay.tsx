@@ -50,6 +50,7 @@ import { clampAccentForObsidian, pickMostVibrantPair } from '../utils/themeEngin
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
 import { LyricStudio } from './LyricStudio';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { WebGLFluidBackground } from './WebGLFluidBackground';
 
 type StageMode = 'cover_flow' | 'full_lyrics';
@@ -834,6 +835,7 @@ export const LyricsOverlay: React.FC = () => {
           >
             <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-400 text-rose-400' : ''}`} />
           </button>
+          <SaveTrackButton track={currentTrack} className="rounded-full border border-white/12 bg-black/35" />
 
           <div className="hidden sm:inline-flex items-center rounded-full bg-black/35 backdrop-blur-xl border border-white/12 overflow-hidden">
             <button

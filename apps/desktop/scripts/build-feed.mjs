@@ -22,23 +22,44 @@ export function resolveBuildFeed(env = process.env) {
   return { feedProvider, feedTarget: normalizeFeedTarget(feedProvider, feedTarget) };
 }
 
+export function resolveWindowsSigning(env = process.env) {
+  const endpoint = env.SIGNING_ENDPOINT?.trim();
+  const codeSigningAccountName = env.SIGNING_ACCOUNT?.trim();
+  const certificateProfileName = env.SIGNING_PROFILE?.trim();
+  const publisherName = env.SIGNING_PUBLISHER?.trim();
+  const certificateSha1 = env.SIGNING_CERT_SHA1?.replace(/\s/g, '').toUpperCase();
+  const usesAzure = Boolean(endpoint || codeSigningAccountName || certificateProfileName);
+  if (usesAzure && certificateSha1) {
+    throw new Error('Chọn một nguồn ký: hồ sơ Azure hoặc chứng chỉ trong Windows Certificate Store.');
+  }
+  if (certificateSha1) {
+    if (!/^[A-F0-9]{40}$/.test(certificateSha1) || !publisherName) {
+      throw new Error('Ký qua Windows cần SIGNING_CERT_SHA1 gồm 40 ký tự hex và SIGNING_PUBLISHER khớp chứng chỉ.');
+    }
+    return {
+      publisherName,
+      certificateSha1,
+      options: { signtoolOptions: { certificateSha1, publisherName, signingHashAlgorithms: ['sha256'] } },
+    };
+  }
+  if (!usesAzure && !publisherName) return null;
+  if (!endpoint || !codeSigningAccountName || !certificateProfileName || !publisherName) {
+    throw new Error('Ký qua Azure cần SIGNING_ENDPOINT, SIGNING_ACCOUNT, SIGNING_PROFILE và SIGNING_PUBLISHER.');
+  }
+  return {
+    publisherName,
+    options: { azureSignOptions: { endpoint, codeSigningAccountName, certificateProfileName, publisherName } },
+  };
+}
+
 export function writeBuildFeed() {
   const feed = resolveBuildFeed();
   const dir = path.join(desktopDir, 'build');
   const builder = JSON.parse(fs.readFileSync(path.join(desktopDir, 'electron-builder.json'), 'utf8'));
-  const azureSignOptions = {
-    endpoint: process.env.SIGNING_ENDPOINT?.trim(),
-    codeSigningAccountName: process.env.SIGNING_ACCOUNT?.trim(),
-    certificateProfileName: process.env.SIGNING_PROFILE?.trim(),
-    publisherName: process.env.SIGNING_PUBLISHER?.trim(),
-  };
-  const signingFields = Object.values(azureSignOptions);
-  if (signingFields.some(Boolean)) {
-    if (!signingFields.every(Boolean)) {
-      throw new Error('Cần đủ SIGNING_ENDPOINT, SIGNING_ACCOUNT, SIGNING_PROFILE và SIGNING_PUBLISHER để ký qua Azure.');
-    }
+  const signing = resolveWindowsSigning();
+  if (signing) {
     builder.forceCodeSigning = true;
-    builder.win.azureSignOptions = azureSignOptions;
+    Object.assign(builder.win, signing.options);
   }
   if (feed.feedProvider === 'github' && feed.feedTarget) {
     const [owner, repo] = feed.feedTarget.split('/');

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { useTrackSuggestions } from '../utils/useTrackSuggestions';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 type Seed = { kind: 'artist' | 'genre'; label: string } | { kind: 'song'; label: string; artist: string; streamId: string };
 const genres = ['V-Pop', 'Lo-fi', 'Deep House', 'R&B', 'K-Pop', 'Indie', 'Drum & Bass'];
@@ -186,6 +187,7 @@ export function RadioBuilder() {
                     className="rounded-lg p-2.5 text-zinc-300 hover:bg-white/10" onClick={() => useAuraStore.getState().enqueueTrack(track)}>
                     <ListPlus size={17} />
                   </button>
+                  <SaveTrackButton track={track} />
                 </li>
               ))}
             </ol>

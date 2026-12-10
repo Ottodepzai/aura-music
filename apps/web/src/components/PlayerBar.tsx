@@ -31,6 +31,7 @@ import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { SpectrumVisualizer } from './SpectrumVisualizer';
 
 export const PlayerBar: React.FC<{
@@ -631,6 +632,7 @@ export const PlayerBar: React.FC<{
 
         {/* Right: Queue, Full Stage, DSP, PiP, Volume */}
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {currentTrack && <SaveTrackButton track={currentTrack} />}
           <button
             onClick={() => setRightPanel('queue')}
             title={tx(language, 'Danh sách phát tiếp theo', 'Continue Playing Queue')}

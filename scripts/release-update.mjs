@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { resolveBuildFeed } from '../apps/desktop/scripts/build-feed.mjs';
+import { resolveBuildFeed, resolveWindowsSigning } from '../apps/desktop/scripts/build-feed.mjs';
 import { checkPublishedRelease, publishRelease, verifyRelease } from './github-release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -65,6 +65,7 @@ async function main() {
   }
   if (values.publish && process.env.GITHUB_ACTIONS === 'true' &&
       await checkPublishedRelease(feed.feedTarget, version, token)) return;
+  const signing = resolveWindowsSigning(env);
 
   const lock = readJson('package-lock.json');
   for (const dir of ['', 'apps/api', 'apps/web', 'apps/desktop', 'packages/shared']) {
@@ -85,10 +86,26 @@ async function main() {
   }
   const names = await verifyRelease(directory, version);
   console.log(`[AuraMix] Verified SHA-512 and release files in ${directory}`);
-  if ([env.SIGNING_ENDPOINT, env.SIGNING_ACCOUNT, env.SIGNING_PROFILE, env.SIGNING_PUBLISHER].some(Boolean)) {
+  if (signing) {
     const verification = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      "$sig = Get-AuthenticodeSignature -LiteralPath $env:AURAMIX_INSTALLER; if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -ne $env:SIGNING_PUBLISHER) { throw 'Invalid installer signature, publisher or timestamp' }",
-    ], { stdio: 'inherit', env: { ...env, AURAMIX_INSTALLER: path.join(directory, names[0]) } });
+      [
+        "$ErrorActionPreference = 'Stop'",
+        "Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1')",
+        '$sig = Get-AuthenticodeSignature -LiteralPath $env:AURAMIX_INSTALLER',
+        "if ($sig.Status -ne 'Valid') { throw ('Invalid installer signature: ' + $sig.Status) }",
+        "if (!$sig.TimeStamperCertificate) { throw 'Installer signature does not have a verified timestamp' }",
+        "if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:AURAMIX_SIGNER_NAME) { throw 'Installer publisher does not match SIGNING_PUBLISHER' }",
+        "if ($env:AURAMIX_SIGNER_THUMBPRINT -and $sig.SignerCertificate.Thumbprint -ne $env:AURAMIX_SIGNER_THUMBPRINT) { throw 'Installer did not use the selected certificate' }",
+      ].join('\n'),
+    ], {
+      stdio: 'inherit',
+      env: {
+        ...env,
+        AURAMIX_INSTALLER: path.join(directory, names[0]),
+        AURAMIX_SIGNER_NAME: signing.publisherName,
+        AURAMIX_SIGNER_THUMBPRINT: signing.certificateSha1 ?? '',
+      },
+    });
     if (verification.status !== 0) throw new Error('Bộ cài chưa vượt qua kiểm tra chữ ký Authenticode.');
   }
 

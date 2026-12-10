@@ -20,11 +20,13 @@ AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể 
 
 Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
 
-Bộ cài GitHub **v1.1.0** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+Bộ cài GitHub **v1.1.1** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
 
 ## Tìm nhạc, tạo radio và chỉnh lời
 
 Trong bản 1.1.0, ô tìm kiếm gợi ý bài ngay khi bạn gõ. Dùng **↑ / ↓** và **Enter** để phát một bài gợi ý, hoặc nhấn **Enter** khi chưa chọn bài để xem đầy đủ kết quả và các bài liên quan.
+
+Từ bản 1.1.1, bấm biểu tượng thư mục dấu cộng **Lưu vào playlist** bên cạnh bài đang phát, kết quả tìm kiếm hoặc bài gợi ý. Chọn playlist có sẵn hoặc nhập tên mới và bấm **Tạo và lưu**.
 
 - **Tạo Radio** nhận tối đa sáu bài hát, nghệ sĩ hoặc thể loại. Nghe danh sách ngay, thêm từng bài vào hàng chờ, hoặc lưu thành playlist để phối sau.
 - **Sân khấu → Lời Nhạc Full → Chỉnh lời** mở trình canh nhịp. Dán lời, nhập tệp LRC hoặc nghe nhạc rồi nhấn **Ctrl + Enter** ở đầu mỗi câu. Các nút **−0.25s** và **+0.25s** chỉnh độ lệch cho riêng bản thu đó. Khi nguồn chỉ có văn bản, AuraMix hiển thị lời để đọc.
@@ -57,6 +59,8 @@ Chạy `npm run typecheck` để kiểm tra TypeScript và `npm run desktop:buil
 **GitHub Releases.** Đẩy tag ổn định dạng `vX.Y.Z` hoặc chạy workflow **Build & Publish AuraMix Auto-Update Release** với số phiên bản mới. Workflow đóng gói bộ cài, kiểm tra SHA-512 và đăng bộ cài cùng hai tệp cập nhật. Để thực hiện từ máy Windows đã đăng nhập GitHub, dùng `npm run release:new -- X.Y.Z --publish`, thay `X.Y.Z` bằng phiên bản cần phát hành.
 
 **Ký bộ cài GitHub.** Workflow hỗ trợ hồ sơ **Public Trust** của Microsoft Artifact Signing. Trong GitHub Actions, đặt các repository variables `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` và `SIGNING_PUBLISHER` (tên CN trên chứng chỉ). Lưu thông tin của ứng dụng Azure được cấp quyền ký vào repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` và `AZURE_CLIENT_SECRET`. Khi đã cấu hình, quy trình kiểm tra nhà phát hành, chữ ký Authenticode và dấu thời gian trước khi đăng. SmartScreen còn xét uy tín của tệp khi người dùng tải trực tiếp.
+
+**Ký trên máy Windows.** Nếu nhà phát hành có chứng chỉ ký mã được Windows tin cậy, có thể ký bằng chứng chỉ đó hoặc khóa phần cứng mà trình điều khiển hiển thị trong Windows Certificate Store. Đặt `SIGNING_CERT_SHA1` bằng thumbprint của chứng chỉ và `SIGNING_PUBLISHER` bằng tên nhà phát hành đã được xác minh trên chứng chỉ. Chạy `npm run release:new -- X.Y.Z` để tạo và kiểm tra bộ cài đã ký. [Xác minh danh tính cho Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
 
 **Microsoft Store.** Trên Windows, dùng `npm run desktop:store -- --preview` để thử đóng gói APPX x64. Gói trong `release/store-preview/` dùng danh tính thử nghiệm. Để tạo gói nộp Store, giữ tên ứng dụng trong Partner Center rồi đặt các biến môi trường theo **Product identity** của sản phẩm.
 
