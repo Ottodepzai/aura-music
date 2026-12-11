@@ -27,6 +27,7 @@ export interface Track {
   bpm: number;
   camelotKey: CamelotKey;
   addedAt: string; // ISO string
+  publishedAt?: string; // Upload or premiere time reported by the music source.
   spotifyId?: string;
   externalUrl?: string;
   matchConfidence?: number; // 0 - 100
@@ -39,6 +40,11 @@ export interface Track {
   bpmConfidence?: number; // 0..1 autocorrelation confidence
   energy?: number; // 0..1 rhythmic energy
   analyzed?: boolean; // true once full-duration real PCM audio has been analyzed
+}
+
+export interface MusicReleases {
+  songs: Track[];
+  videos: Track[];
 }
 
 export type AlchemyRecipe =

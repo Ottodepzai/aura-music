@@ -20,13 +20,17 @@ AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể 
 
 Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
 
-Bộ cài GitHub **v1.1.3** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+Từ **v1.1.4**, khi chọn **Khởi động lại & cài đặt**, bộ cập nhật dùng lại thư mục và phạm vi cài đặt hiện tại rồi tự mở lại AuraMix.
+
+Bộ cài GitHub **v1.1.4** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
 
 ## Khám phá nhạc thịnh hành
 
 Mở **Trang chủ → Thịnh hành** để xem bảng xếp hạng tuần ở Việt Nam, trên thế giới và các MV YouTube. Mục **TikTok** tổng hợp gợi ý theo xu hướng từ YouTube. Dùng thanh trượt hoặc nút mũi tên để xem thêm bài hát và playlist. Trên điện thoại, bạn cũng có thể vuốt ngang từng danh sách.
 
 Từ **v1.1.3**, ô mở nhanh trên Trang chủ dẫn thẳng đến playlist trong thư viện. Các hàng playlist và MV có **Xem tất cả**. **Nghe gần đây** lấy từ lịch sử của tài khoản đang đăng nhập, còn **Radio gợi ý** tạo hàng chờ từ bài hát bạn chọn. Bấm ảnh bìa bên thanh phát để mở **Đang phát**, xem bài liên quan và bài tiếp theo.
+
+Các mục **Nhạc mới tuần này** và **MV mới trong tuần** hiển thị nội dung đăng trong 7 ngày qua, xếp mới nhất lên trước. **Radio gợi ý** lấy nguồn từ nhạc mới và bỏ qua các bài đã nghe khi tạo đài. Chọn **Ngủ ngon**, **Thư giãn** hoặc một tâm trạng khác để nghe các bài cùng phong cách, rồi bấm **Lưu playlist** nếu muốn giữ bản phối.
 
 ## Tìm nhạc, tạo radio và chỉnh lời
 

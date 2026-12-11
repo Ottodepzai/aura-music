@@ -36,6 +36,7 @@
     ]
   },
   "nsis": {
+    "include": "extra/installer.nsh",
     "oneClick": false,
     "perMachine": false,
     "allowToChangeInstallationDirectory": true,

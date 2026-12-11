@@ -5,6 +5,7 @@ export * from './camelot.js';
 export * from './outroScanner.js';
 export * from './updateFeed.js';
 export * from './lrc.js';
+export * from './moodMix.js';
 
 export function isSamePlaylistTrack(a: Track, b: Track): boolean {
   return (a.originalTrackId || a.id) === (b.originalTrackId || b.id) ||

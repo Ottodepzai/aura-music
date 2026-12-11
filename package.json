@@ -1,6 +1,6 @@
 {
   "name": "auramix-ultimate",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "private": true,
   "description": "AuraMix Ultimate — All-in-one PWA Music Streaming, Dual-Deck DJ Mixing & Reactive Lyrics Studio",
   "workspaces": [

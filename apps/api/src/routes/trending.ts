@@ -5,9 +5,11 @@ import type {
   TrendingCategory,
   TrendingFeedResponse,
 } from '@auramix/shared';
+import { matchMoodStyle, MOOD_CHIPS, type MoodChip } from '@auramix/shared';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { getPlaylistById, upsertPlaylist } from '../db/sqlite.js';
+import { getCachedAnalysis, getPlaylistById, upsertPlaylist } from '../db/sqlite.js';
+import { loadMusicReleases, newestSingleUploads } from '../services/musicReleases.js';
 import {
   getInnertube,
   getRelatedRadioTracks,
@@ -48,7 +50,7 @@ const categoryQueries: Record<TrendingCategory, { songs: string[]; playlists: st
     playlists: ['Top Songs Global playlists YouTube Music', 'global trending pop music playlist'],
   },
   tiktok: {
-    songs: ['nhạc tiktok việt nam hot trend mới nhất', 'viral tiktok songs this week', 'trending tiktok songs sped up remixes'],
+    songs: ['nhạc TikTok remix official audio', 'viral tiktok songs official audio sped up', 'nhạc trẻ TikTok remix bản full'],
     playlists: ['playlist nhạc TikTok Việt Nam hot trend mới nhất', 'viral TikTok songs playlist this month'],
   },
   youtube: {
@@ -82,6 +84,25 @@ type PlaylistSearchItem = {
 
 const feedCache = new Map<TrendingCategory, { expiresAt: number; data: TrendingFeedResponse }>();
 const pendingFeeds = new Map<TrendingCategory, Promise<TrendingFeedResponse>>();
+
+const moodQueries: Record<MoodChip, [string, string]> = {
+  Relax: ['lofi chillhop mellow beats instrumental', 'chill acoustic relaxing instrumental guitar'],
+  Sleep: ['soft piano deep sleep gentle piano music', 'ambient deep sleep soundscape soft music'],
+  Energize: ['upbeat electronic dance house energy music', 'dance pop upbeat workout music'],
+  Sad: ['nhạc buồn ballad thất tình nhạc trẻ', 'sad songs heartbreak acoustic ballad'],
+  Romance: ['tình ca acoustic', 'acoustic love songs'],
+  'Feel Good': ['feel good upbeat pop happy music', 'upbeat funk soul feel good songs'],
+  Workout: ['workout dance music gym house', 'running music cardio electronic edm'],
+  Party: ['house party dance music club mix', 'vinahouse dance remix party'],
+  Commute: ['city pop essentials', 'indie pop essentials'],
+  Focus: ['lofi study beats focus music instrumental', 'instrumental piano study focus music'],
+};
+const moodPlaylists: Partial<Record<MoodChip, { id: string; title: string }>> = {
+  Commute: { id: 'PLtYOherj5A74XQJjDqVJ1A64ek3eG8AuR', title: 'City Pop Essentials' },
+  Romance: { id: 'PLbMsPBl-6e0k', title: 'Tất cả ca khúc – Tình ca Acoustic' },
+};
+const moodCache = new Map<MoodChip, { expires: number; tracks: Track[] }>();
+const pendingMoods = new Map<MoodChip, Promise<Track[]>>();
 
 function ensureSquareCover(coverUrl: string): string {
   if (coverUrl.startsWith('/api/cover?') && !coverUrl.includes('square=1')) return coverUrl + '&square=1';
@@ -138,6 +159,9 @@ async function loadTrendingFeed(category: TrendingCategory): Promise<TrendingFee
   let tracks: TrendingFeedResponse['tracks'];
   if (chartReady) {
     tracks = chartTracks;
+  } else if (category === 'tiktok') {
+    const groups = await Promise.all(config.songs.map((query) => within(searchStandardYouTube(query, 26, 'week'), [])));
+    tracks = newestSingleUploads(groups.flat().filter((track) => /tiktok|douyin|tóp tóp/i.test(track.title)), 30);
   } else {
     const search = category === 'youtube' ? searchStandardYouTube : searchYouTubeMusic;
     const groups = await Promise.all(config.songs.map((query) => within(search(query, 18), [])));
@@ -189,6 +213,45 @@ trendingRoutes.get('/', async (c) => {
     pendingFeeds.set(category, pending);
   }
   return c.json(await pending);
+});
+
+trendingRoutes.get('/releases', async (c) => c.json(await within(loadMusicReleases(), { songs: [], videos: [] })));
+
+trendingRoutes.get('/mood', async (c) => {
+  const mood = c.req.query('mood') as MoodChip | undefined;
+  if (!mood || !MOOD_CHIPS.includes(mood)) return c.json({ error: 'Unknown mood' }, 400);
+  const cached = moodCache.get(mood);
+  let tracks: Track[];
+  if (cached && cached.expires > Date.now()) {
+    tracks = cached.tracks;
+  } else {
+    let pending = pendingMoods.get(mood);
+    if (!pending) {
+      const queries = moodQueries[mood];
+      const editorial = moodPlaylists[mood];
+      const curated = editorial ? within(getYouTubePlaylistTracks(editorial.id).then((playlist) =>
+        playlist.title === editorial.title ? playlist.tracks.slice(0, 24) : []), []) : Promise.resolve([]);
+      pending = Promise.all([...queries.flatMap((query) => [
+        within(searchYouTubeMusic(query, 16), []),
+        within(searchStandardYouTube(query, 16), []),
+      ]), curated]).then((groups) => {
+        const candidates = [...new Map(groups.flat().filter((track) => isValidYouTubeVideoId(track.streamId))
+          .map((track) => [track.streamId, track] as const)).values()];
+        if (candidates.length) moodCache.set(mood, { expires: Date.now() + 15 * 60_000, tracks: candidates });
+        return candidates;
+      }).finally(() => { pendingMoods.delete(mood); });
+      pendingMoods.set(mood, pending);
+    }
+    tracks = await pending;
+  }
+  const verified = tracks.map((track) => {
+    const analysis = getCachedAnalysis(track.streamId);
+    return analysis?.analyzed ? {
+      ...track, bpm: analysis.bpm, camelotKey: analysis.camelotKey, bpmConfidence: analysis.bpmConfidence,
+      energy: analysis.energy, analyzed: true,
+    } : track;
+  });
+  return c.json({ tracks: verified.filter((track) => matchMoodStyle(track, mood)) });
 });
 
 trendingRoutes.post('/import-playlist', async (c) => {

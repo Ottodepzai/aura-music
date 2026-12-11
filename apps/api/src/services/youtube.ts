@@ -175,12 +175,28 @@ export async function searchYouTubeMusic(query: string, limit = 15): Promise<Tra
   return results.slice(0, limit);
 }
 
-export async function searchStandardYouTube(query: string, limit = 12): Promise<Track[]> {
+function parsePublishedAt(value: string | undefined, now: number): string | undefined {
+  if (!value) return;
+  const label = value.trim().replace(/^premiered\s+/i, '');
+  const relative = /^(\d+)\s+(second|minute|hour|day|week|month|year)s? ago$/i.exec(label);
+  const units = { second: 1000, minute: 60_000, hour: 3600_000, day: 86_400_000, week: 604_800_000, month: 2_592_000_000, year: 31_536_000_000 };
+  const unit = relative?.[2]?.toLowerCase() as keyof typeof units | undefined;
+  const time = relative && unit ? now - Number(relative[1]) * units[unit]
+    : /^(?:[A-Za-z]{3,9} \d{1,2}, \d{4}|\d{4}-\d{2}-\d{2})$/i.test(label) ? Date.parse(label) : NaN;
+  if (Number.isFinite(time) && time <= now) return new Date(time).toISOString();
+}
+
+export async function searchStandardYouTube(
+  query: string,
+  limit = 12,
+  uploadDate?: 'week' | 'month',
+): Promise<Track[]> {
   try {
     const yt = await getInnertube();
-    const search = await yt.search(query, { type: 'video' });
+    const search = await yt.search(query, { type: 'video', upload_date: uploadDate });
     const videos = (search.videos ?? []) as unknown as Array<Record<string, unknown>>;
     const tracks: Track[] = [];
+    const now = Date.now();
 
     for (const v of videos) {
       if (tracks.length >= limit) break;
@@ -192,7 +208,9 @@ export async function searchStandardYouTube(query: string, limit = 12): Promise<
       const authorObj = v.author as { name?: string } | undefined;
       const artist = String(authorObj?.name ?? 'YouTube Creator').replace(/\s*-\s*Topic$/i, '');
       const durObj = v.duration as { seconds?: number; text?: string } | undefined;
+      if (uploadDate && !durObj?.seconds && !durObj?.text) continue;
       const duration = durObj?.seconds || parseDurationText(durObj?.text);
+      const published = v.published as { text?: string } | undefined;
       const thumbs = (v.thumbnails as Array<{ url?: string }> | undefined) ?? [];
       const rawThumb = thumbs[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
@@ -209,6 +227,7 @@ export async function searchStandardYouTube(query: string, limit = 12): Promise<
         bpm,
         camelotKey,
         addedAt: new Date().toISOString(),
+        publishedAt: parsePublishedAt(published?.text, now),
         externalUrl: `https://www.youtube.com/watch?v=${videoId}`,
       });
     }

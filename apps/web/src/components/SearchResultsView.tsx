@@ -1,8 +1,10 @@
 import {
   DJ_SET_ARCS,
+  MOOD_CHIPS,
   getHarmonicCompatibility,
   type ClickMixStyle,
   type DjSetArcId,
+  type MoodChip,
   type Playlist,
   type Track,
 } from '@auramix/shared';
@@ -16,6 +18,7 @@ import {
   Maximize2,
   Play,
   RefreshCw,
+  Save,
   Volume2,
   Wand2,
   Zap,
@@ -25,6 +28,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
 import { MOOD_CHIP_LABELS, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
+import { useMoodMix } from '../utils/useMoodMix';
 import { SourceBadge } from './CamelotPill';
 import { SearchRecommendations } from './SearchRecommendations';
 import { HomeTrending } from './HomeTrending';
@@ -32,51 +36,6 @@ import { HorizontalShelf } from './HorizontalShelf';
 import { SearchTrackList } from './SearchTrackList';
 import { HomeCollectionCard } from './HomeCollectionCard';
 import { HomeMediaShelves } from './HomeMediaShelves';
-
-const MOOD_CHIPS = [
-  'Relax',
-  'Sleep',
-  'Energize',
-  'Sad',
-  'Romance',
-  'Feel Good',
-  'Workout',
-  'Party',
-  'Commute',
-  'Focus',
-] as const;
-
-type MoodChip = (typeof MOOD_CHIPS)[number];
-
-function matchesMood(track: Track, mood: MoodChip | null): boolean {
-  if (!mood) return true;
-  const text = `${track.title} ${track.artist} ${track.album}`.toLowerCase();
-  const bpm = track.bpm || 115;
-  const energy = track.energy ?? 0.55;
-
-  switch (mood) {
-    case 'Relax':
-      return bpm <= 108 || energy < 0.52 || /lofi|chill|relax|acoustic|mưa|êm/.test(text);
-    case 'Sleep':
-      return bpm <= 98 || energy < 0.42 || /sleep|rain|night|dream|piano|lofi/.test(text);
-    case 'Energize':
-      return bpm >= 116 || energy >= 0.58;
-    case 'Sad':
-      return bpm <= 104 || /buồn|khóc|nhớ|chia tay|cô đơn|sad|hurt|mất/.test(text);
-    case 'Romance':
-      return /yêu|tình|em|anh|hôn|romance|love|sweet|thương/.test(text) || (bpm >= 82 && bpm <= 116);
-    case 'Feel Good':
-      return (bpm >= 102 && bpm <= 128) || track.camelotKey.endsWith('B');
-    case 'Workout':
-      return bpm >= 122 || energy >= 0.62;
-    case 'Party':
-      return bpm >= 120 || /remix|club|mix|mashup|house|dance|party/.test(text);
-    case 'Commute':
-      return bpm >= 98 && bpm <= 126;
-    case 'Focus':
-      return bpm <= 118 || /focus|lofi|study|kyoto|ambient|instrumental/.test(text);
-  }
-}
 
 function getTimeGreeting(lang: AppLanguage): string {
   const h = new Date().getHours();
@@ -169,9 +128,11 @@ export const SearchResultsView: React.FC<{
     return list;
   }, [playlists]);
 
+  const libraryTracks = useMemo(() => allLibraryTracks.map((item) => item.track), [allLibraryTracks]);
+  const mood = useMoodMix(mode === 'home' ? selectedMood : null, libraryTracks, radioSeed, language);
   const radioMixTracks = useMemo(() => {
-    const filtered = allLibraryTracks.filter((item) => matchesMood(item.track, selectedMood));
-    const pool = filtered.length >= 4 ? filtered : allLibraryTracks;
+    if (mood.mix) return mood.mix.tracks.map((track) => ({ track, playlistId: null }));
+    const pool = allLibraryTracks;
     if (pool.length <= 16 && radioSeed === 0) return pool.slice(0, 16);
 
     const rotated = [...pool];
@@ -181,7 +142,7 @@ export const SearchResultsView: React.FC<{
       rotated.push(...head);
     }
     return rotated.slice(0, 16);
-  }, [allLibraryTracks, selectedMood, radioSeed]);
+  }, [allLibraryTracks, mood.mix, radioSeed]);
 
   if (mode === 'home') {
     const greeting = getTimeGreeting(language);
@@ -271,7 +232,10 @@ export const SearchResultsView: React.FC<{
                 key={chip}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setSelectedMood((prev) => (prev === chip ? null : chip))}
+                onClick={() => {
+                  setRadioSeed(0);
+                  setSelectedMood((prev) => prev === chip ? null : chip);
+                }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
                   active
                     ? 'bg-white text-black shadow-sm'
@@ -284,11 +248,12 @@ export const SearchResultsView: React.FC<{
           })}
         </div>
 
-        <HorizontalShelf title={tx(language, "Bản phối dành cho bạn", "Song mixes")} language={language}
+        <HorizontalShelf title={selectedMood ? `${mood.label}${mood.mix?.style ? ` · ${mood.mix.style}` : ''}`
+          : tx(language, 'Bản phối dành cho bạn', 'Song mixes')} language={language}
           className="mt-5" testId="home-song-mixes" actions={
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Quick Live On-Click DJ Mix Flavor Bar */}
-              <div className="hidden md:inline-flex items-center gap-1 p-1 rounded-xl bg-[#18181F] border border-white/[0.07]">
+              {!selectedMood && <div className="hidden md:inline-flex items-center gap-1 p-1 rounded-xl bg-[#18181F] border border-white/[0.07]">
                 <span className="px-2 text-[10px] font-mono-dsp text-zinc-400 inline-flex items-center gap-1">
                   <Zap className="w-3 h-3 text-[var(--aura-accent)]" />{' '}
                   {tx(language, 'Phối nhanh:', 'Click-Mix:')}
@@ -329,12 +294,21 @@ export const SearchResultsView: React.FC<{
                   <Flame className="w-3 h-3" />
                   <span>Hot Drop</span>
                 </button>
-              </div>
+              </div>}
+
+              {mood.mix && mood.mix.tracks.length >= 2 && (
+                <button type="button" onClick={() => void mood.saveMix()} disabled={mood.loading || mood.saving || mood.saved}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-white/15 disabled:opacity-55">
+                  <Save size={14} aria-hidden />
+                  {mood.saved ? tx(language, 'Đã lưu', 'Saved') : tx(language, 'Lưu playlist', 'Save playlist')}
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => setRadioSeed((s) => s + 1)}
-                title={tx(language, 'Đổi gợi ý Radio mới', 'Refresh Radio Selection')}
+                title={tx(language, 'Đổi bản phối', 'Change mix')}
+                disabled={radioMixTracks.length <= 1 || mood.loading}
                 className="w-8 h-8 rounded-full bg-[#1E1E24] hover:bg-[#2A2A33] border border-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white transition"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -347,23 +321,33 @@ export const SearchResultsView: React.FC<{
                     playTrack(
                       first.track,
                       radioMixTracks.slice(1).map((x) => x.track),
-                      first.playlistId
+                      first.playlistId,
+                      selectedMood ? { instantCut: !mood.mix?.harmonic } : undefined
                     );
                   }
                 }}
-                className="px-3 py-1.5 rounded-full hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white transition"
+                disabled={radioMixTracks.length === 0}
+                className="px-3 py-1.5 rounded-full hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white transition disabled:opacity-50"
               >
                 {tx(language, 'Phát tất cả', 'Play all')}
               </button>
             </div>
           }>
+          {selectedMood && (
+            <p role="status" className="mb-2 px-2 text-xs text-zinc-400">
+              {mood.loading ? tx(language, 'Đang tìm bài đúng tâm trạng…', 'Finding tracks for this mood…')
+                : radioMixTracks.length === 0 ? tx(language, 'Chưa tìm được bài phù hợp với tâm trạng này.', 'No suitable tracks for this mood yet.')
+                : mood.mix?.harmonic ? tx(language, 'Các bài liền nhau hợp BPM và tông đã phân tích.', 'Adjacent tracks are matched by analyzed tempo and key.')
+                : tx(language, 'Chọn theo phong cách và đặc điểm nghe của chủ đề.', 'Selected for the mood and a consistent musical style.')}
+            </p>
+          )}
           <div className="grid grid-flow-col grid-rows-3 auto-cols-[min(76vw,17rem)] gap-x-2 gap-y-1 sm:grid-rows-4 sm:auto-cols-[clamp(13rem,24vw,18rem)]">
             {radioMixTracks.map((item, idx) => {
               const { track, playlistId } = item;
               const isCurrent = currentTrackId === track.id;
               const isMixingIn = isTransitioning && incomingTrackId === track.id;
               const harmWithCurrent =
-                isPlaying && currentTrack && !isCurrent && clickMixStyle !== 'off'
+                isPlaying && currentTrack && !isCurrent && clickMixStyle !== 'off' && (!selectedMood || (currentTrack.analyzed && track.analyzed))
                   ? getHarmonicCompatibility(currentTrack.camelotKey, track.camelotKey)
                   : null;
 
@@ -384,7 +368,7 @@ export const SearchResultsView: React.FC<{
                       .slice(idx + 1)
                       .concat(radioMixTracks.slice(0, idx))
                       .map((x) => x.track);
-                    playTrack(track, rest, playlistId);
+                    playTrack(track, rest, playlistId, selectedMood ? { instantCut: !mood.mix?.harmonic } : undefined);
                   }}
                   className={`group p-2 rounded-xl flex items-center gap-3 text-left transition min-w-0 border ${
                     isMixingIn

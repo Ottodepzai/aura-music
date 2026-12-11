@@ -3,6 +3,7 @@ import { AudioLines, Disc3, ExternalLink, LoaderCircle, Play, RefreshCw } from '
 import { useEffect, useRef, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
+import { musicAgeLabel } from '../utils/musicDates';
 import { HorizontalShelf } from './HorizontalShelf';
 import { HomeCollectionCard } from './HomeCollectionCard';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
@@ -72,7 +73,7 @@ export function HomeTrending() {
   const sourceLabel = source?.kind === 'chart'
     ? category === 'youtube' ? t('MV thịnh hành · YouTube Music Charts', 'Trending music videos · YouTube Music Charts')
       : t('Bảng xếp hạng tuần · YouTube Music Charts', 'Weekly chart · YouTube Music Charts')
-    : category === 'tiktok' ? t('Gợi ý theo xu hướng TikTok trên YouTube', 'TikTok trend picks on YouTube')
+    : category === 'tiktok' ? t('Gợi ý nhạc TikTok đăng trên YouTube trong 7 ngày qua', 'TikTok music picks uploaded to YouTube in the past 7 days')
       : t('Gợi ý từ YouTube', 'Suggestions from YouTube');
 
   return (
@@ -145,6 +146,7 @@ export function HomeTrending() {
                       <span title={track.title} className={`block truncate text-xs font-bold ${selected ? 'text-teal-100' : 'text-white'}`}>{track.title}</span>
                       <span className="mt-0.5 block truncate text-[11px] text-zinc-400">
                         {track.artist === 'Unknown Artist' ? t('Chưa rõ nghệ sĩ', 'Unknown artist') : track.artist}
+                        {category === 'tiktok' && track.publishedAt && ` · ${musicAgeLabel(track.publishedAt, language)}`}
                       </span>
                     </span>
                   </button>
