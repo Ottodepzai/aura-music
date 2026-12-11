@@ -33,7 +33,7 @@ import { normalizeAuraThemePreset } from '../utils/themeEngine';
 export type CenterViewMode = 'playlist' | 'search' | 'home' | 'favorites' | 'radio';
 export type SettingsModalTab = 'updater' | 'plugins' | 'backup' | 'shortcuts';
 export type LibraryFilter = 'all' | 'downloaded' | 'playlists' | 'local';
-export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam';
+export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam' | 'nowPlaying';
 export type LyricsVisualStyle = 'fluid' | 'vinyl' | 'minimal';
 
 export const EQ_PRESETS: Record<EqPresetName, number[]> = {
@@ -77,8 +77,10 @@ export interface AuraStoreState {
 
   // Search
   searchQuery: string;
+  submittedSearchQuery: string;
   searchSource: 'all' | 'ytm' | 'tiktok' | 'youtube' | 'spotify';
   searchResults: Track[];
+  searchTikTokResults: Track[] | null;
   isSearching: boolean;
   statusToast: string | null;
 
@@ -163,7 +165,7 @@ export interface AuraStoreState {
   confirmDeletePlaylist: (id: string, purgeOffline?: boolean) => Promise<void>;
   renamePlaylist: (id: string, name: string, description?: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
-  addTrackToPlaylist: (playlistId: string, track: Track, newName?: string) => Promise<{ playlist: Playlist; added: boolean }>;
+  addTrackToPlaylist: (playlistId: string, track: Track, options?: { newName?: string; duplicateId?: string }) => Promise<{ playlist: Playlist; added: boolean }>;
   togglePlaylistMixMode: (playlistId: string) => Promise<void>;
   applySmartDjSort: (playlistId: string) => Promise<void>;
   craftPlaylistMixSet: (playlistId: string, arc: DjSetArcId) => Promise<void>;
@@ -482,8 +484,10 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   offlinePlaylistIds: new Set<string>(),
 
   searchQuery: '',
+  submittedSearchQuery: '',
   searchSource: 'all',
   searchResults: [],
+  searchTikTokResults: null,
   isSearching: false,
   statusToast: null,
 
@@ -905,15 +909,16 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     }
   },
 
-  addTrackToPlaylist: async (playlistId, track, newName) => {
+  addTrackToPlaylist: async (playlistId, track, options) => {
     if (track.source === 'local') {
-      await saveTrackToOfflineVault(track);
-      set((s) => ({ offlineTrackIds: new Set([...s.offlineTrackIds, track.id]) }));
+      const mediaId = track.originalTrackId || track.id;
+      await saveTrackToOfflineVault({ ...track, id: mediaId, originalTrackId: undefined });
+      set((s) => ({ offlineTrackIds: new Set([...s.offlineTrackIds, mediaId]) }));
     }
     const response = await fetch(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ track, newName }),
+      body: JSON.stringify({ track, ...options }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error('Could not save the track to this playlist');
@@ -1026,7 +1031,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setSearchQuery: (q) => set({ searchQuery: q }),
   setSearchSource: (source) => {
     set({ searchSource: source });
-    const q = get().searchQuery.trim();
+    const q = get().submittedSearchQuery || get().searchQuery.trim();
     if (q) {
       void get().performSearch(q, source);
     }
@@ -1039,7 +1044,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
     // Detect pasted URLs automatically in the universal bar!
     if (/^https?:\/\/|^spotify:(track|album|playlist):/i.test(trimmed)) {
-      set({ isSearching: false });
+      set((s) => ({ isSearching: false, searchTikTokResults: s.searchTikTokResults ?? [] }));
       await get().resolveUrlAndAct(trimmed);
       return;
     }
@@ -1053,17 +1058,29 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
     set({
       searchQuery: trimmed,
+      submittedSearchQuery: trimmed,
       centerView: 'search',
       isSearching: true,
+      searchTikTokResults: null,
       navHistory: trimmedNav,
       navIndex: trimmedNav.length - 1,
     });
 
-    try {
-      const resp = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&source=${source}`, { signal: controller.signal });
+    async function fetchTracks(provider: AuraStoreState['searchSource']) {
+      const resp = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&source=${provider}`, { signal: controller.signal });
       if (!resp.ok) throw new Error('Search unavailable');
       const json = (await resp.json()) as { tracks?: Track[] };
-      if (!controller.signal.aborted) set({ searchResults: json.tracks ?? [], isSearching: false });
+      return json.tracks ?? [];
+    }
+
+    if (source === 'all') {
+      void fetchTracks('tiktok').catch((): Track[] => []).then((tracks) => {
+        if (!controller.signal.aborted) set({ searchTikTokResults: tracks });
+      });
+    }
+    try {
+      const tracks = await fetchTracks(source);
+      if (!controller.signal.aborted) set({ searchResults: tracks, isSearching: false });
     } catch {
       if (controller.signal.aborted) return;
       set({ searchResults: [], isSearching: false });
@@ -1364,6 +1381,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       playlists: s.playlists.map((pl) => ({ ...pl, tracks: pl.tracks.map(patchTrack) })),
       queue: s.queue.map(patchTrack),
       searchResults: s.searchResults.map(patchTrack),
+      searchTikTokResults: s.searchTikTokResults?.map(patchTrack) ?? null,
       currentTrack: s.currentTrack ? patchTrack(s.currentTrack) : null,
     }));
   },
@@ -1556,6 +1574,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       return {
         playlists: nextPlaylists,
         searchResults: s.searchResults.map(patchTrack),
+        searchTikTokResults: s.searchTikTokResults?.map(patchTrack) ?? null,
         queue: s.queue.map(patchTrack),
         currentTrack: s.currentTrack?.id === trackId ? patchTrack(s.currentTrack) : s.currentTrack,
         swapTargetTrack: null,

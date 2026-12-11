@@ -20,17 +20,21 @@ AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể 
 
 Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
 
-Bộ cài GitHub **v1.1.2** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+Bộ cài GitHub **v1.1.3** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
 
 ## Khám phá nhạc thịnh hành
 
 Mở **Trang chủ → Thịnh hành** để xem bảng xếp hạng tuần ở Việt Nam, trên thế giới và các MV YouTube. Mục **TikTok** tổng hợp gợi ý theo xu hướng từ YouTube. Dùng thanh trượt hoặc nút mũi tên để xem thêm bài hát và playlist. Trên điện thoại, bạn cũng có thể vuốt ngang từng danh sách.
 
+Từ **v1.1.3**, ô mở nhanh trên Trang chủ dẫn thẳng đến playlist trong thư viện. Các hàng playlist và MV có **Xem tất cả**. **Nghe gần đây** lấy từ lịch sử của tài khoản đang đăng nhập, còn **Radio gợi ý** tạo hàng chờ từ bài hát bạn chọn. Bấm ảnh bìa bên thanh phát để mở **Đang phát**, xem bài liên quan và bài tiếp theo.
+
 ## Tìm nhạc, tạo radio và chỉnh lời
 
 Trong bản 1.1.0, ô tìm kiếm gợi ý bài ngay khi bạn gõ. Dùng **↑ / ↓** và **Enter** để phát một bài gợi ý, hoặc nhấn **Enter** khi chưa chọn bài để xem đầy đủ kết quả và các bài liên quan.
 
-Từ bản 1.1.1, bấm biểu tượng thư mục dấu cộng **Lưu vào playlist** bên cạnh bài đang phát, kết quả tìm kiếm hoặc bài gợi ý. Chọn playlist có sẵn hoặc nhập tên mới và bấm **Tạo và lưu**.
+Ở trang tìm kiếm, nhấp chuột phải vào bài hoặc bấm **⋯** để mở các thao tác. **Gợi ý nhạc TikTok** phát từ YouTube, còn **Tìm trên TikTok** mở đúng từ khóa trên TikTok.
+
+Bấm **Lưu vào playlist** rồi chọn playlist có sẵn hoặc tạo playlist mới. Nếu bài đã có trong playlist, AuraMix hỏi trước khi thêm một bản nữa.
 
 - **Tạo Radio** nhận tối đa sáu bài hát, nghệ sĩ hoặc thể loại. Nghe danh sách ngay, thêm từng bài vào hàng chờ, hoặc lưu thành playlist để phối sau.
 - **Sân khấu → Lời Nhạc Full → Chỉnh lời** mở trình canh nhịp. Dán lời, nhập tệp LRC hoặc nghe nhạc rồi nhấn **Ctrl + Enter** ở đầu mỗi câu. Các nút **−0.25s** và **+0.25s** chỉnh độ lệch cho riêng bản thu đó. Khi nguồn chỉ có văn bản, AuraMix hiển thị lời để đọc.

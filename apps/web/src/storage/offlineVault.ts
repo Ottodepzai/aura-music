@@ -102,10 +102,12 @@ async function saveTrack(track: Track): Promise<void> {
 
   if (await getSavedAudioBlob(track.id)) return;
   const params = new URLSearchParams({ title: track.title, artist: track.artist, duration: String(track.duration || 0) });
-  if (track.source === 'local' && !track.localObjectUrl) throw new Error('Local audio must be opened on this device');
+  const copyAudio = track.source === 'local' && track.originalTrackId
+    ? await getSavedAudioBlob(track.originalTrackId) : null;
+  if (track.source === 'local' && !track.localObjectUrl && !copyAudio) throw new Error('Local audio must be opened on this device');
   const audioUrl = track.source === 'local' ? track.localObjectUrl!
     : `/api/download/${encodeURIComponent(track.streamId || track.id)}?${params}`;
-  const audio = fetch(audioUrl).then(response => {
+  const audio = copyAudio ? Promise.resolve(copyAudio) : fetch(audioUrl).then(response => {
     if (!response.ok) throw new Error(`Audio download failed (${response.status})`);
     return response.blob();
   });
@@ -161,7 +163,8 @@ export async function getOfflineAudioObjectUrl(track: Track): Promise<string | n
   const existingUrl = activeObjectUrls.get(track.id);
   if (existingUrl) return existingUrl;
   try {
-    const blob = await getSavedAudioBlob(track.id);
+    const blob = await getSavedAudioBlob(track.id) ??
+      (track.originalTrackId ? await getSavedAudioBlob(track.originalTrackId) : null);
     if (!blob) return null;
 
     const url = URL.createObjectURL(blob);

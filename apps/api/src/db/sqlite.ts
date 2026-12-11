@@ -414,7 +414,7 @@ export const renamePlaylistById = db.transaction(
 );
 
 export const saveTrackInPlaylist = db.transaction(
-  (id: string, track: Track, newName?: string): { playlist: Playlist; added: boolean } | null => {
+  (id: string, track: Track, newName?: string, duplicateId?: string): { playlist: Playlist; added: boolean } | null => {
     const playlist = getPlaylistById(id) ?? (newName ? {
       id,
       name: newName,
@@ -426,10 +426,18 @@ export const saveTrackInPlaylist = db.transaction(
       transitions: {},
     } : null);
     if (!playlist) return null;
-    if (playlist.tracks.some((saved) => isSamePlaylistTrack(saved, track))) {
+    const copyId = duplicateId && `playlist-copy:${duplicateId}`;
+    if (copyId) {
+      const existing = playlist.tracks.find((saved) => saved.id === copyId);
+      if (existing) return { playlist, added: isSamePlaylistTrack(existing, track) };
+    } else if (playlist.tracks.some((saved) => isSamePlaylistTrack(saved, track))) {
       return { playlist, added: false };
     }
     const added: Track = { ...track, addedAt: new Date().toISOString() };
+    if (copyId) {
+      added.originalTrackId = track.originalTrackId || track.id;
+      added.id = copyId;
+    }
     delete added.localObjectUrl;
     const updated: Playlist = {
       ...playlist,

@@ -1,0 +1,30 @@
+.home-card-rail {
+  display: flex;
+  gap: .4rem;
+}
+
+[data-expanded="true"] .home-card-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
+  gap: .9rem .4rem;
+}
+
+[data-expanded="true"] .home-card-rail-wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+}
+
+.auramix-home {
+  background: linear-gradient(164deg, #3d2029 0, #231a23 175px, #141416 400px);
+  container-type: inline-size;
+}
+
+.home-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container (min-width: 860px) {
+  .home-quick-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

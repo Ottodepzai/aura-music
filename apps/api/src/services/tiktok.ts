@@ -326,11 +326,11 @@ export async function downloadTikTokVideoFile(
   }
 }
 
-/**
- * Fast TikTok Viral Sounds & Remixes Search:
- *  - If query is a TikTok URL, resolves the exact TikTok video/sound immediately!
- *  - Otherwise searches viral TikTok remixes, sped-up, slowed & trending TikTok sounds (< 450ms).
- */
+function searchWords(text: string): string[] {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Resolve a TikTok link directly, or find TikTok-related music on YouTube by keyword. */
 export async function searchTikTokMusic(query: string, limit = 18): Promise<Track[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -340,29 +340,22 @@ export async function searchTikTokMusic(query: string, limit = 18): Promise<Trac
     return resolved?.tracks ?? [];
   }
 
-  const tiktokQuery = /tiktok|douyin|remix|sped\s*up|trend/i.test(trimmed)
+  const tiktokQuery = /tiktok|douyin/i.test(trimmed)
     ? trimmed
-    : `${trimmed} tiktok viral remix`;
+    : `${trimmed} tiktok`;
 
   const [ytmHits, ytHits] = await Promise.all([
     searchYouTubeMusic(tiktokQuery, Math.ceil(limit * 0.7)),
-    searchStandardYouTube(`${trimmed} nhạc tiktok trend`, Math.ceil(limit * 0.5)),
+    searchStandardYouTube(`${tiktokQuery} remix`, Math.ceil(limit * 0.5)),
   ]);
 
-  const combined: Track[] = [];
-  const seen = new Set<string>();
-
+  const keywords = [...new Set(searchWords(trimmed))].filter((word) => word !== 'tiktok' && word !== 'douyin');
+  const candidates = new Map<string, { track: Track; score: number }>();
   for (const t of [...ytmHits, ...ytHits]) {
-    if (combined.length >= limit) break;
-    if (t.streamId.startsWith('demo:') || seen.has(t.streamId)) continue;
-    seen.add(t.streamId);
-    combined.push({
-      ...t,
-      id: `tiktok:${t.streamId}`,
-      source: 'tiktok',
-      album: t.album && t.album !== 'YouTube' && t.album !== 'Single' ? t.album : 'TikTok Viral Sound',
-    });
+    if (t.streamId.startsWith('demo:') || candidates.has(t.streamId)) continue;
+    const words = new Set(searchWords(`${t.title} ${t.artist}`));
+    const score = keywords.filter((word) => words.has(word)).length;
+    candidates.set(t.streamId, { track: t, score });
   }
-
-  return combined;
+  return [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, limit).map(({ track }) => track);
 }

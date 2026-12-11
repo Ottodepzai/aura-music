@@ -9,6 +9,7 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
+  PanelRight,
   Pause,
   PictureInPicture2,
   Play,
@@ -258,7 +259,7 @@ export const PlayerBar: React.FC<{
   };
 
   return (
-    <div className="fixed bottom-[calc(60px+env(safe-area-inset-bottom))] md:bottom-3 left-1/2 -translate-x-1/2 z-30 md:z-40 w-[calc(100vw-12px)] md:w-[min(860px,calc(100vw-20px))] pointer-events-auto">
+    <div className="fixed bottom-[calc(60px+env(safe-area-inset-bottom))] md:bottom-3 left-1/2 -translate-x-1/2 z-30 md:z-40 w-[calc(100vw-12px)] md:w-[min(1040px,calc(100vw-20px))] pointer-events-auto">
       {/* Dual-Avatar Vinyl Fusion Portal Rising Above Centered Pill Dock During Transitions */}
       <DualCoverFusionStage
         active={isTransitioning}
@@ -402,8 +403,10 @@ export const PlayerBar: React.FC<{
             <>
               <button
                 type="button"
-                onClick={() => setLyricsOpen(true)}
-                title="Open Full-Screen Cover-Flow & Dual-Avatar Stage"
+                onClick={() => setRightPanel('nowPlaying')}
+                title={tx(language, 'Đang phát', 'Now playing')}
+                aria-label={tx(language, 'Mở bảng đang phát', 'Open now playing')}
+                aria-expanded={rightPanel === 'nowPlaying'}
                 className="relative w-11 h-11 shrink-0 group"
               >
                 {isTransitioning && hudIncoming && hudOutgoing ? (
@@ -633,6 +636,12 @@ export const PlayerBar: React.FC<{
         {/* Right: Queue, Full Stage, DSP, PiP, Volume */}
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {currentTrack && <SaveTrackButton track={currentTrack} />}
+          <button type="button" onClick={() => setRightPanel('nowPlaying')}
+            title={tx(language, 'Đang phát', 'Now playing')} aria-pressed={rightPanel === 'nowPlaying'}
+            className={`hidden rounded-xl p-2 transition lg:inline-flex ${rightPanel === 'nowPlaying'
+              ? 'bg-white/14 text-white' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'}`}>
+            <PanelRight size={16} aria-hidden />
+          </button>
           <button
             onClick={() => setRightPanel('queue')}
             title={tx(language, 'Danh sách phát tiếp theo', 'Continue Playing Queue')}

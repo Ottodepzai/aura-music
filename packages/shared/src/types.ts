@@ -16,6 +16,7 @@ export type CamelotKey =
 
 export interface Track {
   id: string;
+  originalTrackId?: string; // Source track ID for a separately addressable playlist copy.
   streamId: string; // YouTube videoId, demo:id, or local:id
   source: TrackSource;
   title: string;

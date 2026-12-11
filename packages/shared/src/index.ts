@@ -7,5 +7,6 @@ export * from './updateFeed.js';
 export * from './lrc.js';
 
 export function isSamePlaylistTrack(a: Track, b: Track): boolean {
-  return a.id === b.id || Boolean(a.streamId && a.streamId === b.streamId);
+  return (a.originalTrackId || a.id) === (b.originalTrackId || b.id) ||
+    Boolean(a.streamId && a.streamId === b.streamId);
 }

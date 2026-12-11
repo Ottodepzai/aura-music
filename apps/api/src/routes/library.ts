@@ -71,12 +71,13 @@ libraryRoutes.delete('/playlists/:id', (c) => {
 
 libraryRoutes.post('/playlists/:id/tracks', bodyLimit({ maxSize: 128_000 }), async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json<{ track?: Track; newName?: string }>().catch(() => null);
+  const body = await c.req.json<{ track?: Track; newName?: string; duplicateId?: string }>().catch(() => null);
   const track = body?.track;
   if (!track || typeof track.id !== 'string' || !track.id.trim() ||
       typeof track.title !== 'string' || !track.title.trim() ||
       typeof track.streamId !== 'string' || !track.streamId.trim() ||
       typeof track.artist !== 'string' || typeof track.album !== 'string' ||
+      (track.originalTrackId !== undefined && (typeof track.originalTrackId !== 'string' || !track.originalTrackId.trim())) ||
       typeof track.coverUrl !== 'string' || !Number.isFinite(track.duration) || track.duration < 0 ||
       !Number.isFinite(track.bpm) || !/^(?:[1-9]|1[0-2])[AB]$/.test(track.camelotKey) ||
       !['ytm', 'youtube', 'spotify', 'tiktok', 'demo', 'local'].includes(track.source)) {
@@ -86,8 +87,13 @@ libraryRoutes.post('/playlists/:id/tracks', bodyLimit({ maxSize: 128_000 }), asy
   if (newName !== undefined && (typeof newName !== 'string' || !newName.trim() || newName.trim().length > 120)) {
     return c.json({ error: 'Playlist name must contain 1–120 characters' }, 400);
   }
+  const duplicateId = body?.duplicateId;
+  if (duplicateId !== undefined && (typeof duplicateId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(duplicateId))) {
+    return c.json({ error: 'Invalid duplicate confirmation ID' }, 400);
+  }
   if (id === 'pl-local-files') return c.json({ error: 'Playlist is not editable through this route' }, 404);
-  const result = saveTrackInPlaylist(id, track, newName?.trim());
+  const result = saveTrackInPlaylist(id, track, newName?.trim(), duplicateId);
   if (!result) return c.json({ error: 'Playlist not found' }, 404);
   return c.json(result);
 });

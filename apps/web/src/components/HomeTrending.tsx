@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { HorizontalShelf } from './HorizontalShelf';
+import { HomeCollectionCard } from './HomeCollectionCard';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 export function HomeTrending() {
@@ -75,11 +76,11 @@ export function HomeTrending() {
       : t('Gợi ý từ YouTube', 'Suggestions from YouTube');
 
   return (
-    <section data-testid="online-trending-section" className="mt-6 rounded-2xl border border-white/8 bg-[#14171a] px-3.5 py-4 sm:px-5 sm:py-5">
+    <section data-testid="online-trending-section" className="mt-7 border-t border-white/10 pt-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-teal-200/10 text-teal-200"><AudioLines size={18} aria-hidden /></div>
-          <h2 className="font-display text-xl leading-tight font-extrabold text-white sm:text-2xl">{t('Thịnh hành', 'Trending')}</h2>
+          <AudioLines size={18} className="shrink-0 text-teal-200" aria-hidden />
+          <h2 className="font-display text-xl leading-tight font-bold text-white sm:text-2xl">{t('Thịnh hành', 'Trending')}</h2>
         </div>
         {category === 'tiktok' && (
           <button type="button" onClick={() => useAuraStore.getState().setTiktokModalOpen(true)}
@@ -92,8 +93,8 @@ export function HomeTrending() {
         {charts.map(([id, name]) => (
           <button key={id} type="button" data-testid={`trending-tab-${id}`} aria-pressed={id === category}
             onClick={() => setCategory(id)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${id === category
-              ? 'border-teal-200/45 bg-teal-200 text-[#13231e]' : 'border-white/10 bg-white/4 text-zinc-300 hover:bg-white/10 hover:text-white'}`}>
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${id === category
+              ? 'bg-white text-[#151516]' : 'bg-white/8 text-zinc-300 hover:bg-white/14 hover:text-white'}`}>
             {name}
           </button>
         ))}
@@ -156,26 +157,14 @@ export function HomeTrending() {
       )}
 
       {feed && feed.communityPlaylists.length > 0 && (
-        <HorizontalShelf key={`${category}-playlists`} language={language} title={t('Playlist nổi bật', 'Featured playlists')}
+        <HorizontalShelf key={`${category}-playlists`} expandable language={language} title={t('Playlist nổi bật', 'Featured playlists')}
           className="mt-5" testId="trending-community-playlists">
-          <ul className="flex gap-3">
+          <ul className="home-card-rail">
             {feed.communityPlaylists.map((entry) => (
-              <li key={entry.id} className="group relative w-32 shrink-0 rounded-xl bg-white/3 hover:bg-white/7 sm:w-36">
-                <button type="button" onClick={() => void openCommunityPlaylist(entry)} disabled={importing !== null}
-                  className="block w-full p-2 text-left disabled:opacity-70">
-                  <div className="grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-[#232a2e] text-zinc-400">
-                    {entry.coverUrls[0] ? <img src={entry.coverUrls[0]} alt="" loading="lazy" decoding="async"
-                      className="size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105" /> : <Disc3 size={34} />}
-                  </div>
-                  <span title={entry.title} className="mt-2 block truncate text-xs font-bold text-white">{entry.title}</span>
-                  <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{entry.statsLabel}</span>
-                </button>
-                <button type="button" aria-label={t(`Phát ${entry.title}`, `Play ${entry.title}`)}
-                  onClick={() => void openCommunityPlaylist(entry, true)} disabled={importing !== null}
-                  className="absolute right-3 top-3 grid size-7 place-items-center rounded-full bg-black/70 text-white hover:bg-teal-200 hover:text-black disabled:opacity-70">
-                  {importing === entry.id ? <LoaderCircle size={13} className="motion-safe:animate-spin" /> : <Play size={12} fill="currentColor" />}
-                </button>
-              </li>
+              <HomeCollectionCard key={entry.id} title={entry.title}
+                subtitle={importing === entry.id ? t('Đang tải playlist…', 'Loading playlist…') : entry.statsLabel}
+                cover={entry.coverUrls[0]} language={language} busy={importing !== null}
+                onOpen={() => void openCommunityPlaylist(entry)} onPlay={() => void openCommunityPlaylist(entry, true)} />
             ))}
           </ul>
         </HorizontalShelf>

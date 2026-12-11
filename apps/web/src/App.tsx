@@ -27,6 +27,7 @@ import { PipMiniPlayer } from './components/PipMiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistMixView } from './components/PlaylistMixView';
 import { QueueDrawer } from './components/QueueDrawer';
+import { NowPlayingPanel } from './components/NowPlayingPanel';
 import { RadioBuilder } from './components/RadioBuilder';
 import { SaveTrackToPlaylist } from './components/SaveTrackToPlaylist';
 import { SearchResultsView } from './components/SearchResultsView';
@@ -817,6 +818,9 @@ export const App: React.FC = () => {
     rightWidth,
     Math.max(280, Math.floor(viewportWidth * 0.235))
   );
+  const rightPanelContent = rightPanel === 'nowPlaying' ? <NowPlayingPanel />
+    : rightPanel === 'queue' ? <QueueDrawer />
+      : rightPanel === 'transition' ? <TransitionStudio /> : <JamRoomDrawer />;
 
   return (
     <div
@@ -878,7 +882,7 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {rightPanel !== 'none' && (
+        {rightPanel !== 'none' && viewportWidth >= 768 && (
           <>
             <div
               onMouseDown={() => {
@@ -890,13 +894,7 @@ export const App: React.FC = () => {
               style={{ width: `${clampedRightWidth}px` }}
               className="hidden md:block h-full shrink-0 min-w-0 overflow-hidden"
             >
-              {rightPanel === 'queue' ? (
-                <QueueDrawer />
-              ) : rightPanel === 'transition' ? (
-                <TransitionStudio />
-              ) : (
-                <JamRoomDrawer />
-              )}
+              {rightPanelContent}
             </div>
           </>
         )}
@@ -918,7 +916,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Mobile Slide-Over Right Panel Sheet (Queue, Transition Studio, Jam Room on < 768px) */}
-      {rightPanel !== 'none' && (
+      {rightPanel !== 'none' && viewportWidth < 768 && (
         <div
           className="md:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex justify-end"
           onClick={() => setRightPanel('none')}
@@ -927,13 +925,7 @@ export const App: React.FC = () => {
             className="w-[min(92vw,380px)] h-full p-2 pt-[max(8px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
-            {rightPanel === 'queue' ? (
-              <QueueDrawer />
-            ) : rightPanel === 'transition' ? (
-              <TransitionStudio />
-            ) : (
-              <JamRoomDrawer />
-            )}
+            {rightPanelContent}
           </div>
         </div>
       )}
