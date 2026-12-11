@@ -1,86 +1,206 @@
-# AuraMix
+<div align="center">
 
-AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể để hai bài nối nhau tự nhiên, hoặc mở bàn mix hai deck để nghe thử đoạn chuyển, chỉnh thời điểm vào bài và thêm độ vang theo ý mình.
+# 🎧 AuraMix
 
-**[Tải AuraMix cho Windows x64](https://github.com/Ottodepzai/aura-music/releases/latest)** · [Lịch sử phiên bản](https://github.com/Ottodepzai/aura-music/releases)
+**Trình nghe nhạc, phối playlist hai deck & phòng thu lời nhạc đồng bộ dành cho Windows**
 
-## Bắt đầu nghe
+[![Phiên bản mới nhất](https://img.shields.io/github/v/release/Ottodepzai/aura-music?label=Release&style=for-the-badge&color=7c3aed)](https://github.com/Ottodepzai/aura-music/releases/latest)
+[![Nền tảng](https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Ottodepzai/aura-music/releases/latest)
+[![Electron](https://img.shields.io/badge/Electron-35-47848F?style=for-the-badge&logo=electron&logoColor=white)](#công-nghệ-sử-dụng)
+[![React](https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](#công-nghệ-sử-dụng)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](#công-nghệ-sử-dụng)
+[![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](#chạy-từ-mã-nguồn)
 
-1. Mở trang tải xuống, tìm mục **Assets** và chọn tệp `AuraMix-Setup-….exe`. Các tệp `.blockmap` và `latest.yml` dành cho trình cập nhật.
-2. Cài và mở AuraMix. Tìm bài đầu tiên, thêm vài bài vào playlist rồi nhấn phát. Dùng **Ctrl + K** để mở bảng lệnh.
-3. Muốn chỉnh đoạn nối giữa hai bài, mở **Transition Studio**, nghe thử rồi thay đổi thời lượng crossfade. Chỉ muốn đổi màu âm của bài đang phát, mở bảng hiệu ứng và thử thanh **Mix** của reverb.
+<br />
+
+[**⬇️ Tải AuraMix cho Windows x64**](https://github.com/Ottodepzai/aura-music/releases/latest) · [**📜 Lịch sử phiên bản**](https://github.com/Ottodepzai/aura-music/releases) · [**⚡ Bắt đầu nhanh**](#bắt-đầu-nghe) · [**🛠️ Chạy từ mã nguồn**](#chạy-từ-mã-nguồn)
+
+</div>
+
+---
+
+**AuraMix** kết hợp trải nghiệm nghe nhạc hiện đại với khả năng **phối playlist mượt mà trên hai deck**. Bạn có thể để các bài hát nối tiếp nhau tự nhiên, hoặc mở **Transition Studio** để nghe thử đoạn chuyển, tinh chỉnh điểm vào bài theo BPM/Camelot và thêm hiệu ứng không gian Web Audio ngay theo thời gian thực.
+
+---
+
+## 📑 Mục lục
+
+- [✨ Điểm nổi bật](#-điểm-nổi-bật)
+- [🚀 Bắt đầu nghe](#-bắt-đầu-nghe)
+- [🎛️ Tính năng chi tiết](#️-tính-năng-chi-tiết)
+  - [Phối nhạc & Hiệu ứng âm thanh](#phối-nhạc--hiệu-ứng-âm-thanh)
+  - [Khám phá nhạc thịnh hành](#khám-phá-nhạc-thịnh-hành)
+  - [Tìm nhạc, Tạo Radio & Chỉnh lời](#tìm-nhạc-tạo-radio--chỉnh-lời)
+  - [Tài khoản, Ngoại tuyến & Cập nhật](#tài-khoản-ngoại-tuyến--cập-nhật)
+- [⌨️ Phím tắt nhanh](#️-phím-tắt-nhanh)
+- [🧱 Công nghệ sử dụng](#-công-nghệ-sử-dụng)
+- [🛠️ Chạy từ mã nguồn](#️-chạy-từ-mã-nguồn)
+- [📦 Phát hành & Đóng gói Windows](#-phát-hành--đóng-gói-windows)
+
+---
+
+## ✨ Điểm nổi bật
 
 | Khi bạn muốn | Trong AuraMix |
 | --- | --- |
-| Phối một playlist | Dùng BPM và tông Camelot để xếp bài, nghe thử cách deck thứ hai vào nhạc. |
-| Chỉnh không gian âm thanh | Chọn Room, Hall, Plate hoặc Cathedral rồi tăng giảm lượng vang. |
-| Hát theo | Mở lời toàn màn hình với những bài có lời đồng bộ. |
-| Nghe khi mất mạng | Lưu playlist vào **Offline Vault** khi còn mạng và đợi tải xong trước khi ngắt kết nối. |
-| Chuyển máy | Vào **Cài đặt → Sao lưu & Bộ nhớ** để xuất playlist và mục yêu thích ra tệp sao lưu. |
+| 🎚️ **Phối một playlist liền mạch** | Xếp bài theo **BPM** và tông **Camelot**, nghe thử cách deck thứ hai vào nhạc trước khi phát. |
+| 🌌 **Thay đổi không gian âm thanh** | Chọn preset **Room**, **Hall**, **Plate** hoặc **Cathedral** rồi kéo thanh **Mix** để chỉnh độ vang. |
+| 🎤 **Hát theo lời đồng bộ** | Mở lời toàn màn hình theo nhịp, tự nhập tệp `.lrc` hoặc canh nhịp trực tiếp trên bản thu. |
+| 📡 **Nghe nhạc khi mất mạng** | Lưu playlist vào **Offline Vault** lúc còn mạng và thưởng thức trọn vẹn khi ngoại tuyến. |
+| 💾 **Chuyển dữ liệu sang máy mới** | Vào **Cài đặt → Sao lưu & Bộ nhớ** để xuất toàn bộ playlist và mục yêu thích ra tệp sao lưu. |
+| 📱 **Nghe & đồng bộ đa thiết bị** | Hỗ trợ giao diện PWA, quét mã QR đăng nhập trên điện thoại qua HTTPS và tách riêng dữ liệu từng tài khoản. |
 
-Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
+---
 
-Từ **v1.1.4**, khi chọn **Khởi động lại & cài đặt**, bộ cập nhật dùng lại thư mục và phạm vi cài đặt hiện tại rồi tự mở lại AuraMix.
+## 🚀 Bắt đầu nghe
 
-Bộ cài GitHub **v1.1.4** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+1. Mở trang **[Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest)**, cuộn xuống mục **Assets** và tải tệp `AuraMix-Setup-….exe`. *(Các tệp `.blockmap` và `latest.yml` chỉ dùng cho cơ chế tự động cập nhật.)*
+2. Cài đặt và khởi chạy **AuraMix**. Tìm bài hát đầu tiên, thêm vài bài vào playlist rồi nhấn phát.
+3. Mở **Transition Studio** để nghe thử và tinh chỉnh thời lượng **crossfade** giữa hai bài, hoặc mở bảng hiệu ứng để điều chỉnh thanh **Mix** của **Reverb**.
 
-## Khám phá nhạc thịnh hành
+> [!TIP]
+> Nhấn **`Ctrl + K`** ở bất kỳ đâu trong ứng dụng để mở **Bảng lệnh nhanh**.
 
-Mở **Trang chủ → Thịnh hành** để xem bảng xếp hạng tuần ở Việt Nam, trên thế giới và các MV YouTube. Mục **TikTok** tổng hợp gợi ý theo xu hướng từ YouTube. Dùng thanh trượt hoặc nút mũi tên để xem thêm bài hát và playlist. Trên điện thoại, bạn cũng có thể vuốt ngang từng danh sách.
+> [!WARNING]
+> Bộ cài GitHub **v1.1.4** chưa có chữ ký nhà phát hành, nên **Windows SmartScreen** có thể hiển thị cảnh báo khi mở tệp lần đầu.
 
-Từ **v1.1.3**, ô mở nhanh trên Trang chủ dẫn thẳng đến playlist trong thư viện. Các hàng playlist và MV có **Xem tất cả**. **Nghe gần đây** lấy từ lịch sử của tài khoản đang đăng nhập, còn **Radio gợi ý** tạo hàng chờ từ bài hát bạn chọn. Bấm ảnh bìa bên thanh phát để mở **Đang phát**, xem bài liên quan và bài tiếp theo.
+---
 
-Các mục **Nhạc mới tuần này** và **MV mới trong tuần** hiển thị nội dung đăng trong 7 ngày qua, xếp mới nhất lên trước. **Radio gợi ý** lấy nguồn từ nhạc mới và bỏ qua các bài đã nghe khi tạo đài. Chọn **Ngủ ngon**, **Thư giãn** hoặc một tâm trạng khác để nghe các bài cùng phong cách, rồi bấm **Lưu playlist** nếu muốn giữ bản phối.
+## 🎛️ Tính năng chi tiết
 
-## Tìm nhạc, tạo radio và chỉnh lời
+### Phối nhạc & Hiệu ứng âm thanh
 
-Trong bản 1.1.0, ô tìm kiếm gợi ý bài ngay khi bạn gõ. Dùng **↑ / ↓** và **Enter** để phát một bài gợi ý, hoặc nhấn **Enter** khi chưa chọn bài để xem đầy đủ kết quả và các bài liên quan.
+- **Bàn mix hai deck:** Chuyển bài tự nhiên hoặc chủ động nghe trước đoạn chuyển trong **Transition Studio**.
+- **Phối nhạc hài hòa:** Hỗ trợ sắp xếp playlist dựa trên **BPM** và **vòng tròn tông Camelot**.
+- **Bộ xử lý Web Audio:** Tùy biến màu âm trực tiếp với 4 không gian vang (**Room**, **Hall**, **Plate**, **Cathedral**) và thanh trộn **Mix**.
 
-Ở trang tìm kiếm, nhấp chuột phải vào bài hoặc bấm **⋯** để mở các thao tác. **Gợi ý nhạc TikTok** phát từ YouTube, còn **Tìm trên TikTok** mở đúng từ khóa trên TikTok.
+### Khám phá nhạc thịnh hành
 
-Bấm **Lưu vào playlist** rồi chọn playlist có sẵn hoặc tạo playlist mới. Nếu bài đã có trong playlist, AuraMix hỏi trước khi thêm một bản nữa.
+- **Bảng xếp hạng đa khu vực:** Mở **Trang chủ → Thịnh hành** để theo dõi bảng xếp hạng tuần tại **Việt Nam**, **Thế giới** và các **MV YouTube**.
+- **Xu hướng TikTok:** Mục **TikTok** tổng hợp gợi ý theo xu hướng phát từ YouTube. Hỗ trợ thanh trượt, nút mũi tên và thao tác **vuốt ngang** trên điện thoại.
+- **Nội dung mới trong 7 ngày:** Các mục **Nhạc mới tuần này** và **MV mới trong tuần** tự động lọc nội dung đăng trong 7 ngày gần nhất, xếp mới nhất lên đầu.
+- **Nghe theo tâm trạng:** Chọn **Ngủ ngon**, **Thư giãn** hoặc các tâm trạng khác để nghe nhạc cùng phong cách, sau đó bấm **Lưu playlist** để giữ lại bản phối.
+- **Trải nghiệm Trang chủ (từ v1.1.3):**
+  - Ô mở nhanh dẫn thẳng tới playlist trong thư viện.
+  - Nút **Xem tất cả** cho từng hàng playlist và MV.
+  - **Nghe gần đây** hiển thị lịch sử theo đúng tài khoản đang đăng nhập.
+  - **Radio gợi ý** lấy nguồn từ nhạc mới và tự động bỏ qua các bài bạn đã nghe.
+  - Bấm vào **ảnh bìa** bên thanh phát để mở chế độ **Đang phát**, xem danh sách bài liên quan và bài tiếp theo.
 
-- **Tạo Radio** nhận tối đa sáu bài hát, nghệ sĩ hoặc thể loại. Nghe danh sách ngay, thêm từng bài vào hàng chờ, hoặc lưu thành playlist để phối sau.
-- **Sân khấu → Lời Nhạc Full → Chỉnh lời** mở trình canh nhịp. Dán lời, nhập tệp LRC hoặc nghe nhạc rồi nhấn **Ctrl + Enter** ở đầu mỗi câu. Các nút **−0.25s** và **+0.25s** chỉnh độ lệch cho riêng bản thu đó. Khi nguồn chỉ có văn bản, AuraMix hiển thị lời để đọc.
-- **Tài khoản AuraMix** giữ riêng playlist, bài yêu thích, lịch sử và lời tự chỉnh trên máy chủ đang chạy AuraMix. Tài khoản đầu tiên được tạo trực tiếp trên máy cài đặt nhận thư viện cũ. Kho ngoại tuyến và tùy chọn được tách theo tài khoản trên từng thiết bị.
+### Tìm nhạc, Tạo Radio & Chỉnh lời
 
-Để đăng nhập trên điện thoại, dùng địa chỉ HTTPS của cùng máy chủ AuraMix. Khi chạy sau reverse proxy trên cùng máy, đặt `AURAMIX_PUBLIC_ORIGIN` thành địa chỉ công khai, chuyển tiếp `Host` gốc và đặt `X-Forwarded-Proto: https` tại proxy. AuraMix sẽ dùng địa chỉ đó cho mã QR.
+- **Tìm kiếm tức thì (từ v1.1.0):** Gợi ý bài hát ngay khi bạn gõ. Dùng **`↑` / `↓`** + **`Enter`** để phát ngay bài gợi ý, hoặc nhấn **`Enter`** khi chưa chọn để xem đầy đủ kết quả và bài liên quan.
+- **Menu thao tác nhanh:** Tại trang tìm kiếm, **nhấp chuột phải** hoặc bấm **`⋯`** để mở các tùy chọn: **Gợi ý nhạc TikTok** *(phát từ YouTube)*, **Tìm trên TikTok** *(mở đúng từ khóa trên TikTok)*, hoặc **Lưu vào playlist** *(tự cảnh báo nếu bài đã tồn tại trong playlist)*.
+- **Tạo Radio tùy chỉnh:** Nhận tối đa **6** hạt giống *(bài hát, nghệ sĩ hoặc thể loại)* — nghe ngay, thêm từng bài vào hàng chờ hoặc lưu thành playlist để phối sau.
+- **Trình canh nhịp & Chỉnh lời:** Vào **Sân khấu → Lời Nhạc Full → Chỉnh lời**.
+  - Hỗ trợ dán lời, nhập tệp `.lrc`, hoặc nghe nhạc và nhấn **`Ctrl + Enter`** ở đầu mỗi câu để đồng bộ nhịp.
+  - Tinh chỉnh độ lệch riêng cho từng bản thu bằng hai nút **`−0.25s`** và **`+0.25s`**.
+  - Khi nguồn chỉ có văn bản thuần, AuraMix tự chuyển sang chế độ hiển thị lời để đọc.
 
-## Chạy từ mã nguồn
+### Tài khoản, Ngoại tuyến & Cập nhật
 
-Dùng Node.js 22.13 trở lên thuộc nhánh 22 và chạy từ thư mục gốc của kho.
+- **Tài khoản AuraMix:** Lưu tách biệt playlist, bài yêu thích, lịch sử nghe và lời tự chỉnh trên máy chủ đang chạy AuraMix. Tài khoản đầu tiên tạo trực tiếp trên máy cài đặt sẽ kế thừa thư viện cũ.
+- **Kho ngoại tuyến độc lập:** **Offline Vault** và các tùy chọn cá nhân được tách riêng theo từng tài khoản trên mỗi thiết bị. Hãy đảm bảo playlist đã tải xong trước khi ngắt mạng.
+- **Song ngữ & Tự động cập nhật:**
+  - Hỗ trợ đầy đủ giao diện **Tiếng Việt** và **Tiếng Anh**.
+  - Bản Windows từ GitHub kiểm tra cập nhật khi mở ứng dụng và định kỳ **mỗi 30 phút**.
+  - Tùy chỉnh kiểm tra ngay, tự tải hoặc cài khi khởi động lại tại **Cài đặt → Cập nhật & Ngôn ngữ**. Nếu ứng dụng đang thu nhỏ ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
+
+> [!NOTE]
+> Từ **v1.1.4**, khi chọn **Khởi động lại & cài đặt**, trình cập nhật sẽ giữ nguyên thư mục và phạm vi cài đặt hiện tại rồi tự khởi động lại AuraMix.
+
+---
+
+## ⌨️ Phím tắt nhanh
+
+| Phím tắt / Thao tác | Chức năng |
+| --- | --- |
+| **`Ctrl + K`** | Mở bảng lệnh nhanh |
+| **`↑` / `↓`** | Di chuyển qua các bài gợi ý khi tìm kiếm |
+| **`Enter`** | Phát bài gợi ý đang chọn, hoặc mở trang kết quả đầy đủ |
+| **`Ctrl + Enter`** | Đánh dấu đầu câu khi canh nhịp trong trình **Chỉnh lời** |
+| **`−0.25s` / `+0.25s`** | Tinh chỉnh độ lệch thời gian lời cho riêng bản thu |
+| **Nhấp chuột phải / `⋯`** | Mở menu thao tác bài hát trên trang tìm kiếm |
+
+---
+
+## 🧱 Công nghệ sử dụng
+
+| Lớp | Công nghệ chính |
+| --- | --- |
+| **Frontend (`apps/web`)** | React 19, TypeScript, Vite 6, Tailwind CSS 4, Framer Motion, Zustand, Lucide React, IndexedDB (`idb`), PWA (`vite-plugin-pwa`), Web Audio API |
+| **Backend (`apps/api`)** | Node.js 22+, Hono 4, WebSocket (`ws`), SQLite (`better-sqlite3`), `youtubei.js` |
+| **Desktop (`apps/desktop`)** | Electron 35, `electron-builder`, `electron-updater`, `esbuild` |
+| **Dùng chung (`packages/shared`)** | TypeScript strict types & shared utilities |
+
+---
+
+## 🛠️ Chạy từ mã nguồn
+
+### Yêu cầu hệ thống
+
+- **Node.js `22.13+`** *(thuộc nhánh 22)*
+- Chạy tất cả lệnh từ **thư mục gốc** của kho mã nguồn.
+
+### Cài đặt & Khởi chạy
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Mở [giao diện web trên máy](http://localhost:5173). Vite phục vụ giao diện ở cổng 5173 và chuyển yêu cầu API tới cổng 3001. Để chạy giao diện trong Electron trên Windows, dùng `npm run desktop:start`.
+Mở giao diện web tại **[http://localhost:5173](http://localhost:5173)**. Vite phục vụ giao diện trên cổng `5173` và tự động chuyển tiếp yêu cầu API sang cổng `3001`.
 
-| Thư mục | Thành phần |
+### Danh sách lệnh (Scripts)
+
+| Lệnh | Mô tả |
 | --- | --- |
-| `apps/web` | Giao diện React, bộ phát hai deck và hiệu ứng Web Audio |
-| `apps/api` | API phát nhạc, tìm kiếm và thư viện SQLite |
-| `apps/desktop` | Ứng dụng Electron, khay hệ thống và bộ cài Windows |
-| `packages/shared` | Kiểu dữ liệu và các hàm dùng chung |
+| `npm run dev` | Chạy đồng thời API (`:3001`) và Web (`:5173`) ở chế độ phát triển |
+| `npm run dev:api` | Chỉ chạy máy chủ API (`@auramix/api`) |
+| `npm run dev:web` | Chỉ chạy giao diện web (`@auramix/web`) |
+| `npm run build` | Build lần lượt `shared`, `api` và `web` |
+| `npm run typecheck` | Kiểm tra kiểu TypeScript trên toàn bộ workspace |
+| `npm run desktop:start` | Build và khởi chạy ứng dụng Electron trên Windows |
+| `npm run desktop:build` | Đóng gói bộ cài Windows x64 vào thư mục `release/` |
+| `npm run desktop:store` | Đóng gói gói `.appx` cho Microsoft Store |
+| `npm run release:new -- X.Y.Z` | Tạo bản phát hành mới cục bộ |
+| `npm run desktop:publish` | Tạo và đẩy bản phát hành tự động cập nhật |
 
-Chạy `npm run typecheck` để kiểm tra TypeScript và `npm run desktop:build` để tạo bộ cài Windows x64 trong `release/`.
+### Cấu hình biến môi trường (`.env`)
 
-## Phát hành trên Windows
+Sao chép `.env.example` thành `.env` tại thư mục gốc nếu cần tùy chỉnh:
 
-**GitHub Releases.** Đẩy tag ổn định dạng `vX.Y.Z` hoặc chạy workflow **Build & Publish AuraMix Auto-Update Release** với số phiên bản mới. Workflow đóng gói bộ cài, kiểm tra SHA-512 và đăng bộ cài cùng hai tệp cập nhật. Để thực hiện từ máy Windows đã đăng nhập GitHub, dùng `npm run release:new -- X.Y.Z --publish`, thay `X.Y.Z` bằng phiên bản cần phát hành.
+```env
+PORT=3001
+AURAMIX_PUBLIC_ORIGIN=
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+```
 
-**Ký bộ cài GitHub.** Workflow hỗ trợ hồ sơ **Public Trust** của Microsoft Artifact Signing. Trong GitHub Actions, đặt các repository variables `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` và `SIGNING_PUBLISHER` (tên CN trên chứng chỉ). Lưu thông tin của ứng dụng Azure được cấp quyền ký vào repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` và `AZURE_CLIENT_SECRET`. Khi đã cấu hình, quy trình kiểm tra nhà phát hành, chữ ký Authenticode và dấu thời gian trước khi đăng. SmartScreen còn xét uy tín của tệp khi người dùng tải trực tiếp.
+| Biến môi trường | Mặc định | Mô tả |
+| --- | --- | --- |
+| `PORT` | `3001` | Cổng lắng nghe của máy chủ API |
+| `AURAMIX_PUBLIC_ORIGIN` | *(trống)* | Địa chỉ HTTPS công khai khi chạy sau reverse proxy *(dùng để sinh mã QR đăng nhập điện thoại)* |
+| `SPOTIFY_CLIENT_ID` | *(trống)* | Tùy chọn — Spotify Web API Client ID *(bỏ trống sẽ tự dùng public parser không cần cấu hình)* |
+| `SPOTIFY_CLIENT_SECRET` | *(trống)* | Tùy chọn — Spotify Web API Client Secret |
 
-**Ký trên máy Windows.** Nếu nhà phát hành có chứng chỉ ký mã được Windows tin cậy, có thể ký bằng chứng chỉ đó hoặc khóa phần cứng mà trình điều khiển hiển thị trong Windows Certificate Store. Đặt `SIGNING_CERT_SHA1` bằng thumbprint của chứng chỉ và `SIGNING_PUBLISHER` bằng tên nhà phát hành đã được xác minh trên chứng chỉ. Chạy `npm run release:new -- X.Y.Z` để tạo và kiểm tra bộ cài đã ký. [Xác minh danh tính cho Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
+> [!IMPORTANT]
+> **Đăng nhập từ điện thoại qua Reverse Proxy:** Truy cập bằng địa chỉ **HTTPS** của cùng máy chủ AuraMix. Hãy cấu hình `AURAMIX_PUBLIC_ORIGIN` thành địa chỉ công khai, chuyển tiếp header `Host` gốc và đặt `X-Forwarded-Proto: https` tại proxy để mã **QR** hoạt động chính xác.
 
-**Microsoft Store.** Trên Windows, dùng `npm run desktop:store -- --preview` để thử đóng gói APPX x64. Gói trong `release/store-preview/` dùng danh tính thử nghiệm. Để tạo gói nộp Store, giữ tên ứng dụng trong Partner Center rồi đặt các biến môi trường theo **Product identity** của sản phẩm.
+### Cấu trúc Monorepo
 
-| Biến môi trường | Giá trị trong Partner Center |
-| --- | --- |
-| `STORE_IDENTITY_NAME` | Package/Identity/Name |
-| `STORE_PUBLISHER` | Package/Identity/Publisher, bao gồm `CN=` |
-| `STORE_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
-| `STORE_DISPLAY_NAME` | Tên ứng dụng đã giữ chỗ |
+```text
+aura-music/
+├── apps/
+│   ├── web/         # Giao diện React, bộ phát hai deck & hiệu ứng Web Audio
+│   ├── api/         # API phát nhạc, tìm kiếm & thư viện SQLite
+│   └── desktop/     # Ứng dụng Electron, khay hệ thống & bộ cài Windows
+└── packages/
+    └── shared/      # Kiểu dữ liệu & các hàm tiện ích dùng chung
+```
 
-Chạy `npm run desktop:store` rồi tải tệp `.appx` trong `release/store/` lên mục **Packages** của hồ sơ gửi duyệt. Microsoft ký gói khi phát hành sau khi ứng dụng đạt chứng nhận. Bản Store nhận cả bản cập nhật ứng dụng và bộ giải mã âm thanh qua Microsoft Store. [Yêu cầu gói ứng dụng](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements) · [Thông tin định danh sản phẩm](https://learn.microsoft.com/en-us/windows/apps/publish/view-app-identity-details)
+<div align="center">
+
+Made with Muahahakiana for smooth mixes · **[⬆️ Lên đầu trang](#-auramix)**
+
+</div>
