@@ -7,230 +7,188 @@ import type {
 } from '@auramix/shared';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { upsertPlaylist } from '../db/sqlite.js';
+import { getPlaylistById, upsertPlaylist } from '../db/sqlite.js';
 import {
   getInnertube,
   getRelatedRadioTracks,
   getYouTubePlaylistTracks,
   isValidYouTubeVideoId,
+  searchStandardYouTube,
   searchYouTubeMusic,
   wrapCoverProxy,
 } from '../services/youtube.js';
 
 export const trendingRoutes = new Hono();
 
-const CATEGORY_QUERIES: Record<
-  TrendingCategory,
-  { trackQueries: string[]; playlistQueries: string[] }
-> = {
+const chartPlaylists = {
   vn: {
-    trackQueries: [
-      'nhạc trẻ việt nam hot nhất hiện nay official audio',
-      'vpop trending bảng xếp hạng mới nhất',
-    ],
-    playlistQueries: [
-      'playlist nhạc trẻ hot tiktok triệu view',
-      'playlist vpop chill hay nhất',
-    ],
-  },
-  tiktok: {
-    trackQueries: [
-      'nhạc hot trend tiktok việt nam triệu view mới nhất',
-      'nhạc tiktok remix sped up douyin hot trend',
-    ],
-    playlistQueries: [
-      'tổng hợp nhạc hot trend tiktok mới nhất playlist',
-      'nhạc nền tiktok triệu view gây nghiện playlist',
-    ],
+    id: 'PL4fGSI1pDJn4bRKr6tjRWaGlqRg_zY_is',
+    url: 'https://charts.youtube.com/charts/TopSongs/vn/weekly',
+    platform: 'ytm',
   },
   global: {
-    trackQueries: [
-      'global top hits trending songs official audio',
-      'billboard hot pop hits',
-    ],
-    playlistQueries: [
-      'top pop hits playlist',
-      'late night drive vibes playlist',
-    ],
+    id: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
+    url: 'https://charts.youtube.com/charts/TopSongs/global/weekly',
+    platform: 'ytm',
+  },
+  youtube: {
+    id: 'PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM',
+    url: 'https://charts.youtube.com/charts/TopVideos/global/weekly',
+    platform: 'youtube',
+  },
+} as const;
+
+const categoryQueries: Record<TrendingCategory, { songs: string[]; playlists: string[] }> = {
+  vn: {
+    songs: ['vpop mới nhất thịnh hành', 'nhạc trẻ việt nam hot hiện nay', 'vietnam top hits official audio'],
+    playlists: ['V-Pop Top Hits nhạc trẻ Việt Nam playlist mới', 'nhạc Việt đang thịnh hành playlist'],
+  },
+  global: {
+    songs: ['global top hits trending songs', 'new global pop hits official audio', 'viral international top hits'],
+    playlists: ['Top Songs Global playlists YouTube Music', 'global trending pop music playlist'],
+  },
+  tiktok: {
+    songs: ['nhạc tiktok việt nam hot trend mới nhất', 'viral tiktok songs this week', 'trending tiktok songs sped up remixes'],
+    playlists: ['playlist nhạc TikTok Việt Nam hot trend mới nhất', 'viral TikTok songs playlist this month'],
+  },
+  youtube: {
+    songs: ['trending music video global top hits official MV', 'trending latest music video world', 'top music videos international'],
+    playlists: ['official top music videos YouTube Music playlist', 'new music videos global playlist'],
   },
   remix: {
-    trackQueries: [
-      'vinahouse remix tiktok hot nhất hiện nay',
-      'mashup remix việt hay nhất',
-    ],
-    playlistQueries: [
-      'nhạc remix tiktok triệu view playlist',
-      'nonstop dj club house mix playlist',
-    ],
+    songs: ['vinahouse remix hot tiktok', 'mashup remix việt', 'dance house trending remix'],
+    playlists: ['nhạc remix tiktok triệu view playlist', 'nonstop dj club house mix playlist'],
   },
   chill: {
-    trackQueries: [
-      'nhạc lofi chill việt nhẹ nhàng dễ ngủ',
-      'indie việt buồn mưa đêm khuya',
-    ],
-    playlistQueries: [
-      'lofi việt chill học bài mưa đêm playlist',
-      'acoustic ballad việt nhẹ nhàng playlist',
-    ],
+    songs: ['nhạc lofi chill việt', 'indie việt chill', 'lofi acoustic soft chill music'],
+    playlists: ['lofi việt chill học bài mưa đêm playlist', 'acoustic ballad việt nhẹ nhàng playlist'],
   },
 };
 
+type PlaylistSearchItem = {
+  id?: string;
+  content_id?: string;
+  endpoint?: { payload?: { playlistId?: string } };
+  title?: string | { text?: string };
+  author?: { name?: string };
+  metadata?: {
+    title?: { text?: string };
+    metadata?: { metadata_rows?: Array<{ metadata_parts?: Array<{ text?: { text?: string } }> }> };
+  };
+  thumbnails?: Array<{ url?: string }>;
+  video_count_short?: string | { text?: string };
+  content_image?: { primary_thumbnail?: { image?: Array<{ url?: string }> } };
+};
+
 const feedCache = new Map<TrendingCategory, { expiresAt: number; data: TrendingFeedResponse }>();
+const pendingFeeds = new Map<TrendingCategory, Promise<TrendingFeedResponse>>();
 
 function ensureSquareCover(coverUrl: string): string {
-  if (!coverUrl) return coverUrl;
-  if (coverUrl.startsWith('/api/cover?') && !coverUrl.includes('square=1')) {
-    return `${coverUrl}&square=1`;
-  }
+  if (coverUrl.startsWith('/api/cover?') && !coverUrl.includes('square=1')) return coverUrl + '&square=1';
   return coverUrl;
 }
 
-async function searchCommunityPlaylists(
-  queries: string[],
-  fallbackCovers: string[]
-): Promise<CommunityPlaylistSummary[]> {
-  const results: CommunityPlaylistSummary[] = [];
-  const seenIds = new Set<string>();
-
+async function within<T>(work: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const yt = await getInnertube();
-    for (const q of queries) {
-      if (results.length >= 8) break;
-      const res = await Promise.race([
-        yt.search(q, { type: 'playlist' }),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
-      ]);
-      if (!res) continue;
-
-      const rawItems = ((res as unknown as { results?: Array<Record<string, unknown>> }).results ?? []);
-      for (const item of rawItems) {
-        if (results.length >= 8) break;
-        const plId = String(
-          item.id ??
-            item.content_id ??
-            (item.endpoint as { payload?: { browseId?: string; playlistId?: string } } | undefined)?.payload?.playlistId ??
-            ''
-        ).replace(/^VL/, '');
-        if (!plId || plId.length < 10 || seenIds.has(plId)) continue;
-        seenIds.add(plId);
-
-        const titleObj = item.title as { text?: string } | string | undefined;
-        const metaObj = item.metadata as { title?: { text?: string } } | undefined;
-        const title =
-          (typeof titleObj === 'string' ? titleObj : titleObj?.text) ||
-          metaObj?.title?.text ||
-          'Community Mix Playlist';
-
-        const authorObj = item.author as { name?: string } | undefined;
-        const author = (authorObj?.name || 'Community Curator').replace(/\s*-\s*Topic$/i, '');
-
-        const countObj = item.video_count_short as { text?: string } | string | undefined;
-        const countText =
-          typeof countObj === 'string'
-            ? countObj
-            : countObj?.text || 'Trending Mix';
-
-        const thumbs =
-          (item.thumbnails as Array<{ url?: string }> | undefined) ??
-          ((item.content_image as { primary_thumbnail?: { image?: Array<{ url?: string }> } } | undefined)
-            ?.primary_thumbnail?.image ??
-            []);
-
-        const coverCandidates: string[] = [];
-        for (const th of thumbs) {
-          if (th?.url) {
-            coverCandidates.push(ensureSquareCover(wrapCoverProxy(th.url, title)));
-          }
-        }
-        // Supplement with vibrant track covers if needed so 2x2 collage looks rich like SimpMusic!
-        if (coverCandidates.length === 0 && fallbackCovers.length > 0) {
-          const offset = (results.length * 2) % fallbackCovers.length;
-          coverCandidates.push(fallbackCovers[offset]!);
-        }
-
-        results.push({
-          id: `comm:${plId}`,
-          playlistId: plId,
-          title,
-          author,
-          statsLabel: `${author} • ${countText}`,
-          coverUrls: coverCandidates.slice(0, 4),
-          sourceUrl: `https://www.youtube.com/playlist?list=${plId}`,
-        });
-      }
-    }
+    return await Promise.race([work, new Promise<T>((resolve) => { timer = setTimeout(() => resolve(fallback), 5000); })]);
   } catch {
-    // Non-fatal: returns whatever succeeded
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchCommunityPlaylists(queries: string[]): Promise<CommunityPlaylistSummary[]> {
+  const yt = await getInnertube();
+  const lists = await Promise.all(queries.map((query) => within(
+    yt.search(query, { type: 'playlist' }).then((response) => response.results as unknown as PlaylistSearchItem[]),
+    []
+  )));
+  const results = new Map<string, CommunityPlaylistSummary>();
+  for (const items of lists) {
+    for (const item of items.slice(0, 9)) {
+      const playlistId = (item.id || item.content_id || item.endpoint?.payload?.playlistId || '').replace(/^VL/, '');
+      const title = (typeof item.title === 'string' ? item.title : item.title?.text) || item.metadata?.title?.text;
+      if (!title || !/^[\w-]{10,80}$/.test(playlistId) || results.has(playlistId)) continue;
+      const author = item.author?.name || item.metadata?.metadata?.metadata_rows?.[0]?.metadata_parts?.[0]?.text?.text || 'YouTube';
+      const count = typeof item.video_count_short === 'string' ? item.video_count_short : item.video_count_short?.text;
+      const cover = item.thumbnails?.[0]?.url || item.content_image?.primary_thumbnail?.image?.[0]?.url;
+      results.set(playlistId, {
+        id: `comm:${playlistId}`,
+        playlistId,
+        title,
+        author,
+        statsLabel: count ? `${author} · ${count}` : author,
+        coverUrls: [ensureSquareCover(wrapCoverProxy(cover, title))],
+        sourceUrl: `https://www.youtube.com/playlist?list=${playlistId}`,
+      });
+    }
+  }
+  return [...results.values()];
+}
+
+async function loadTrendingFeed(category: TrendingCategory): Promise<TrendingFeedResponse> {
+  const config = categoryQueries[category];
+  const chart = category === 'vn' || category === 'global' || category === 'youtube' ? chartPlaylists[category] : null;
+  const playlistsTask = within(searchCommunityPlaylists(config.playlists), []);
+  const curated = chart && await within(getYouTubePlaylistTracks(chart.id, chart.platform), null);
+  const chartTracks = curated?.tracks.map((track, index) => ({ ...track, chartRank: curated.positions[index] })) ?? [];
+  const chartReady = chart && curated && chartTracks.length >= 6;
+  let tracks: TrendingFeedResponse['tracks'];
+  if (chartReady) {
+    tracks = chartTracks;
+  } else {
+    const search = category === 'youtube' ? searchStandardYouTube : searchYouTubeMusic;
+    const groups = await Promise.all(config.songs.map((query) => within(search(query, 18), [])));
+    tracks = groups.flat();
+  }
+  const uniqueTracks = new Map<string, TrendingFeedResponse['tracks'][number]>();
+  for (const track of tracks) {
+    if (!isValidYouTubeVideoId(track.streamId) || uniqueTracks.has(track.streamId) || (!chartReady && track.duration > 600)) continue;
+    uniqueTracks.set(track.streamId, { ...track, coverUrl: ensureSquareCover(track.coverUrl) });
+    if (uniqueTracks.size >= (chartReady ? 50 : 42)) break;
   }
 
-  return results;
+  const communityPlaylists = await playlistsTask;
+  if (chartReady) {
+    const id = chart.id;
+    const suggested = communityPlaylists.filter((playlist) => playlist.playlistId !== id);
+    communityPlaylists.splice(0, communityPlaylists.length, {
+      id: `comm:${id}`,
+      playlistId: id,
+      title: curated.title,
+      author: curated.subtitle,
+      statsLabel: curated.subtitle,
+      coverUrls: [ensureSquareCover(curated.coverUrl)],
+      sourceUrl: `https://www.youtube.com/playlist?list=${id}`,
+    }, ...suggested);
+  }
+  return {
+    category,
+    source: chartReady ? { kind: 'chart', url: chart.url } : { kind: 'suggestions' },
+    updatedAt: Date.now(),
+    tracks: [...uniqueTracks.values()],
+    communityPlaylists,
+  };
 }
 
 trendingRoutes.get('/', async (c) => {
-  const rawCat = (c.req.query('category') || 'vn').toLowerCase();
-  const category: TrendingCategory =
-    rawCat === 'global' || rawCat === 'remix' || rawCat === 'chill' ? rawCat : 'vn';
-  const forceRefresh = c.req.query('refresh') === '1';
-
+  const input = (c.req.query('category') || 'vn').toLowerCase();
+  const category = Object.hasOwn(categoryQueries, input) ? input as TrendingCategory : 'vn';
   const cached = feedCache.get(category);
-  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
-    return c.json(cached.data);
+  if (c.req.query('refresh') !== '1' && cached && cached.expiresAt > Date.now()) return c.json(cached.data);
+  let pending = pendingFeeds.get(category);
+  if (!pending) {
+    pending = loadTrendingFeed(category).then((data) => {
+      if (data.tracks.length || data.communityPlaylists.length) feedCache.set(category, {
+        data, expiresAt: Date.now() + (data.source.kind === 'chart' ? 20 : 5) * 60_000,
+      });
+      return data;
+    }).finally(() => pendingFeeds.delete(category));
+    pendingFeeds.set(category, pending);
   }
-
-  const spec = CATEGORY_QUERIES[category];
-  const [batchA, batchB] = await Promise.all([
-    searchYouTubeMusic(spec.trackQueries[0]!, 10),
-    searchYouTubeMusic(spec.trackQueries[1]!, 10),
-  ]);
-
-  const seenStreams = new Set<string>();
-  const tracks: Track[] = [];
-  for (const tr of [...batchA, ...batchB]) {
-    const sid = String(tr.streamId || '');
-    if (!sid.startsWith('demo:') && !isValidYouTubeVideoId(sid)) continue;
-    if (seenStreams.has(tr.streamId)) continue;
-    // Skip ultra-long 1hr compilations in the single-song grid so mixes stay snappy
-    if (tr.duration > 600) continue;
-    seenStreams.add(tr.streamId);
-    tracks.push({
-      ...tr,
-      coverUrl: ensureSquareCover(tr.coverUrl),
-    });
-    if (tracks.length >= 16) break;
-  }
-
-  const communityPlaylists = await searchCommunityPlaylists(
-    spec.playlistQueries,
-    tracks.map((t) => t.coverUrl)
-  );
-
-  // Enrich community cards with distinct 2x2 collage covers when only 1 thumbnail was returned
-  const enrichedCommunity = communityPlaylists.map((pl, idx) => {
-    if (pl.coverUrls.length >= 4 || tracks.length < 4) return pl;
-    const quad = [
-      pl.coverUrls[0] || tracks[idx % tracks.length]!.coverUrl,
-      tracks[(idx * 3 + 1) % tracks.length]!.coverUrl,
-      tracks[(idx * 3 + 2) % tracks.length]!.coverUrl,
-      tracks[(idx * 3 + 3) % tracks.length]!.coverUrl,
-    ];
-    return { ...pl, coverUrls: quad };
-  });
-
-  const payload: TrendingFeedResponse = {
-    category,
-    updatedAt: Date.now(),
-    tracks,
-    communityPlaylists: enrichedCommunity,
-  };
-
-  if (tracks.length > 0) {
-    feedCache.set(category, {
-      expiresAt: Date.now() + 20 * 60_000,
-      data: payload,
-    });
-  }
-
-  return c.json(payload);
+  return c.json(await pending);
 });
 
 trendingRoutes.post('/import-playlist', async (c) => {
@@ -241,24 +199,32 @@ trendingRoutes.post('/import-playlist', async (c) => {
       author?: string;
     };
     const rawId = (body.playlistId || '').trim().replace(/^VL/, '');
-    if (!rawId) {
+    if (!/^[\w-]{10,80}$/.test(rawId)) {
       return c.json({ error: 'Missing playlistId' }, 400);
     }
+    const sourceUrl = `https://www.youtube.com/playlist?list=${rawId}`;
+    const id = `pl-comm-${rawId}`;
+    const legacy = getPlaylistById(`pl-comm-${rawId.slice(0, 14)}`);
+    const existing = getPlaylistById(id) ?? (legacy?.sourceUrl === sourceUrl ? legacy : null);
+    if (existing) return c.json({ ok: true, playlist: existing });
 
     const fetched = await getYouTubePlaylistTracks(rawId, 'ytm');
     const squareTracks = fetched.tracks.slice(0, 60).map((t) => ({
       ...t,
       coverUrl: ensureSquareCover(t.coverUrl),
     }));
+    if (!squareTracks.length) return c.json({ error: 'Playlist has no playable tracks' }, 502);
+    const concurrent = getPlaylistById(id);
+    if (concurrent) return c.json({ ok: true, playlist: concurrent });
 
     const saved: Playlist = {
-      id: `pl-comm-${rawId.slice(0, 14)}`,
+      id,
       name: body.title || fetched.title,
       description: `Trending Community Set • ${body.author || fetched.subtitle}`,
       coverUrl: ensureSquareCover(squareTracks[0]?.coverUrl || fetched.coverUrl),
       mixMode: true,
       sourceType: 'ytm',
-      sourceUrl: `https://www.youtube.com/playlist?list=${rawId}`,
+      sourceUrl,
       lastSyncedAt: new Date().toISOString(),
       tracks: squareTracks,
       transitions: {},

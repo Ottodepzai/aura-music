@@ -228,7 +228,7 @@ export interface DspState {
   ambient: AmbientChannelLevels;
 }
 
-export type TrendingCategory = 'vn' | 'tiktok' | 'global' | 'remix' | 'chill';
+export type TrendingCategory = 'vn' | 'global' | 'tiktok' | 'youtube' | 'remix' | 'chill';
 
 export interface CommunityPlaylistSummary {
   id: string;
@@ -243,7 +243,8 @@ export interface CommunityPlaylistSummary {
 export interface TrendingFeedResponse {
   category: TrendingCategory;
   updatedAt: number;
-  tracks: Track[];
+  source: { kind: 'chart'; url: string } | { kind: 'suggestions' };
+  tracks: Array<Track & { chartRank?: number }>;
   communityPlaylists: CommunityPlaylistSummary[];
 }
 

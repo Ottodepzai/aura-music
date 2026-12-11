@@ -20,7 +20,11 @@ AuraMix là trình nghe nhạc và phối playlist cho Windows. Bạn có thể 
 
 Giao diện hỗ trợ tiếng Việt và tiếng Anh. Bản Windows từ GitHub kiểm tra cập nhật khi mở và mỗi 30 phút. Trong **Cài đặt → Cập nhật & Ngôn ngữ**, bạn có thể kiểm tra ngay, chọn tự tải hoặc khởi động lại để cài bản đã tải. Nếu ứng dụng đang nằm ở khay hệ thống, chọn **Thoát hẳn AuraMix** để áp dụng tùy chọn cài khi thoát.
 
-Bộ cài GitHub **v1.1.1** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+Bộ cài GitHub **v1.1.2** chưa có chữ ký nhà phát hành. Windows SmartScreen có thể hiện cảnh báo khi mở tệp này.
+
+## Khám phá nhạc thịnh hành
+
+Mở **Trang chủ → Thịnh hành** để xem bảng xếp hạng tuần ở Việt Nam, trên thế giới và các MV YouTube. Mục **TikTok** tổng hợp gợi ý theo xu hướng từ YouTube. Dùng thanh trượt hoặc nút mũi tên để xem thêm bài hát và playlist. Trên điện thoại, bạn cũng có thể vuốt ngang từng danh sách.
 
 ## Tìm nhạc, tạo radio và chỉnh lời
 

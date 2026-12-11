@@ -1,0 +1,311 @@
+.account-screen {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: clamp(1rem, 4vw, 3.5rem);
+  color: #f7f6f1;
+  background:
+    radial-gradient(ellipse at 15% 20%, #1e3a35 0, transparent 55%),
+    radial-gradient(ellipse at 98% 95%, #30271e 0, transparent 51%),
+    #0a0d0d;
+}
+
+.account-shell {
+  width: min(100%, 64rem);
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  border: 1px solid #ffffff17;
+  border-radius: 1.75rem;
+  overflow: hidden;
+  box-shadow: 0 25px 90px #0009;
+  background: #121616;
+}
+
+.account-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  gap: 1.5rem;
+  min-height: 33.5rem;
+  padding: clamp(1.75rem, 4vw, 2.75rem);
+  border-right: 1px solid #ffffff11;
+  background:
+    radial-gradient(ellipse at 44% 46%, #46695a 0%, transparent 64%),
+    linear-gradient(145deg, #172822, #0e1817 74%);
+}
+
+.account-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font: 800 1.3rem/1 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -0.035em;
+}
+
+.account-wordmark img { border-radius: 0.65rem; }
+.account-wordmark-mobile { display: none; }
+
+.account-record-stage {
+  position: relative;
+  align-self: center;
+  width: min(76%, 19rem);
+  aspect-ratio: 1;
+}
+
+.account-record {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #ffffff26;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, #242b2a 0 1px, #131717 2px 4px, #202625 5px 6px);
+  box-shadow: 0 1.25rem 2.5rem #0008, inset 0 0 0 4px #161c1c;
+}
+
+.account-record-glint {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from 30deg, transparent, #c2ffdc3a 17deg, transparent 55deg 180deg, #eac09b42 200deg, transparent 250deg);
+}
+
+.account-record-label {
+  width: 35%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 1px solid #f9dfae82;
+  color: #302617;
+  background: linear-gradient(135deg, #f6dfad, #b87545);
+  box-shadow: inset 0 0 0 5px #5935153a;
+}
+
+.account-record-label span {
+  transform: translateY(-15%);
+  font: 800 clamp(1.35rem, 3vw, 2.15rem)/1 'Outfit', sans-serif;
+}
+
+.account-record-label i {
+  position: absolute;
+  top: 58%;
+  width: 6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2b241b;
+}
+
+.account-needle {
+  position: absolute;
+  top: 6%;
+  right: -5%;
+  width: 3px;
+  height: 59%;
+  border-radius: 0.25rem;
+  transform-origin: top;
+  transform: rotate(27deg);
+  background: linear-gradient(#7f9890, #e2eeec 38%, #80908b);
+  box-shadow: 1px 2px 5px #000a;
+}
+
+.account-needle::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 1.2rem;
+  height: 1.2rem;
+  translate: -50% 0;
+  border: 1px solid #dbeae16b;
+  border-radius: 50%;
+  background: #344743;
+}
+
+.account-needle i {
+  position: absolute;
+  bottom: -3%;
+  left: 50%;
+  width: 0.65rem;
+  height: 1.25rem;
+  translate: -50% 0;
+  border-radius: 0.2rem;
+  background: #d2dcd9;
+}
+
+.account-meter {
+  position: absolute;
+  right: -6%;
+  bottom: -1%;
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  height: 1.7rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.65rem;
+  border: 1px solid #b1f5d333;
+  background: #101a17;
+}
+
+.account-meter i {
+  width: 3px;
+  height: 55%;
+  border-radius: 10px;
+  background: #baf3cc;
+  transform-origin: bottom;
+}
+
+.account-meter i:nth-child(2n) { height: 85%; }
+.account-meter i:nth-child(3n) { height: 40%; }
+.account-meter i:nth-child(5) { height: 100%; }
+
+.account-art-caption p {
+  max-width: 12ch;
+  margin: 0 0 0.7rem;
+  font: 700 clamp(1.8rem, 3.1vw, 3rem)/1.04 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -0.045em;
+}
+
+.account-art-caption span {
+  color: #b8cac2;
+  font-size: 0.83rem;
+}
+
+.account-form-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+}
+
+.account-form-body { width: min(100%, 22rem); }
+
+.account-form-body h1 {
+  margin: 0;
+  font: 750 clamp(1.65rem, 2.8vw, 2.35rem)/1.15 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -0.038em;
+}
+
+.account-intro {
+  margin: 0.65rem 0 0;
+  color: #a6b1ad;
+  font-size: 0.87rem;
+  line-height: 1.65;
+}
+
+.account-form { display: grid; gap: 1rem; margin-top: 1.8rem; }
+
+.account-field label {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.account-input {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding-inline: 0.85rem;
+  min-height: 3rem;
+  border: 1px solid #ffffff19;
+  border-radius: 0.85rem;
+  color: #92a49e;
+  background: #1b2221;
+  transition: border-color 160ms, background-color 160ms;
+}
+
+.account-input > svg { flex-shrink: 0; }
+.account-input:focus-within { border-color: #b4ecc9a8; background: #202a27; }
+
+.account-input input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem 0;
+  outline: none;
+  color: #faf9f4;
+  background: transparent;
+  font-size: 1rem;
+}
+
+.account-input input::placeholder { color: #85928e; font-size: 0.83rem; }
+
+.account-show-password {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  margin-right: -0.25rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.account-show-password:hover { color: #f8fff8; background: #ffffff10; }
+
+.account-submit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.85rem;
+  color: #11251d;
+  background: #bceacb;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 160ms, transform 160ms;
+}
+
+.account-submit:not(:disabled):hover { background: #d1f5db; transform: translateY(-1px); }
+.account-submit:disabled, .account-mode button:disabled { opacity: 0.6; cursor: wait; }
+.account-error { color: #ffb7b1; font-size: 0.82rem; }
+
+.account-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 1.4rem;
+  color: #a6b1ad;
+  font-size: 0.82rem;
+}
+
+.account-mode button { color: #d0f3d9; font-weight: 750; cursor: pointer; }
+.account-mode button:hover { text-decoration: underline; }
+.account-screen button:focus-visible { outline: 2px solid #e8f8df; outline-offset: 3px; }
+
+@media (max-width: 720px) {
+  .account-shell { max-width: 29rem; grid-template-columns: 1fr; }
+  .account-art { display: none; }
+  .account-form-panel { display: block; padding: clamp(1.35rem, 6vw, 2.4rem); }
+  .account-form-body { width: 100%; }
+  .account-wordmark-mobile { display: flex; margin-bottom: 1.5rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-shell { animation: account-enter 420ms cubic-bezier(.2,.7,.2,1) both; }
+  .account-record-glint { animation: account-turn 26s linear infinite; }
+  .account-meter i { animation: account-level 1.3s ease-in-out infinite alternate; }
+  .account-meter i:nth-child(2n) { animation-delay: -0.6s; }
+  .account-meter i:nth-child(3n) { animation-delay: -0.95s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-input, .account-submit { transition: none; }
+  .account-submit:not(:disabled):hover { transform: none; }
+}
+
+@keyframes account-enter {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes account-turn { to { transform: rotate(1turn); } }
+@keyframes account-level { from { transform: scaleY(0.45); } to { transform: scaleY(1); } }

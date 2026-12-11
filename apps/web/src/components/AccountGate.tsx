@@ -1,12 +1,14 @@
-import { Disc3, LockKeyhole } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react';
 import React, { useState } from 'react';
 import { refreshAccountPage } from '../storage/profile';
 import { getInitialLanguage, tx } from '../utils/i18n';
+import './AccountGate.css';
 
 export function AccountGate({ canAuthenticate, unavailable }: { canAuthenticate: boolean; unavailable?: boolean }) {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const language = getInitialLanguage();
   const t = (vi: string, en: string) => tx(language, vi, en);
 
@@ -42,48 +44,88 @@ export function AccountGate({ canAuthenticate, unavailable }: { canAuthenticate:
   }
 
   return (
-    <main className="min-h-dvh overflow-y-auto grid place-items-center bg-[#0c0c11] px-5 py-10 text-white"
-      style={{ backgroundImage: 'radial-gradient(ellipse at 50% 24%, #302338 0, transparent 62%)' }}>
-      <section className="w-full max-w-sm rounded-3xl border border-white/12 bg-[#14141a] p-6 sm:p-8 shadow-2xl">
-        <Disc3 aria-hidden className="mb-5 size-10 text-amber-200" />
-        <h1 className="text-2xl font-bold tracking-tight">
-          {creating ? t('Tạo tài khoản AuraMix', 'Create an AuraMix account') : t('Đăng nhập AuraMix', 'Sign in to AuraMix')}
-        </h1>
-        {!canAuthenticate ? (
-          <p className="mt-4 text-sm text-zinc-300" role="status">
-            {unavailable
-              ? t('Máy chủ AuraMix chưa phản hồi. Tải lại trang để thử lại.', 'AuraMix did not respond. Reload this page to try again.')
-              : t('Mở AuraMix trên máy chủ hoặc dùng địa chỉ HTTPS để đăng nhập.', 'Open AuraMix on the host or use an HTTPS address to sign in.')}
-          </p>
-        ) : (
-          <>
-            <p className="mt-2 text-sm text-zinc-400">
-              {t('Playlist, bài yêu thích và lịch sử được lưu theo tài khoản trên máy chủ AuraMix này.', 'Playlists, favorites and history stay with your account on this AuraMix host.')}
-            </p>
-            <form onSubmit={submit} className="mt-6 space-y-4">
-              <label className="block text-sm">
-                {t('Tên người dùng', 'Username')}
-                <input name="username" autoComplete="username" required minLength={3} maxLength={30}
-                  pattern={'[A-Za-z0-9][A-Za-z0-9_.\\-]{2,29}'}
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#202027] px-3 py-2 outline-none focus:border-amber-300" />
-              </label>
-              <label className="block text-sm">
-                {t('Mật khẩu (ít nhất 10 ký tự)', 'Password (at least 10 characters)')}
-                <input name="password" type="password" autoComplete={creating ? 'new-password' : 'current-password'}
-                  required minLength={10} maxLength={128}
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#202027] px-3 py-2 outline-none focus:border-amber-300" />
-              </label>
-              {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-              <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-200 px-3 py-2.5 font-bold text-black disabled:opacity-60">
-                <LockKeyhole size={15} /> {busy ? t('Đang xử lý…', 'Please wait…') : creating ? t('Tạo tài khoản', 'Create account') : t('Đăng nhập', 'Sign in')}
-              </button>
-            </form>
-            <button type="button" disabled={busy} onClick={() => { setCreating(!creating); setError(''); }}
-              className="mt-4 text-sm font-semibold text-amber-200 hover:underline">
-              {creating ? t('Đã có tài khoản? Đăng nhập', 'Already registered? Sign in') : t('Chưa có tài khoản? Đăng ký', 'New here? Create an account')}
-            </button>
-          </>
-        )}
+    <main className="account-screen">
+      <section className="account-shell">
+        <aside className="account-art" aria-label="AuraMix">
+          <div className="account-wordmark">
+            <img src="/icon.svg" alt="" width="34" height="34" />
+            <span>AuraMix</span>
+          </div>
+          <div className="account-record-stage" aria-hidden="true">
+            <div className="account-record">
+              <div className="account-record-glint" />
+              <div className="account-record-label"><span>A</span><i /></div>
+            </div>
+            <div className="account-needle"><i /></div>
+            <div className="account-meter"><i /><i /><i /><i /><i /><i /><i /><i /></div>
+          </div>
+          <div className="account-art-caption">
+            <p>{t('Nhạc của bạn, theo cách của bạn.', 'Your music, your way.')}</p>
+            <span>{t('Khám phá nhạc mới và phối những playlist bạn yêu thích.', 'Discover fresh music and mix the playlists you love.')}</span>
+          </div>
+        </aside>
+
+        <div className="account-form-panel">
+          <div className="account-wordmark account-wordmark-mobile">
+            <img src="/icon.svg" alt="" width="34" height="34" />
+            <span>AuraMix</span>
+          </div>
+          <div className="account-form-body">
+            <h1>{creating ? t('Tạo tài khoản AuraMix', 'Create an AuraMix account') : t('Đăng nhập AuraMix', 'Sign in to AuraMix')}</h1>
+            {!canAuthenticate ? (
+              <p className="account-intro" role="status">
+                {unavailable
+                  ? t('Máy chủ AuraMix chưa phản hồi. Tải lại trang để thử lại.', 'AuraMix did not respond. Reload this page to try again.')
+                  : t('Mở AuraMix trên máy chủ hoặc dùng địa chỉ HTTPS để đăng nhập.', 'Open AuraMix on the host or use an HTTPS address to sign in.')}
+              </p>
+            ) : (
+              <>
+                <p className="account-intro">
+                  {creating
+                    ? t('Tạo thư viện riêng để lưu playlist và các bài yêu thích.', 'Create a library for your playlists and favorites.')
+                    : t('Mở lại thư viện, playlist và lịch sử nghe của bạn.', 'Return to your library, playlists and listening history.')}
+                </p>
+                <form onSubmit={submit} className="account-form">
+                  <div className="account-field">
+                    <label htmlFor="account-username">{t('Tên người dùng', 'Username')}</label>
+                    <div className="account-input">
+                      <UserRound size={17} aria-hidden />
+                      <input id="account-username" name="username" autoComplete="username" required minLength={3} maxLength={30}
+                        autoCapitalize="none" spellCheck={false} pattern={'[A-Za-z0-9][A-Za-z0-9_.\\-]{2,29}'}
+                        placeholder={t('Nhập tên người dùng', 'Enter username')} />
+                    </div>
+                  </div>
+                  <div className="account-field">
+                    <label htmlFor="account-password">{t('Mật khẩu', 'Password')}</label>
+                    <div className="account-input">
+                      <LockKeyhole size={16} aria-hidden />
+                      <input id="account-password" name="password" type={showPassword ? 'text' : 'password'}
+                        autoComplete={creating ? 'new-password' : 'current-password'}
+                        required minLength={10} maxLength={128}
+                        placeholder={creating ? t('Ít nhất 10 ký tự', 'At least 10 characters') : t('Nhập mật khẩu', 'Enter password')} />
+                      <button type="button" className="account-show-password" aria-pressed={showPassword}
+                        aria-label={showPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')}
+                        onClick={() => setShowPassword(!showPassword)}>
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+                  {error && <p role="alert" className="account-error">{error}</p>}
+                  <button type="submit" disabled={busy} className="account-submit">
+                    <span>{busy ? t('Đang xử lý…', 'Please wait…') : creating ? t('Tạo tài khoản', 'Create account') : t('Đăng nhập', 'Sign in')}</span>
+                    {busy ? <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden /> : <ArrowRight size={18} aria-hidden />}
+                  </button>
+                </form>
+                <div className="account-mode">
+                  {creating ? t('Đã có tài khoản?', 'Already have an account?') : t('Chưa có tài khoản?', 'New to AuraMix?')}
+                  <button type="button" disabled={busy} onClick={() => { setCreating(!creating); setError(''); setShowPassword(false); }}>
+                    {creating ? t('Đăng nhập', 'Sign in') : t('Đăng ký', 'Create an account')}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </section>
     </main>
   );

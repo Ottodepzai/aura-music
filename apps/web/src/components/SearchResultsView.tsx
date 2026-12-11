@@ -2,12 +2,9 @@ import {
   DJ_SET_ARCS,
   getHarmonicCompatibility,
   type ClickMixStyle,
-  type CommunityPlaylistSummary,
   type DjSetArcId,
   type Playlist,
   type Track,
-  type TrendingCategory,
-  type TrendingFeedResponse,
 } from '@auramix/shared';
 import {
   ArrowDownToLine,
@@ -16,7 +13,6 @@ import {
   Disc3,
   Download,
   Flame,
-  Globe2,
   Heart,
   Import,
   ListPlus,
@@ -28,13 +24,15 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
 import { MOOD_CHIP_LABELS, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 import { SearchRecommendations } from './SearchRecommendations';
+import { HomeTrending } from './HomeTrending';
+import { HorizontalShelf } from './HorizontalShelf';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 const MOOD_CHIPS = [
@@ -116,12 +114,10 @@ export const SearchResultsView: React.FC<{
     playTrack,
     enqueueTrack,
     craftPlaylistMixSet,
-    fetchPlaylists,
     showToast,
     setSyncModalOpen,
     setLyricsOpen,
     setSwapTargetTrack,
-    setTiktokModalOpen,
     favoriteKeySet,
     toggleFavorite,
     downloadTrackToComputer,
@@ -148,12 +144,10 @@ export const SearchResultsView: React.FC<{
       playTrack: s.playTrack,
       enqueueTrack: s.enqueueTrack,
       craftPlaylistMixSet: s.craftPlaylistMixSet,
-      fetchPlaylists: s.fetchPlaylists,
       showToast: s.showToast,
       setSyncModalOpen: s.setSyncModalOpen,
       setLyricsOpen: s.setLyricsOpen,
       setSwapTargetTrack: s.setSwapTargetTrack,
-      setTiktokModalOpen: s.setTiktokModalOpen,
       favoriteKeySet: s.favoriteKeySet,
       toggleFavorite: s.toggleFavorite,
       downloadTrackToComputer: s.downloadTrackToComputer,
@@ -163,83 +157,7 @@ export const SearchResultsView: React.FC<{
 
   const [selectedMood, setSelectedMood] = useState<MoodChip | null>(null);
   const [radioSeed, setRadioSeed] = useState(0);
-  const [trendingCategory, setTrendingCategory] = useState<TrendingCategory>('vn');
-  const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
-  const [communityPlaylists, setCommunityPlaylists] = useState<CommunityPlaylistSummary[]>([]);
-  const [trendingLoading, setTrendingLoading] = useState(false);
-  const [importingCommId, setImportingCommId] = useState<string | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Fetch live online trending tracks & community playlists when on Home
-  useEffect(() => {
-    if (mode !== 'home') return;
-    let cancelled = false;
-    setTrendingLoading(true);
-    void fetch(`/api/trending?category=${trendingCategory}`)
-      .then((r) => (r.ok ? (r.json() as Promise<TrendingFeedResponse>) : null))
-      .then((feed) => {
-        if (cancelled || !feed) return;
-        setTrendingTracks(feed.tracks ?? []);
-        setCommunityPlaylists(feed.communityPlaylists ?? []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setTrendingLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, trendingCategory]);
-
-  const handleOpenCommunityPlaylist = async (
-    comm: CommunityPlaylistSummary,
-    autoPlay = false
-  ) => {
-    setImportingCommId(comm.id);
-    showToast(
-      tx(
-        language,
-        `Đang tải playlist cộng đồng "${comm.title}"...`,
-        `Loading community playlist "${comm.title}"...`
-      )
-    );
-    try {
-      const resp = await fetch('/api/trending/import-playlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playlistId: comm.playlistId,
-          title: comm.title,
-          author: comm.author,
-        }),
-      });
-      if (resp.ok) {
-        const json = (await resp.json()) as { playlist?: Playlist };
-        await fetchPlaylists();
-        if (json.playlist) {
-          if (autoPlay && json.playlist.tracks[0]) {
-            playTrack(
-              json.playlist.tracks[0],
-              json.playlist.tracks.slice(1),
-              json.playlist.id
-            );
-          } else {
-            selectPlaylist(json.playlist.id);
-          }
-        }
-      }
-    } catch {
-      showToast(
-        tx(
-          language,
-          'Không thể tải playlist cộng đồng trực tuyến',
-          'Failed to load online community playlist'
-        )
-      );
-    } finally {
-      setImportingCommId(null);
-    }
-  };
 
   // Deduplicated pool of all library tracks (preferring user/synced playlists first)
   const allLibraryTracks = useMemo(() => {
@@ -333,6 +251,8 @@ export const SearchResultsView: React.FC<{
             </button>
           </div>
         </div>
+
+        <HomeTrending />
 
         {/* 10 Mood Filter Chips (Image 2 signature bar) */}
         <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -545,264 +465,8 @@ export const SearchResultsView: React.FC<{
           </div>
         </section>
 
-        {/* Section 1.5: LIVE ONLINE TRENDING SONGS & COMMUNITY PLAYLISTS (Image 6 aesthetic!) */}
-        <div className="my-7 border-t border-white/[0.06]" />
-
-        <section data-testid="online-trending-section">
-          <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
-            <div>
-              <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500 inline-flex items-center gap-1.5">
-                <Globe2 className="w-3 h-3 text-[var(--aura-accent)]" />
-                <span>
-                  {tx(
-                    language,
-                    'BẢNG XẾP HẠNG TRỰC TUYẾN & XU HƯỚNG',
-                    'LIVE CHARTS & VIRAL DISCOVERY'
-                  )}
-                </span>
-              </div>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-                {tx(language, 'Bài hát thịnh hành trực tuyến', 'Trending songs online')}
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'vn', label: tx(language, '🔥 Nhạc Hot VN', '🔥 VN Hits') },
-                  { id: 'tiktok', label: '🎵 Hot TikTok' },
-                  { id: 'global', label: tx(language, '🌏 Quốc Tế', '🌏 Global Hits') },
-                  { id: 'remix', label: '🎧 Remix & DJ' },
-                  { id: 'chill', label: '🌙 Lofi & Chill' },
-                ] as Array<{ id: TrendingCategory; label: string }>
-              ).map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  data-testid={`trending-tab-${cat.id}`}
-                  onClick={() => setTrendingCategory(cat.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    trendingCategory === cat.id
-                      ? 'bg-white text-black shadow-sm'
-                      : 'bg-[#1D1D24] hover:bg-[#282832] text-zinc-300'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setTiktokModalOpen(true)}
-                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500/20 to-pink-500/20 hover:from-cyan-500/30 hover:to-pink-500/30 border border-pink-400/35 text-xs font-bold text-pink-100 transition"
-              >
-                {tx(language, '+ Dán link / Tải TikTok', '+ Paste / Save TikTok')}
-              </button>
-
-              {trendingTracks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => playTrack(trendingTracks[0]!, trendingTracks.slice(1), null)}
-                  className="px-3 py-1.5 rounded-full hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white transition"
-                >
-                  {tx(language, 'Phát tất cả', 'Play all')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {trendingLoading && trendingTracks.length === 0 ? (
-            <div className="py-10 flex items-center justify-center gap-2.5 text-xs text-zinc-400">
-              <Loader2 className="w-4 h-4 animate-spin text-white" />
-              <span>
-                {tx(
-                  language,
-                  'Đang tải danh sách nhạc thịnh hành mới nhất...',
-                  'Fetching hot trending songs online...'
-                )}
-              </span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-2">
-              {trendingTracks.slice(0, 12).map((track, idx) => {
-                const isCurrent = currentTrackId === track.id;
-                const isMixingIn = isTransitioning && incomingTrackId === track.id;
-                const harm =
-                  isPlaying && currentTrack && !isCurrent && clickMixStyle !== 'off'
-                    ? getHarmonicCompatibility(currentTrack.camelotKey, track.camelotKey)
-                    : null;
-
-                return (
-                  <button
-                    key={`trend-${track.id}-${idx}`}
-                    type="button"
-                    data-testid={`online-trending-card-${idx}`}
-                    onMouseEnter={() => {
-                      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-                      hoverTimerRef.current = setTimeout(() => prefetchTrackStreams([track]), 120);
-                    }}
-                    onMouseLeave={() => {
-                      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-                    }}
-                    onClick={() => {
-                      const rest = trendingTracks
-                        .slice(idx + 1)
-                        .concat(trendingTracks.slice(0, idx));
-                      playTrack(track, rest, null);
-                    }}
-                    className={`group p-2 rounded-xl flex items-center gap-3 text-left transition-colors min-w-0 border ${
-                      isMixingIn
-                        ? 'bg-sky-500/12 border-sky-400/45'
-                        : isCurrent
-                          ? 'bg-[#23232B] border-white/10'
-                          : 'border-transparent hover:bg-[#1B1B22]'
-                    }`}
-                  >
-                    <div className="relative w-12 h-12 aspect-square rounded-lg overflow-hidden bg-zinc-900 shrink-0 border border-white/10">
-                      <img
-                        src={track.coverUrl}
-                        alt={track.title}
-                        decoding="async"
-                        className="w-full h-full aspect-square object-cover block"
-                      />
-                      <span
-                        className={`absolute inset-0 bg-black/58 flex items-center justify-center transition-opacity ${
-                          (isCurrent && isPlaying) || isMixingIn
-                            ? 'opacity-100'
-                            : 'opacity-0 group-hover:opacity-100'
-                        }`}
-                      >
-                        {isMixingIn ? (
-                          <Disc3 className="w-4.5 h-4.5 text-sky-300 animate-spin" />
-                        ) : harm ? (
-                          <Zap className="w-4 h-4 text-[var(--aura-accent)] fill-current" />
-                        ) : (
-                          <Play className="w-4 h-4 text-white fill-white ml-0.5" />
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`text-[13px] font-bold truncate ${
-                          isMixingIn
-                            ? 'text-sky-300'
-                            : isCurrent
-                              ? 'text-[var(--aura-accent)]'
-                              : 'text-white'
-                        }`}
-                      >
-                        {track.title}
-                      </div>
-                      <div className="flex items-center justify-between gap-1.5 mt-0.5 min-w-0">
-                        <span className="text-[11.5px] text-zinc-400 truncate">{track.artist}</span>
-                        {isMixingIn ? (
-                          <span className="px-1.5 py-[1px] rounded bg-sky-400/20 text-sky-300 text-[9.5px] font-mono-dsp font-bold shrink-0">
-                            MIXING IN
-                          </span>
-                        ) : harm ? (
-                          <span className="opacity-0 group-hover:opacity-100 transition-opacity px-1.5 py-[1px] rounded bg-white/10 text-[9.5px] font-mono-dsp font-semibold text-zinc-200 shrink-0">
-                            ⚡ Mix
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Trending Community Playlists (2x2 Collage Cards matching Image 6!) */}
-          {communityPlaylists.length > 0 && (
-            <div className="mt-7" data-testid="trending-community-playlists">
-              <h3 className="font-display text-lg sm:text-xl font-bold text-white mb-3.5">
-                {tx(language, 'Playlist cộng đồng nổi bật', 'Trending community playlists')}
-              </h3>
-
-              <div className="flex items-start gap-4 overflow-x-auto pb-2 no-scrollbar">
-                {communityPlaylists.map((comm) => {
-                  const isBusy = importingCommId === comm.id;
-                  const quad = comm.coverUrls;
-                  return (
-                    <div
-                      key={comm.id}
-                      onClick={() => void handleOpenCommunityPlaylist(comm, false)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          void handleOpenCommunityPlaylist(comm, false);
-                        }
-                      }}
-                      className="group w-[170px] sm:w-[188px] shrink-0 cursor-pointer"
-                    >
-                      <div className="relative w-full aspect-square rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-lg">
-                        {quad.length >= 4 ? (
-                          <div className="w-full h-full grid grid-cols-2 grid-rows-2">
-                            {quad.slice(0, 4).map((u, qIdx) => (
-                              <img
-                                key={`${comm.id}-q-${qIdx}`}
-                                src={u}
-                                alt=""
-                                decoding="async"
-                                className="w-full h-full object-cover block"
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <img
-                            src={quad[0]}
-                            alt={comm.title}
-                            decoding="async"
-                            className="w-full h-full object-cover block"
-                          />
-                        )}
-
-                        <button
-                          type="button"
-                          title={`Play & Mix "${comm.title}"`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleOpenCommunityPlaylist(comm, true);
-                          }}
-                          className="absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-opacity duration-200 shadow-xl"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-black" />
-                          ) : (
-                            <Play className="w-4 h-4 fill-black ml-0.5" />
-                          )}
-                        </button>
-                      </div>
-
-                      <div className="mt-2.5 min-w-0">
-                        <div className="text-[13px] font-bold text-white truncate">
-                          {comm.title}
-                        </div>
-                        <div className="text-[11.5px] text-zinc-400 truncate mt-0.5">
-                          {comm.statsLabel}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Section 2: YOUR HARMONIC LIBRARY -> Large Square Mix Set Cards (Image 2 showcase row) */}
-        <section className="mt-8">
-          <div className="text-[10.5px] font-mono-dsp uppercase tracking-widest text-zinc-500">
-            {tx(language, 'BỘ SƯU TẬP PHỐI NHẠC LIÊN TỤC', 'CONTINUOUS DUAL-DECK SETS')}
-          </div>
-          <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5 mb-3.5">
-            {tx(language, 'Bộ Mix & Playlist của bạn', 'Your mix sets & playlists')}
-          </h2>
-
-          <div className="flex items-start gap-4 overflow-x-auto pb-2 no-scrollbar">
+        <HorizontalShelf className="mt-8" language={language} title={tx(language, 'Bộ Mix & playlist của bạn', 'Your mix sets & playlists')}>
+          <div className="flex items-start gap-4">
             {playlists.map((pl) => {
               const artistPreview = Array.from(
                 new Set(pl.tracks.slice(0, 4).map((t) => t.artist))
@@ -853,7 +517,7 @@ export const SearchResultsView: React.FC<{
               );
             })}
           </div>
-        </section>
+        </HorizontalShelf>
 
         {/* Section 3: Signature DJ Alchemy Journeys */}
         {primaryPl && primaryPl.tracks.length >= 2 && (

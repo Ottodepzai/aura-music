@@ -255,27 +255,42 @@ export async function getYouTubeVideoTrack(videoId: string, platform: 'ytm' | 'y
 export async function getYouTubePlaylistTracks(
   playlistId: string,
   platform: 'ytm' | 'youtube' = 'ytm'
-): Promise<{ title: string; subtitle: string; coverUrl: string; tracks: Track[] }> {
+): Promise<{ title: string; subtitle: string; coverUrl: string; tracks: Track[]; positions: number[] }> {
   const yt = await getInnertube();
   const cleanId = playlistId.replace(/^VL/, '');
   const pl = await yt.getPlaylist(cleanId);
   const title = pl.info.title || 'Imported YouTube Playlist';
   const subtitle = pl.info.author?.name || `${pl.items.length} tracks`;
   const tracks: Track[] = [];
+  const positions: number[] = [];
 
-  for (const item of pl.items as unknown as Array<Record<string, unknown>>) {
+  for (const [index, item] of (pl.items as unknown as Array<Record<string, unknown>>).entries()) {
     const videoId = String(item.video_id ?? item.id ?? item.content_id ?? '');
     if (!isValidYouTubeVideoId(videoId)) continue;
+    const metadata = item.metadata as {
+      title?: { text?: string };
+      metadata?: { metadata_rows?: Array<{ metadata_parts?: Array<{ text?: { text?: string } }> }> };
+    } | undefined;
     const tObj = item.title as { text?: string } | string | undefined;
-    const itemTitle = typeof tObj === 'string' ? tObj : String(tObj?.text ?? 'Track');
+    const itemTitle = (typeof tObj === 'string' ? tObj : tObj?.text) || metadata?.title?.text;
+    if (!itemTitle || /^(?:private|deleted) video$/i.test(itemTitle)) continue;
     const aObj = item.author as { name?: string } | undefined;
-    const artist = String(aObj?.name ?? 'Unknown Artist').replace(/\s*-\s*Topic$/i, '');
+    const channelRow = metadata?.metadata?.metadata_rows?.[0]?.metadata_parts;
+    const channel = channelRow?.length === 1 ? channelRow[0]?.text?.text : undefined;
+    const artist = (aObj?.name || channel || 'Unknown Artist').replace(/\s*-\s*Topic$/i, '');
     const dObj = item.duration as { seconds?: number; text?: string } | undefined;
-    const duration = dObj?.seconds || parseDurationText(dObj?.text);
-    const thumbs = (item.thumbnails as Array<{ url?: string }> | undefined) ?? [];
+    const thumbnail = item.content_image as {
+      image?: Array<{ url?: string }>;
+      overlays?: Array<{ badges?: Array<{ text?: string }> }>;
+    } | undefined;
+    const durationLabel = thumbnail?.overlays?.flatMap((overlay) => overlay.badges ?? [])
+      .find((badge) => /^\d+(?::\d{2}){1,2}$/.test(badge.text ?? ''))?.text;
+    const duration = dObj?.seconds || parseDurationText(dObj?.text || durationLabel);
+    const thumbs = (item.thumbnails as Array<{ url?: string }> | undefined) ?? thumbnail?.image ?? [];
     const rawThumb = thumbs[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     const { bpm, camelotKey } = estimateBpmAndKey(itemTitle, artist);
 
+    positions.push(index + 1);
     tracks.push({
       id: `${platform}:${videoId}`,
       streamId: videoId,
@@ -288,12 +303,12 @@ export async function getYouTubePlaylistTracks(
       bpm,
       camelotKey,
       addedAt: new Date().toISOString(),
-      externalUrl: `https://music.youtube.com/watch?v=${videoId}`,
+      externalUrl: `https://${platform === 'ytm' ? 'music' : 'www'}.youtube.com/watch?v=${videoId}`,
     });
   }
 
   const coverUrl = tracks[0]?.coverUrl || wrapCoverProxy(pl.info.thumbnails?.[0]?.url, title);
-  return { title, subtitle, coverUrl, tracks };
+  return { title, subtitle, coverUrl, tracks, positions };
 }
 
 export interface ResolvedStreamInfo {
