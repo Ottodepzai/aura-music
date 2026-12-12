@@ -17,7 +17,9 @@ import {
   Loader2,
   Maximize2,
   Play,
+  Quote,
   RefreshCw,
+  Search,
   Save,
   Volume2,
   Wand2,
@@ -36,6 +38,8 @@ import { HorizontalShelf } from './HorizontalShelf';
 import { SearchTrackList } from './SearchTrackList';
 import { HomeCollectionCard } from './HomeCollectionCard';
 import { HomeMediaShelves } from './HomeMediaShelves';
+import { LyricsSearchPanel } from './LyricsSearchPanel';
+import { TitleSearchForm } from './TitleSearchForm';
 
 function getTimeGreeting(lang: AppLanguage): string {
   const h = new Date().getHours();
@@ -47,7 +51,7 @@ function getTimeGreeting(lang: AppLanguage): string {
 }
 
 export const SearchResultsView: React.FC<{
-  mode: 'search' | 'home';
+  mode: 'search' | 'lyrics-search' | 'home';
   onSaveTrackOffline: (track: Track) => void;
 }> = React.memo(({ mode, onSaveTrackOffline }) => {
   const {
@@ -515,91 +519,98 @@ export const SearchResultsView: React.FC<{
 
   return (
     <main className="w-full min-w-0 h-full bg-[#0E0E12]/94 rounded-2xl overflow-y-auto overflow-x-hidden p-4 sm:p-6 pb-44 md:pb-32 border border-white/[0.06]">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-white">
-            {tx(language, 'Tìm kiếm Đa Nền Tảng', 'Universal Search')}{' '}
-            {submittedSearchQuery
-              ? tx(language, `cho “${submittedSearchQuery}”`, `for “${submittedSearchQuery}”`)
-              : ''}
-          </h1>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            {tx(
-              language,
-              'Nhấp chuột phải hoặc chọn nút ba chấm để xem thao tác với bài hát.',
-              'Right-click a track or use its three-dot button to see its actions.'
-            )}
-          </p>
-        </div>
-
-        <div role="group" aria-label={tx(language, 'Nguồn tìm kiếm', 'Search sources')} className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={searchSource === tab.id}
-              onClick={() => setSearchSource(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                searchSource === tab.id
-                  ? 'bg-white text-black'
-                  : 'bg-[#1D1D24] hover:bg-[#282832] text-zinc-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      <h1 className="text-xl font-bold text-white sm:text-2xl">{tx(language, 'Tìm kiếm bài hát', 'Find music')}</h1>
+      <div role="group" aria-label={tx(language, 'Cách tìm bài hát', 'Search mode')} className="mt-3 flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
+        {([
+          ['search', Search, tx(language, 'Theo tên bài', 'By title')],
+          ['lyrics-search', Quote, tx(language, 'Theo lời bài hát', 'By lyrics')],
+        ] as const).map(([view, Icon, label]) => (
+          <button key={view} type="button" aria-pressed={mode === view}
+            onClick={() => useAuraStore.getState().openSearch(view)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-teal-200 ${
+              mode === view ? 'bg-white text-black' : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+            }`}>
+            <Icon size={14} aria-hidden />{label}
+          </button>
+        ))}
       </div>
-
-      {showTikTok && (
-        <section aria-labelledby="search-tiktok-heading" className="mt-4 rounded-xl border border-white/8 bg-white/[0.025] px-2.5 py-2.5 sm:px-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
-            <div>
-              <h2 id="search-tiktok-heading" className="text-sm font-bold text-white">{tx(language, 'Gợi ý nhạc TikTok', 'TikTok music picks')}</h2>
-              <p className="text-xs text-zinc-400">{tx(language, 'Kết quả phát từ YouTube', 'Results play from YouTube')}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {searchSource === 'all' && searchTikTokResults && searchTikTokResults.length > 0 && (
-                <button type="button" onClick={() => setSearchSource('tiktok')}
-                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-teal-200 hover:bg-white/10">
-                  {tx(language, 'Xem tất cả gợi ý', 'See all picks')}
+      <LyricsSearchPanel active={mode === 'lyrics-search'} onSaveTrackOffline={onSaveTrackOffline} />
+      {mode === 'search' && (
+        <section className="mt-4" aria-label={tx(language, 'Tìm theo tên bài hát', 'Search by title')}>
+          <div className="space-y-3 border-b border-white/8 pb-4">
+            <TitleSearchForm variant="page" />
+            <div role="group" aria-label={tx(language, 'Nguồn tìm kiếm', 'Search sources')} className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={searchSource === tab.id}
+                  onClick={() => setSearchSource(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    searchSource === tab.id
+                      ? 'bg-white text-black'
+                      : 'bg-[#1D1D24] hover:bg-[#282832] text-zinc-200'
+                  }`}
+                >
+                  {tab.label}
                 </button>
-              )}
-              <a href={tiktokSearchUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10">
-                {tx(language, 'Tìm trên TikTok', 'Search on TikTok')}<ExternalLink size={12} aria-hidden />
-              </a>
+              ))}
             </div>
           </div>
-          {searchSource === 'all' && (
-            <div className="mt-2">
-              {searchTikTokResults === null ? (
-                <p role="status" className="px-1 py-1 text-xs text-zinc-400">{tx(language, 'Đang tải gợi ý…', 'Loading picks…')}</p>
-              ) : searchTikTokResults.length > 0 ? (
-                <SearchTrackList key={submittedSearchQuery} tracks={searchTikTokResults} limit={3} onSaveTrackOffline={onSaveTrackOffline} />
-              ) : <p className="px-1 py-1 text-xs text-zinc-400">{tx(language, 'Chưa tìm được gợi ý phù hợp.', 'No matching picks yet.')}</p>}
+
+          {showTikTok && (
+            <section aria-labelledby="search-tiktok-heading" className="mt-4 rounded-xl border border-white/8 bg-white/[0.025] px-2.5 py-2.5 sm:px-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
+                <div>
+                  <h2 id="search-tiktok-heading" className="text-sm font-bold text-white">{tx(language, 'Gợi ý nhạc TikTok', 'TikTok music picks')}</h2>
+                  <p className="text-xs text-zinc-400">{tx(language, 'Kết quả phát từ YouTube', 'Results play from YouTube')}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {searchSource === 'all' && searchTikTokResults && searchTikTokResults.length > 0 && (
+                    <button type="button" onClick={() => setSearchSource('tiktok')}
+                      className="rounded-lg px-2 py-1.5 text-xs font-semibold text-teal-200 hover:bg-white/10">
+                      {tx(language, 'Xem tất cả gợi ý', 'See all picks')}
+                    </button>
+                  )}
+                  <a href={tiktokSearchUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10">
+                    {tx(language, 'Tìm trên TikTok', 'Search on TikTok')}<ExternalLink size={12} aria-hidden />
+                  </a>
+                </div>
+              </div>
+              {searchSource === 'all' && (
+                <div className="mt-2">
+                  {searchTikTokResults === null ? (
+                    <p role="status" className="px-1 py-1 text-xs text-zinc-400">{tx(language, 'Đang tải gợi ý…', 'Loading picks…')}</p>
+                  ) : searchTikTokResults.length > 0 ? (
+                    <SearchTrackList key={submittedSearchQuery} tracks={searchTikTokResults} limit={3} onSaveTrackOffline={onSaveTrackOffline} />
+                  ) : <p className="px-1 py-1 text-xs text-zinc-400">{tx(language, 'Chưa tìm được gợi ý phù hợp.', 'No matching picks yet.')}</p>}
+                </div>
+              )}
+            </section>
+          )}
+          {isSearching ? (
+            <div role="status" className="flex flex-col items-center justify-center gap-3 py-20 text-zinc-400">
+              <Loader2 className="size-7 text-[var(--aura-accent)] motion-safe:animate-spin" aria-hidden />
+              <span className="text-xs">{tx(language, 'Đang tìm bài hát…', 'Searching for tracks…')}</span>
+            </div>
+          ) : searchResults.length === 0 ? (
+            <div className="py-20 text-center text-sm text-zinc-400">
+              {submittedSearchQuery
+                ? tx(language, 'Chưa tìm được bài hát phù hợp. Thử từ khóa khác hoặc đổi nguồn tìm kiếm.', 'No matching tracks. Try a different query or search source.')
+                : tx(language, 'Nhập tên bài hát, ca sĩ hoặc dán link Spotify, YouTube hay TikTok.', 'Search for a song or artist, or paste a Spotify, YouTube, or TikTok link.')}
+            </div>
+          ) : (
+            <div className="mt-4">
+              <h2 className="mb-2 break-words px-1.5 text-sm font-bold text-white">
+                {submittedSearchQuery
+                  ? tx(language, `Kết quả theo tên cho “${submittedSearchQuery}”`, `Title results for “${submittedSearchQuery}”`)
+                  : tx(language, 'Kết quả bài hát', 'Track results')}
+              </h2>
+              <SearchTrackList key={submittedSearchQuery + searchSource} tracks={searchResults} onSaveTrackOffline={onSaveTrackOffline} />
+              {searchSource !== 'tiktok' && <SearchRecommendations results={searchResults} />}
             </div>
           )}
         </section>
-      )}
-      {isSearching ? (
-        <div role="status" className="flex flex-col items-center justify-center gap-3 py-20 text-zinc-400">
-          <Loader2 className="size-7 text-[var(--aura-accent)] motion-safe:animate-spin" aria-hidden />
-          <span className="text-xs">{tx(language, 'Đang tìm bài hát…', 'Searching for tracks…')}</span>
-        </div>
-      ) : searchResults.length === 0 ? (
-        <div className="py-20 text-center text-sm text-zinc-400">
-          {submittedSearchQuery
-            ? tx(language, 'Chưa tìm được bài hát phù hợp. Thử từ khóa khác hoặc đổi nguồn tìm kiếm.', 'No matching tracks. Try a different query or search source.')
-            : tx(language, 'Nhập tên bài hát, ca sĩ hoặc dán link Spotify, YouTube hay TikTok.', 'Search for a song or artist, or paste a Spotify, YouTube, or TikTok link.')}
-        </div>
-      ) : (
-        <div className="mt-4">
-          {searchSource === 'all' && (
-            <h2 className="mb-2 px-1.5 text-sm font-bold text-white">{tx(language, 'Kết quả bài hát', 'Track results')}</h2>
-          )}
-          <SearchTrackList key={submittedSearchQuery + searchSource} tracks={searchResults} onSaveTrackOffline={onSaveTrackOffline} />
-          {searchSource !== 'tiktok' && <SearchRecommendations results={searchResults} />}
-        </div>
       )}
     </main>
   );

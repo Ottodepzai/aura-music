@@ -42,7 +42,7 @@ export const MobileBottomNav: React.FC = () => {
 
   const isHome = centerView === 'home' && !mobileLibraryOpen && rightPanel === 'none';
   const isMix = centerView === 'playlist' && !mobileLibraryOpen && rightPanel === 'none';
-  const isSearch = centerView === 'search' && !mobileLibraryOpen && rightPanel === 'none';
+  const isSearch = (centerView === 'search' || centerView === 'lyrics-search') && !mobileLibraryOpen && rightPanel === 'none';
   const isFav = centerView === 'favorites' && !mobileLibraryOpen && rightPanel === 'none';
 
   return (
@@ -91,9 +91,9 @@ export const MobileBottomNav: React.FC = () => {
           type="button"
           onClick={() => {
             closeOverlays();
-            useAuraStore.setState({ centerView: 'search' });
+            useAuraStore.getState().openSearch();
             setTimeout(() => {
-              document.getElementById('auramix-global-search')?.focus();
+              document.getElementById('auramix-title-search')?.focus();
             }, 60);
           }}
           className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition cursor-pointer ${

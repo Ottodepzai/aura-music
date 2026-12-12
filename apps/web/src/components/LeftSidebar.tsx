@@ -118,7 +118,7 @@ export const LeftSidebar: React.FC<{
   };
 
   const handleOpenSearchView = () => {
-    useAuraStore.setState({ centerView: 'search', mobileLibraryOpen: false });
+    useAuraStore.getState().openSearch();
   };
 
   return (
@@ -163,7 +163,7 @@ export const LeftSidebar: React.FC<{
           data-testid="nav-search-btn"
           onClick={handleOpenSearchView}
           className={`w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-[13px] font-semibold transition ${
-            centerView === 'search'
+            centerView === 'search' || centerView === 'lyrics-search'
               ? 'bg-[#25252C] text-white shadow-sm'
               : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
           }`}

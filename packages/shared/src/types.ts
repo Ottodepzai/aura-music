@@ -185,6 +185,12 @@ export interface LyricsPayload {
   lines: LyricLine[];
 }
 
+export interface LyricSearchHit {
+  track: Track;
+  excerpt: { before: string; match: string; after: string };
+  lyricSource: 'library' | 'youtube' | 'lrclib';
+}
+
 export type EqPresetName =
   | 'Flat'
   | 'Bass Boost'

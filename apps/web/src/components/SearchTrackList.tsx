@@ -1,6 +1,6 @@
 import type { Track } from '@auramix/shared';
 import { ArrowDownToLine, ArrowUpDown, Download, Ellipsis, FolderPlus, Heart, ListPlus, Play } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
@@ -14,10 +14,11 @@ interface TrackMenu {
   y: number;
 }
 
-export function SearchTrackList({ tracks, limit, onSaveTrackOffline }: {
+export function SearchTrackList({ tracks, limit, onSaveTrackOffline, renderTrackDetail }: {
   tracks: Track[];
   limit?: number;
   onSaveTrackOffline: (track: Track) => void;
+  renderTrackDetail?: (track: Track) => ReactNode;
 }) {
   const language = useAuraStore((s) => s.language);
   const favoriteKeys = useAuraStore((s) => s.favoriteKeySet);
@@ -143,6 +144,7 @@ export function SearchTrackList({ tracks, limit, onSaveTrackOffline }: {
                   )}
                   <span className="truncate">{track.artist} · {track.album}</span>
                 </span>
+                {renderTrackDetail?.(track)}
               </span>
             </button>
             <span className="shrink-0 font-mono-dsp text-xs text-zinc-400">{formatDuration(track.duration)}</span>

@@ -89,6 +89,7 @@
 
 ### Tìm nhạc, Tạo Radio & Chỉnh lời
 
+- **Tìm theo lời bài hát:** Trong **Tìm kiếm**, chọn **Theo lời bài hát** và nhập một đoạn bạn nhớ. AuraMix tô sáng phần lời khớp, hỗ trợ tiếng Việt có dấu hoặc không dấu. Dùng **Theo tên bài** để tìm theo tên, nghệ sĩ hoặc liên kết.
 - **Tìm kiếm tức thì (từ v1.1.0):** Gợi ý bài hát ngay khi bạn gõ. Dùng **`↑` / `↓`** + **`Enter`** để phát ngay bài gợi ý, hoặc nhấn **`Enter`** khi chưa chọn để xem đầy đủ kết quả và bài liên quan.
 - **Menu thao tác nhanh:** Tại trang tìm kiếm, **nhấp chuột phải** hoặc bấm **`⋯`** để mở các tùy chọn: **Gợi ý nhạc TikTok** *(phát từ YouTube)*, **Tìm trên TikTok** *(mở đúng từ khóa trên TikTok)*, hoặc **Lưu vào playlist** *(tự cảnh báo nếu bài đã tồn tại trong playlist)*.
 - **Tạo Radio tùy chỉnh:** Nhận tối đa **6** hạt giống *(bài hát, nghệ sĩ hoặc thể loại)* — nghe ngay, thêm từng bài vào hàng chờ hoặc lưu thành playlist để phối sau.

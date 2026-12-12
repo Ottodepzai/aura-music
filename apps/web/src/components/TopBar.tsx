@@ -9,13 +9,11 @@ import {
   Disc3,
   Flame,
   Headphones,
-  Link2,
   Maximize2,
   Music2,
   Palette,
-  Play,
+  Quote,
   Radio,
-  Search,
   Settings,
   Smartphone,
   Sparkles,
@@ -26,20 +24,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { AURA_THEME_PRESETS, normalizeAuraThemePreset } from '../utils/themeEngine';
-import { useTrackSuggestions } from '../utils/useTrackSuggestions';
 import { AccountButton } from './AccountButton';
+import { TitleSearchForm } from './TitleSearchForm';
 
 export const TopBar: React.FC = React.memo(() => {
   const {
     navIndex,
     navHistoryLen,
-    searchQuery,
-    setSearchQuery,
-    performSearch,
     navigateBack,
     navigateForward,
     navigateHome,
-    setCommandPaletteOpen,
     setTimersPopoverOpen,
     timersPopoverOpen,
     setWrappedModalOpen,
@@ -76,13 +70,9 @@ export const TopBar: React.FC = React.memo(() => {
     useShallow((s) => ({
       navIndex: s.navIndex,
       navHistoryLen: s.navHistory.length,
-      searchQuery: s.searchQuery,
-      setSearchQuery: s.setSearchQuery,
-      performSearch: s.performSearch,
       navigateBack: s.navigateBack,
       navigateForward: s.navigateForward,
       navigateHome: s.navigateHome,
-      setCommandPaletteOpen: s.setCommandPaletteOpen,
       setTimersPopoverOpen: s.setTimersPopoverOpen,
       timersPopoverOpen: s.timersPopoverOpen,
       setWrappedModalOpen: s.setWrappedModalOpen,
@@ -143,31 +133,6 @@ export const TopBar: React.FC = React.memo(() => {
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
   }, [themeMenuOpen, clickMixMenuOpen]);
-
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [suggestionIndex, setSuggestionIndex] = useState(-1);
-  const searchSource = useAuraStore((s) => s.searchSource);
-  const suggested = useTrackSuggestions(suggestionsOpen ? searchQuery : '', searchSource);
-  const showSuggestions = suggestionsOpen && (suggested.pending || suggested.tracks.length > 0);
-  function playSuggestion(index: number) {
-    const track = suggested.tracks[index];
-    if (!track) return;
-    setSuggestionsOpen(false);
-    setSuggestionIndex(-1);
-    useAuraStore.getState().playTrack(track, undefined, null);
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (showSuggestions && suggestionIndex >= 0 && suggested.tracks[suggestionIndex]) {
-      playSuggestion(suggestionIndex);
-      return;
-    }
-    setSuggestionsOpen(false);
-    if (searchQuery.trim()) {
-      void performSearch(searchQuery);
-    }
-  };
 
   const formatCountdown = (targetMs: number) => {
     const diff = Math.max(0, Math.floor((targetMs - clockDate.getTime()) / 1000));
@@ -256,83 +221,16 @@ export const TopBar: React.FC = React.memo(() => {
           />
         </button>
 
-        <form
-          onSubmit={handleSubmit}
-          className="relative flex-1 min-w-0 sm:min-w-[200px] md:min-w-[240px] max-w-md group"
+        <TitleSearchForm variant="top" />
+        <button
+          type="button"
+          onClick={() => useAuraStore.getState().openSearch('lyrics-search')}
+          aria-label={tx(language, 'Mở tìm theo lời bài hát', 'Open lyrics search')}
+          title={tx(language, 'Tìm theo lời bài hát', 'Search by lyrics')}
+          className="hidden h-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.045] px-2 text-zinc-300 hover:bg-white/10 hover:text-white md:inline-flex"
         >
-          <Search className="w-3.5 h-3.5 text-zinc-400 group-focus-within:text-white absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition" />
-          <input
-            id="auramix-global-search"
-            type="text"
-            role="combobox"
-            autoComplete="off"
-            aria-label={tx(language, 'Tìm bài hát', 'Search tracks')}
-            aria-expanded={showSuggestions}
-            aria-controls={showSuggestions ? 'search-track-suggestions' : undefined}
-            aria-activedescendant={showSuggestions && suggested.tracks[suggestionIndex] ? `track-suggestion-${suggestionIndex}` : undefined}
-            value={searchQuery}
-            onFocus={() => setSuggestionsOpen(true)}
-            onBlur={() => { setSuggestionsOpen(false); setSuggestionIndex(-1); }}
-            onChange={(e) => { setSearchQuery(e.target.value); setSuggestionIndex(-1); setSuggestionsOpen(true); }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'Escape' && showSuggestions) {
-                e.stopPropagation();
-                setSuggestionsOpen(false);
-                setSuggestionIndex(-1);
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                setSuggestionsOpen(true);
-                if (!suggested.tracks.length) return;
-                e.preventDefault();
-                const count = suggested.tracks.length;
-                setSuggestionIndex((index) => index < 0 ? (e.key === 'ArrowDown' ? 0 : count - 1)
-                  : (index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count);
-              }
-            }}
-            placeholder={tx(
-              language,
-              'Tìm bài hát, TikTok hoặc dán link Spotify / YouTube...',
-              'Search songs, TikTok, or paste Spotify / YouTube URL...'
-            )}
-            className="w-full h-8 pl-8.5 pr-3 lg:pr-16 rounded-full bg-[#17171C] hover:bg-[#1E1E24] focus:bg-[#222229] text-xs text-white placeholder-zinc-500 border border-white/[0.06] focus:border-white/20 outline-none transition"
-          />
-          <div className="hidden lg:flex absolute right-1.5 top-1/2 -translate-y-1/2 items-center gap-1">
-            {/^https?:\/\/|^spotify:/i.test(searchQuery) && (
-              <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-white/10 text-[var(--aura-accent)]">
-                <Link2 className="w-2.5 h-2.5" /> URL
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              title={tx(language, 'Bảng lệnh nhanh (Ctrl+K)', 'Open Command Palette (Ctrl+K)')}
-              className="px-1.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[9.5px] font-mono-dsp text-zinc-400 transition"
-            >
-              Ctrl+K
-            </button>
-          </div>
-          {showSuggestions && (
-            <div className="absolute inset-x-0 top-full z-[80] mt-2 overflow-hidden rounded-2xl border border-white/12 bg-[#17171e] p-1.5 shadow-2xl">
-              <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400" role="status">
-                {suggested.pending ? tx(language, 'Đang tìm gợi ý…', 'Finding suggestions…') : tx(language, 'Bài hát gợi ý', 'Suggested tracks')}
-              </div>
-              <div id="search-track-suggestions" role="listbox" aria-label={tx(language, 'Bài hát gợi ý', 'Suggested tracks')}>
-                {suggested.tracks.map((track, index) => (
-                  <div id={`track-suggestion-${index}`} role="option" aria-selected={index === suggestionIndex}
-                    key={track.streamId} onMouseDown={(e) => e.preventDefault()} onClick={() => playSuggestion(index)}
-                    className={`flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/10 ${index === suggestionIndex ? 'bg-white/10' : ''}`}>
-                    <img src={track.coverUrl} alt="" className="size-8 shrink-0 rounded-md object-cover" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-white">{track.title}</span>
-                      <span className="block truncate text-[11px] text-zinc-400">{track.artist}</span>
-                    </span>
-                    <Play size={13} className="shrink-0 text-zinc-300" aria-hidden />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </form>
+          <Quote size={15} aria-hidden />
+        </button>
       </div>
 
       {/* Right: Compact Studio Pills (never squeezes Center Search Bar at 1280px/1440px!) */}

@@ -1,5 +1,12 @@
 import type { LyricLine, LyricsPayload, LyricWord } from './types.js';
 
+export const MAX_LYRICS_SEARCH_LENGTH = 160;
+
+export function isLyricsSearchQuery(value: string): boolean {
+  return value.length <= MAX_LYRICS_SEARCH_LENGTH &&
+    (value.normalize('NFC').match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)?.length ?? 0) >= 2;
+}
+
 export function formatLrcTimestamp(seconds: number): string {
   const cs = Math.round(Math.max(0, seconds) * 100);
   const min = Math.floor(cs / 6000);

@@ -1,11 +1,18 @@
 import { Hono } from 'hono';
-import type { Track } from '@auramix/shared';
+import { isLyricsSearchQuery, type Track } from '@auramix/shared';
+import { searchLyrics } from '../services/lyricsSearch.js';
 import { matchSpotifyTrackToStream } from '../services/matcher.js';
 import { searchSpotifyCatalog } from '../services/spotify.js';
 import { isTikTokUrl, resolveTikTokResource, searchTikTokMusic } from '../services/tiktok.js';
 import { searchStandardYouTube, searchYouTubeMusic } from '../services/youtube.js';
 
 export const searchRoutes = new Hono();
+
+searchRoutes.get('/lyrics', async (c) => {
+  const query = (c.req.query('q') ?? '').trim();
+  if (!isLyricsSearchQuery(query)) return c.json({ error: 'invalid_lyrics_query' }, 400);
+  return c.json({ query, matches: await searchLyrics(query, c.req.raw.signal) });
+});
 
 searchRoutes.get('/suggestions', async (c) => {
   const query = (c.req.query('q') || '').trim();

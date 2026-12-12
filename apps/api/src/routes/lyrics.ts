@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCachedLyrics, getCachedLyrics, saveCachedLyrics } from '../db/sqlite.js';
 import { getDemoSpec } from '../services/demoAudio.js';
-import { getInnertube, isValidYouTubeVideoId } from '../services/youtube.js';
+import { customLyricsKey, getLrcLibLyrics, getYouTubeMusicLyrics, recordingLyricsKey } from '../services/lyricsSources.js';
 
 export const lyricsRoutes = new Hono();
 
@@ -88,33 +88,6 @@ function plainLyrics(trackId: string, text: string, source: string): LyricsPaylo
   };
 }
 
-interface LrcCandidate {
-  trackName?: string;
-  artistName?: string;
-  duration?: number;
-  syncedLyrics?: string;
-  plainLyrics?: string;
-}
-
-const normalize = (str: string) => str.normalize('NFD').toLowerCase()
-  .replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const versionWords = /\b(remix|mix|slowed|sped up|nightcore|acoustic|unplugged|live|karaoke|instrumental|cover|reverb|drill|edit|demo)\b/g;
-const variants = (s: string) => [...new Set(normalize(s).match(versionWords) ?? [])].sort().join(' ');
-const cleanTitle = (s: string) => s.replace(/[(\[]\s*(?:official|lyric video|lyrics|audio|music video|mv)\b[^)\]]*[)\]]/gi, '')
-  .replace(/\s*[([]?\s*\b(?:feat\.?|ft\.?)\s+.*$/i, '').trim();
-
-function durationDelta(candidate: LrcCandidate, title: string, artist: string, duration: number): number {
-  if (typeof candidate.trackName !== 'string' || typeof candidate.artistName !== 'string' ||
-      normalize(cleanTitle(candidate.trackName)) !== normalize(cleanTitle(title)) ||
-      variants(candidate.trackName) !== variants(title)) return Infinity;
-  const person = normalize(artist);
-  const credited = normalize(candidate.artistName);
-  if (!person || !credited || !((' ' + credited + ' ').includes(' ' + person + ' ') ||
-      (' ' + person + ' ').includes(' ' + credited + ' '))) return Infinity;
-  return typeof candidate.duration === 'number' ? Math.abs(candidate.duration - duration) : Infinity;
-}
-
-const customKey = (id: string) => 'custom-lrc:' + id;
 lyricsRoutes.use('/custom', bodyLimit({ maxSize: 140_000 }));
 lyricsRoutes.put('/custom', async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -128,14 +101,14 @@ lyricsRoutes.put('/custom', async (c) => {
   const parsed = parseSyncedLyrics(lrc, duration);
   if (!parsed.lines.length) return c.json({ error: 'No valid timestamps' }, 400);
   const payload: LyricsPayload = { ...parsed, trackId: id, customLrc: lrc, source: 'AuraMix Lyric Studio' };
-  saveCachedLyrics({ ...payload, trackId: customKey(id) });
+  saveCachedLyrics({ ...payload, trackId: customLyricsKey(id) });
   return c.json(payload);
 });
 
 lyricsRoutes.delete('/custom', (c) => {
   const id = (c.req.query('id') || '').trim();
   if (!id || id.length > 160) return c.json({ error: 'Invalid track id' }, 400);
-  deleteCachedLyrics(customKey(id));
+  deleteCachedLyrics(customLyricsKey(id));
   return c.json({ ok: true });
 });
 
@@ -148,9 +121,9 @@ lyricsRoutes.get('/', async (c) => {
   const id = trackId || (title ? artist + ':' + title : '');
   if (!id) return c.json({ error: 'Missing id or title' }, 400);
 
-  const custom = getCachedLyrics(customKey(id));
+  const custom = getCachedLyrics(customLyricsKey(id));
   if (custom) return c.json({ ...custom, trackId: id });
-  const key = 'lyrics:v4:' + JSON.stringify([id, normalize(title), Math.round(duration)]);
+  const key = recordingLyricsKey(id, title, duration);
   const cached = getCachedLyrics(key);
   if (cached) return c.json({ ...cached, trackId: id });
   const hit = (data: LyricsPayload) => {
@@ -166,57 +139,18 @@ lyricsRoutes.get('/', async (c) => {
     });
   }
 
-  const mainArtist = artist.split(',')[0]?.trim() ?? '';
-  const options = {
-    headers: { 'User-Agent': 'AuraMixUltimate/1.0 (https://github.com/Ottodepzai/aura-music)' },
-    signal: AbortSignal.timeout(4500),
-  };
-  if (title && mainArtist) {
-    const get = new URL('https://lrclib.net/api/get');
-    get.searchParams.set('track_name', cleanTitle(title));
-    get.searchParams.set('artist_name', mainArtist);
-    if (album && album !== 'Single' && album !== 'YouTube') get.searchParams.set('album_name', album);
-    if (duration > 0) get.searchParams.set('duration', String(Math.round(duration)));
-    const search = new URL('https://lrclib.net/api/search');
-    search.searchParams.set('track_name', cleanTitle(title));
-    search.searchParams.set('artist_name', mainArtist);
-
-    const candidates: LrcCandidate[] = [];
-    try {
-      const res = await fetch(get, options);
-      if (res.ok) candidates.push(await res.json() as LrcCandidate);
-    } catch { /* use search or direct YouTube metadata */ }
-    const tolerance = Math.max(3, Math.min(6, duration * 0.025));
-    const bestSynced = () => candidates
-      .filter((item) => item?.syncedLyrics && duration > 0 && durationDelta(item, title, mainArtist, duration) <= tolerance)
-      .sort((a, b) => durationDelta(a, title, mainArtist, duration) - durationDelta(b, title, mainArtist, duration))[0];
-    if (!bestSynced()) {
-      try {
-        const res = await fetch(search, { ...options, signal: AbortSignal.timeout(4500) });
-        if (res.ok) candidates.push(...await res.json() as LrcCandidate[]);
-      } catch { /* use direct YouTube metadata */ }
-    }
-    const synced = bestSynced();
-    if (synced?.syncedLyrics) {
-      const parsed = parseSyncedLyrics(synced.syncedLyrics, duration);
-      if (parsed.lines.length) return hit({
-        ...parsed, trackId: id, source: 'LRCLIB',
-        lines: parsed.lines.map((line) => ({ ...line, romanized: romanizeIfNeeded(line.text) })),
-      });
-    }
-    const plain = candidates.find((item) => item?.plainLyrics &&
-      durationDelta(item, title, mainArtist, duration) <= tolerance);
-    if (plain?.plainLyrics) return hit(plainLyrics(id, plain.plainLyrics, 'LRCLIB'));
+  const lrc = await getLrcLibLyrics({ title, artist, album, duration });
+  if (lrc.synced) {
+    const parsed = parseSyncedLyrics(lrc.synced, duration);
+    if (parsed.lines.length) return hit({
+      ...parsed, trackId: id, source: 'LRCLIB',
+      lines: parsed.lines.map((line) => ({ ...line, romanized: romanizeIfNeeded(line.text) })),
+    });
   }
+  if (lrc.plain) return hit(plainLyrics(id, lrc.plain, 'LRCLIB'));
 
-  if (isValidYouTubeVideoId(trackId)) {
-    try {
-      const yt = await getInnertube();
-      const result = await yt.music.getLyrics(trackId);
-      const text = result?.description?.text;
-      if (text) return hit(plainLyrics(id, text, 'YouTube Music'));
-    } catch { /* no lyrics available */ }
-  }
+  const text = await getYouTubeMusicLyrics(trackId);
+  if (text) return hit(plainLyrics(id, text, 'YouTube Music'));
   return c.json({ trackId: id, syncType: 'instrumental', source: 'AuraMix', lines: [] } satisfies LyricsPayload);
 });
 

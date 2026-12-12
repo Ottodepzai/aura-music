@@ -30,7 +30,8 @@ import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
 
-export type CenterViewMode = 'playlist' | 'search' | 'home' | 'favorites' | 'radio';
+type SearchViewMode = 'search' | 'lyrics-search';
+export type CenterViewMode = 'playlist' | SearchViewMode | 'home' | 'favorites' | 'radio';
 export type SettingsModalTab = 'updater' | 'plugins' | 'backup' | 'shortcuts';
 export type LibraryFilter = 'all' | 'downloaded' | 'playlists' | 'local';
 export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam' | 'nowPlaying';
@@ -173,6 +174,7 @@ export interface AuraStoreState {
   setReduceMotion: (reduce: boolean) => void;
 
   // Search & URL Resolver
+  openSearch: (mode?: SearchViewMode) => void;
   setSearchQuery: (q: string) => void;
   setSearchSource: (source: 'all' | 'ytm' | 'tiktok' | 'youtube' | 'spotify') => void;
   performSearch: (q: string, source?: 'all' | 'ytm' | 'tiktok' | 'youtube' | 'spotify') => Promise<void>;
@@ -1026,6 +1028,17 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       // ignore
     }
     set({ reduceMotion: reduce });
+  },
+
+  openSearch: (mode = 'search') => {
+    const { centerView, navHistory, navIndex, activePlaylistId } = get();
+    if (centerView === mode) {
+      set({ mobileLibraryOpen: false });
+      return;
+    }
+    const history = navHistory.slice(0, navIndex + 1);
+    history.push({ view: mode, playlistId: activePlaylistId });
+    set({ centerView: mode, navHistory: history, navIndex: history.length - 1, mobileLibraryOpen: false });
   },
 
   setSearchQuery: (q) => set({ searchQuery: q }),
