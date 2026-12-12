@@ -4,6 +4,7 @@ import {
   formatLrcTimestamp,
   transitionGuardFloor,
   type ClickMixStyle,
+  type LyricLine,
   type LyricsPayload,
   type Track,
 } from '@auramix/shared';
@@ -37,7 +38,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { getOfflineLyricsIfSaved } from '../storage/offlineVault';
@@ -49,6 +50,7 @@ import { exportShareLyricCard } from '../utils/lyricCardExporter';
 import { clampAccentForObsidian, pickMostVibrantPair } from '../utils/themeEngine';
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
+import { FullStageLyricLine } from './FullStageLyricLine';
 import { LyricStudio } from './LyricStudio';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { WebGLFluidBackground } from './WebGLFluidBackground';
@@ -214,6 +216,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
   const lyricsId = currentTrack?.streamId || currentTrack?.id || '';
   const [loadedLyrics, setLyrics] = useState<LyricsPayload | null>(null);
   const lyrics = loadedLyrics?.trackId === lyricsId ? loadedLyrics : null;
+  const hasTimedLyrics = Boolean(lyrics?.lines.length && (lyrics.syncType === 'line' || lyrics.syncType === 'syllable'));
   const [studioTrack, setStudioTrack] = useState<string | null>(null);
   const [reloadLyrics, setReloadLyrics] = useState(0);
   const [activeLineIdx, setActiveLineIdx] = useState<number>(-1);
@@ -245,11 +248,35 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
   const lyricScrollerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
   const wordRefs = useRef<Array<Array<HTMLSpanElement | null>>>([]);
+  const meterRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const lastCenteredLine = useRef<{ scroller: HTMLDivElement; lyrics: LyricsPayload | null; index: number } | null>(null);
   const manualYieldTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualYieldRef = useRef(false);
   const arcDragPointerRef = useRef<number | null>(null);
   const dockDragPointerRef = useRef<number | null>(null);
+
+  const registerLyricRow = useCallback((index: number, row: HTMLDivElement | null) => {
+    lineRefs.current[index] = row;
+  }, []);
+  const registerLyricWord = useCallback((index: number, wordIndex: number, word: HTMLSpanElement | null) => {
+    (wordRefs.current[index] ??= [])[wordIndex] = word;
+  }, []);
+  const registerLyricMeter = useCallback((index: number, meter: HTMLSpanElement | null) => {
+    meterRefs.current[index] = meter;
+  }, []);
+
+  const activateLyric = useCallback((line: LyricLine, index: number) => {
+    if (shareSelectMode) {
+      setSelectedLineIndices((previous) => {
+        const next = new Set(previous);
+        if (next.has(index)) next.delete(index);
+        else if (next.size < 5) next.add(index);
+        return next;
+      });
+    } else {
+      seekTo(Math.max(0, line.startTime - useAuraStore.getState().lyricsOffsetSec));
+    }
+  }, [seekTo, shareSelectMode]);
 
   // Close Full-Screen Stage cleanly on Escape
   useEffect(() => {
@@ -389,6 +416,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     let frame = 0;
     let lastLyricTime: number | undefined;
     let lastLine = -2;
+    let lineProgress = -1;
     let wordProgress: number[] = [];
     let lastRatio = -1;
     let lastSecond = -1;
@@ -439,12 +467,20 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
           const index = findActiveLyricLine(timedLines, time);
           if (index !== lastLine) {
             lastLine = index;
+            lineProgress = -1;
             wordProgress = [];
             setActiveLineIdx(index);
           }
           if (stageMode === 'full_lyrics' && index >= 0) {
-            const words = timedLines[index]?.words;
-            words?.forEach((word, wordIndex) => {
+            const line = timedLines[index]!;
+            const fraction = (time - line.startTime) / Math.max(0.001, line.endTime - line.startTime);
+            const progress = Math.round(Math.max(0, Math.min(1, fraction)) * 1000) / 1000;
+            const meter = meterRefs.current[index];
+            if (meter && progress !== lineProgress) {
+              meter.style.transform = `scaleX(${progress})`;
+              lineProgress = progress;
+            }
+            line.words?.forEach((word, wordIndex) => {
               const span = wordRefs.current[index]?.[wordIndex];
               const fraction = (time - word.startTime) / Math.max(0.001, word.endTime - word.startTime);
               const percent = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
@@ -495,7 +531,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [lyricsOpen, stageMode]);
+  }, [lyricsOpen, lyricsId, stageMode]);
 
   useEffect(() => {
     manualYieldRef.current = false;
@@ -642,15 +678,6 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     setManualScrollYield(false);
   };
 
-  const toggleLineForCard = (idx: number) => {
-    setSelectedLineIndices((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else if (next.size < 5) next.add(idx);
-      return next;
-    });
-  };
-
   const handleExportCard = async () => {
     if (!lyrics) return;
     const chosen = [...selectedLineIndices]
@@ -694,15 +721,16 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     <div
       data-testid="fullscreen-immersive-stage"
       data-reduced-motion={reduceMotion || undefined}
+      data-lyrics-view={stageMode === 'full_lyrics' || undefined}
+      data-playing={isPlaying && !isBuffering || undefined}
+      style={stageMode === 'full_lyrics' ? {
+        '--lyrics-primary': coverRgbA.join(' '),
+        '--lyrics-secondary': coverRgbB.join(' '),
+      } as React.CSSProperties : undefined}
       className="fixed inset-0 z-50 bg-[#0A0A0E] text-white flex flex-col justify-between overflow-hidden select-none pt-[max(4px,env(safe-area-inset-top))] pb-[max(6px,env(safe-area-inset-bottom))]"
     >
       {stageMode === 'full_lyrics' ? (
-        <div
-          className="lyrics-stage-backdrop"
-          aria-hidden="true"
-          data-playing={isPlaying && !isBuffering && !useFluidShader || undefined}
-          style={{ '--lyrics-primary': coverRgbA.join(' '), '--lyrics-secondary': coverRgbB.join(' ') } as React.CSSProperties}
-        />
+        <div className="lyrics-stage-backdrop" aria-hidden="true" />
       ) : (
         <div
           className="absolute inset-0 pointer-events-none transition-[background] duration-1000"
@@ -718,7 +746,11 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
           }}
         />
       )}
-      {useFluidShader && !reduceMotion && <WebGLFluidBackground palette={palette} />}
+      {useFluidShader && !reduceMotion && (
+        <div className={stageMode === 'full_lyrics' ? 'lyrics-stage-fluid' : 'absolute inset-0 pointer-events-none'} aria-hidden="true">
+          <WebGLFluidBackground palette={palette} />
+        </div>
+      )}
 
       {/* Subtle Vignette Framing */}
       <div
@@ -1358,57 +1390,76 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
           </div>
         </div>
       ) : (
-        /* FULL KINETIC LYRICS VIEW (with Dual-Avatar Vinyl Stage above during transitions!) */
-        <div className="relative z-20 flex-1 min-h-0 max-w-6xl w-full mx-auto px-5 pb-4 flex flex-col">
+        <div className="lyrics-stage-scene relative z-20">
           {isTransitioning && targetIncoming && (
-            <div className="mb-2">
-              <DualCoverFusionStage
-                active={true}
-                trackA={targetOutgoing}
-                trackB={targetIncoming}
-                progress={transitionProgress}
-                held={transitionHeld}
-                recipe={liveRecipeKey}
-                reduceMotion={reduceMotion}
-                variant="fullscreen"
-              />
-            </div>
+            <DualCoverFusionStage
+              active={true}
+              trackA={targetOutgoing}
+              trackB={targetIncoming}
+              progress={transitionProgress}
+              held={transitionHeld}
+              recipe={liveRecipeKey}
+              reduceMotion={reduceMotion}
+              variant="fullscreen"
+            />
           )}
 
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-8 items-center">
+          <div className="lyrics-stage-layout" data-mixing={isTransitioning || undefined}>
             {!isTransitioning && (
-              <div key={currentTrack.id} className="lyrics-stage-cover hidden lg:flex flex-col items-center text-center">
-                <div className="relative w-64 h-64 aspect-square rounded-3xl shadow-2xl overflow-hidden border border-white/20">
-                  <img
-                    src={currentTrack.coverUrl}
-                    alt={currentTrack.title}
-                    decoding="async"
-                    className="w-full h-full aspect-square object-cover"
-                  />
+              <aside className="lyrics-stage-cover" aria-label={tx(language, 'Bài đang phát', 'Now playing')}>
+                <div className="lyrics-stage-art-frame">
+                  <AnimatePresence initial={false}>
+                    <motion.img
+                      key={currentTrack.coverUrl || currentTrack.id}
+                      src={currentTrack.coverUrl}
+                      alt=""
+                      decoding="async"
+                      initial={reduceMotion ? false : { opacity: 0, scale: 1.07 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reduceMotion ? 0 : 0.55, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </AnimatePresence>
                 </div>
-                <h2 className="text-xl font-bold text-white mt-5 line-clamp-2">
-                  {currentTrack.title}
-                </h2>
-                <p className="text-sm text-white/70 mt-1">{currentTrack.artist}</p>
-              </div>
+                <div className="lyrics-stage-track">
+                  <h2>{currentTrack.title}</h2>
+                  <p>{currentTrack.artist}</p>
+                </div>
+              </aside>
             )}
 
-            <div className="relative h-full min-h-0 flex flex-col">
-              {manualScrollYield && (
-                <button
-                  onClick={handleResync}
-                  className="absolute top-3 right-4 z-20 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-black font-bold text-xs shadow-xl"
-                >
-                  <Compass className="w-3.5 h-3.5" /> {tx(language, 'Theo lời đang hát', 'Follow lyrics')}
-                </button>
+            <section className="lyrics-stage-panel" aria-label={tx(language, 'Lời bài hát', 'Lyrics')}>
+              {lyrics && lyrics.lines.length > 0 && (
+                <div className="lyrics-stage-header">
+                  <span className="lyrics-stage-sync">
+                    <AlignCenter size={15} aria-hidden="true" />
+                    {lyrics.syncType === 'syllable'
+                      ? tx(language, 'Đồng bộ từng từ', 'Word timing')
+                      : lyrics.syncType === 'line'
+                        ? tx(language, 'Đồng bộ từng câu', 'Line timing')
+                        : tx(language, 'Lời văn bản', 'Plain lyrics')}
+                  </span>
+                  {manualScrollYield ? (
+                    <button type="button" onClick={handleResync} className="lyrics-stage-follow">
+                      <Compass size={14} aria-hidden="true" />
+                      {tx(language, 'Theo lời đang hát', 'Follow lyrics')}
+                    </button>
+                  ) : hasTimedLyrics && (
+                    <span className="lyrics-stage-index">
+                      {activeLineIdx >= 0
+                        ? tx(language, `Câu ${activeLineIdx + 1} / ${lyrics.lines.length}`, `Line ${activeLineIdx + 1} / ${lyrics.lines.length}`)
+                        : tx(language, 'Đoạn nhạc', 'Instrumental passage')}
+                    </span>
+                  )}
+                </div>
               )}
 
               <div
+                key={lyricsId}
                 ref={lyricScrollerRef}
                 data-testid="full-stage-lyrics"
-                data-synced={Boolean(lyrics?.lines.length && lyrics.syncType !== 'plain' && lyrics.syncType !== 'instrumental') || undefined}
-                role="region"
-                aria-label={tx(language, 'Lời bài hát', 'Lyrics')}
+                data-synced={hasTimedLyrics || undefined}
+                aria-label={tx(language, 'Danh sách câu hát', 'Lyric lines')}
                 tabIndex={0}
                 onWheel={handleUserScroll}
                 onTouchMove={handleUserScroll}
@@ -1416,92 +1467,43 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
                   if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key) ||
                       (event.key === ' ' && event.target === event.currentTarget)) handleUserScroll();
                 }}
-                className="lyrics-stage-scroll relative flex-1 overflow-y-auto px-3 sm:px-8 no-scrollbar focus-visible:outline focus-visible:outline-white/60"
+                className="lyrics-stage-scroll no-scrollbar"
               >
                 {lyrics?.syncType === 'plain' && (
-                  <p className="text-xs text-white/75">
-                    {tx(language, 'Nguồn này chỉ có lời văn bản. Chọn Chỉnh lời để canh theo bản thu đang phát.', 'This source provides plain lyrics. Choose Edit lyrics to sync this recording.')}
+                  <p className="lyrics-stage-hint">
+                    {tx(language, 'Chọn Chỉnh lời để canh theo bản thu đang phát.', 'Choose Edit lyrics to sync this recording.')}
                   </p>
                 )}
-                {!lyrics || lyrics.lines.length === 0 ? (
-                  <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center gap-2 text-white/75">
-                    <Disc3 className={`w-8 h-8 text-amber-200/80 ${lyrics || reduceMotion ? '' : 'motion-safe:animate-spin'}`} />
-                    <div className="text-base sm:text-lg font-bold">
+                {!lyrics?.lines.length ? (
+                  <div className="lyrics-stage-empty">
+                    <Disc3 className={`h-8 w-8 ${lyrics || reduceMotion ? '' : 'motion-safe:animate-spin'}`} />
+                    <span>
                       {lyrics?.syncType === 'instrumental'
                         ? tx(language, 'Chưa tìm thấy lời cho bản thu này', 'No lyrics found for this recording')
                         : tx(language, 'Đang tìm lời bài hát…', 'Finding lyrics…')}
-                    </div>
+                    </span>
                   </div>
-                ) : (
-                  lyrics.lines.map((line, lineIdx) => {
-                    const canSeek = lyrics.syncType !== 'plain' && lyrics.syncType !== 'instrumental';
-                    const selected = selectedLineIndices.has(lineIdx);
-                    const lineContent = (
-                      <>
-                        <span className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight flex flex-wrap gap-x-2.5 gap-y-1">
-                          {lyrics.syncType === 'syllable' && line.words?.length ? (
-                            line.words.map((word, wordIndex) => (
-                              <span
-                                key={wordIndex}
-                                className="lyrics-stage-word"
-                                ref={(span) => { (wordRefs.current[lineIdx] ??= [])[wordIndex] = span; }}
-                              >
-                                {word.text}
-                              </span>
-                            ))
-                          ) : (
-                            line.text
-                          )}
-                        </span>
-
-                        {showDualLangLyrics && (line.romanized || line.translation) && (
-                          <span className="mt-1.5 block space-y-0.5">
-                            {line.romanized && (
-                              <span className="block text-sm sm:text-base font-medium text-amber-200/90">
-                                {line.romanized}
-                              </span>
-                            )}
-                            {line.translation && (
-                              <span className="block text-sm sm:text-base font-medium text-white/70">
-                                {line.translation}
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </>
-                    );
-
-                    return (
-                      <div
-                        key={`${line.startTime}-${lineIdx}`}
-                        ref={(row) => { lineRefs.current[lineIdx] = row; }}
-                        className="lyrics-stage-line"
-                        aria-current={canSeek && lineIdx === activeLineIdx || undefined}
-                        data-past-lyric={canSeek && lineIdx < activeLineIdx || undefined}
-                      >
-                        {canSeek || shareSelectMode ? (
-                          <button
-                            type="button"
-                            aria-pressed={shareSelectMode ? selected : undefined}
-                            onClick={() => {
-                              if (shareSelectMode) toggleLineForCard(lineIdx);
-                              else seekTo(Math.max(0, line.startTime - lyricsOffsetSec));
-                            }}
-                            className={`block w-full cursor-pointer rounded-xl px-3 py-2 text-left focus-visible:outline focus-visible:outline-white/70 ${
-                              selected ? 'ring-2 ring-white bg-white/12' : 'hover:bg-white/[0.05]'
-                            }`}
-                          >
-                            {lineContent}
-                          </button>
-                        ) : (
-                          <div className="px-3 py-2">{lineContent}</div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
+                ) : lyrics.lines.map((line, index) => (
+                  <FullStageLyricLine
+                    key={`${line.startTime}-${index}`}
+                    line={line}
+                    index={index}
+                    position={!hasTimedLyrics ? undefined
+                      : index === activeLineIdx ? 'current'
+                        : index < activeLineIdx ? 'past'
+                          : index === activeLineIdx + 1 ? 'next' : 'later'}
+                    timed={hasTimedLyrics}
+                    showTranslation={showDualLangLyrics}
+                    selecting={shareSelectMode}
+                    selected={selectedLineIndices.has(index)}
+                    onActivate={activateLyric}
+                    registerRow={registerLyricRow}
+                    registerWord={registerLyricWord}
+                    registerMeter={registerLyricMeter}
+                  />
+                ))}
               </div>
-            </div>
+            </section>
           </div>
         </div>
       )}
