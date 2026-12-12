@@ -107,7 +107,7 @@ export const WebGLFluidBackground: React.FC<{
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
     if (!gl) return;
 
     const compileShader = (type: number, src: string): WebGLShader | null => {
@@ -124,16 +124,27 @@ export const WebGLFluidBackground: React.FC<{
 
     const vs = compileShader(gl.VERTEX_SHADER, VERTEX_SHADER);
     const fs = compileShader(gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-    if (!vs || !fs) return;
-
     const prog = gl.createProgram();
-    if (!prog) return;
+    const buf = gl.createBuffer();
+    const dispose = () => {
+      gl.deleteBuffer(buf);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+    };
+    if (!vs || !fs || !prog || !buf) {
+      dispose();
+      return;
+    }
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      dispose();
+      return;
+    }
 
-    const buf = gl.createBuffer();
+    gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(
       gl.ARRAY_BUFFER,
@@ -149,24 +160,34 @@ export const WebGLFluidBackground: React.FC<{
     const uC1 = gl.getUniformLocation(prog, 'u_c1');
     const uC2 = gl.getUniformLocation(prog, 'u_c2');
     const uC3 = gl.getUniformLocation(prog, 'u_c3');
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
     let rafId = 0;
+    let nextDraw = 0;
     let smoothedBass = 0;
     const startMs = performance.now();
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const resize = () => {
-      const scale = 0.55; // Fluid mesh looks silky at 0.55x resolution while keeping GPU usage tiny
-      canvas.width = Math.max(160, Math.floor(window.innerWidth * scale));
-      canvas.height = Math.max(120, Math.floor(window.innerHeight * scale));
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const scale = Math.min(0.55, 960 / width, 540 / height);
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
       gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(uRes, canvas.width, canvas.height);
     };
     resize();
     window.addEventListener('resize', resize);
 
     const render = (now: number) => {
+      rafId = 0;
+      if (document.hidden || motionPreference.matches || gl.isContextLost()) return;
       rafId = requestAnimationFrame(render);
-      // Auto-pause shader execution when document is hidden!
-      if (document.hidden) return;
+      if (now < nextDraw) return;
+      const frameInterval = 1000 / 30;
+      nextDraw = nextDraw && now - nextDraw < frameInterval ? nextDraw + frameInterval : now + frameInterval;
 
       // Smoothly interpolate 4 dominant album colors
       const cur = currentPaletteRef.current;
@@ -180,14 +201,8 @@ export const WebGLFluidBackground: React.FC<{
       const rawBass = getGlobalAudioEngine()?.getBassEnergy() ?? 0;
       smoothedBass = smoothedBass * 0.82 + rawBass * 0.18;
 
-      gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(posLoc);
-      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
       gl.uniform1f(uTime, (now - startMs) / 1000);
       gl.uniform1f(uBass, smoothedBass);
-      gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform3fv(uC0, cur[0]);
       gl.uniform3fv(uC1, cur[1]);
       gl.uniform3fv(uC2, cur[2]);
@@ -196,17 +211,26 @@ export const WebGLFluidBackground: React.FC<{
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
 
-    rafId = requestAnimationFrame(render);
+    const syncAnimation = () => {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (!document.hidden && !motionPreference.matches && !gl.isContextLost()) {
+        nextDraw = 0;
+        rafId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', syncAnimation);
+    motionPreference.addEventListener('change', syncAnimation);
+    syncAnimation();
 
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      document.removeEventListener('visibilitychange', syncAnimation);
+      motionPreference.removeEventListener('change', syncAnimation);
+      dispose();
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full object-cover" />;
+  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full object-cover motion-reduce:hidden" />;
 };

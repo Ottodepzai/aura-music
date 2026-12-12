@@ -62,7 +62,7 @@
 > Nhấn **`Ctrl + K`** ở bất kỳ đâu trong ứng dụng để mở **Bảng lệnh nhanh**.
 
 > [!WARNING]
-> Bộ cài GitHub **v1.1.5** chưa có chữ ký nhà phát hành, nên **Windows SmartScreen** có thể hiển thị cảnh báo khi mở tệp lần đầu.
+> Bộ cài GitHub chưa có chữ ký nhà phát hành, nên **Windows SmartScreen** có thể hiển thị cảnh báo khi mở tệp lần đầu.
 
 ---
 
