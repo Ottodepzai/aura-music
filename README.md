@@ -62,7 +62,7 @@
 > Nhấn **`Ctrl + K`** ở bất kỳ đâu trong ứng dụng để mở **Bảng lệnh nhanh**.
 
 > [!WARNING]
-> Bộ cài GitHub **v1.1.4** chưa có chữ ký nhà phát hành, nên **Windows SmartScreen** có thể hiển thị cảnh báo khi mở tệp lần đầu.
+> Bộ cài GitHub **v1.1.5** chưa có chữ ký nhà phát hành, nên **Windows SmartScreen** có thể hiển thị cảnh báo khi mở tệp lần đầu.
 
 ---
 
@@ -78,13 +78,13 @@
 
 - **Bảng xếp hạng đa khu vực:** Mở **Trang chủ → Thịnh hành** để theo dõi bảng xếp hạng tuần tại **Việt Nam**, **Thế giới** và các **MV YouTube**.
 - **Xu hướng TikTok:** Mục **TikTok** tổng hợp gợi ý theo xu hướng phát từ YouTube. Hỗ trợ thanh trượt, nút mũi tên và thao tác **vuốt ngang** trên điện thoại.
-- **Nội dung mới trong 7 ngày:** Các mục **Nhạc mới tuần này** và **MV mới trong tuần** tự động lọc nội dung đăng trong 7 ngày gần nhất, xếp mới nhất lên đầu.
+- **Nhạc đang hot:** Lọc bài hát và MV theo **Việt Nam** hoặc **Thế giới** trong **7** hay **30 ngày** gần nhất. Mỗi bài cần vào Top 25 YouTube Charts hoặc đạt ngưỡng lượt xem cao theo thời gian đăng. Trang chủ kiểm tra lại mỗi 5 phút khi đang mở và có nút **Làm mới**.
 - **Nghe theo tâm trạng:** Chọn **Ngủ ngon**, **Thư giãn** hoặc các tâm trạng khác để nghe nhạc cùng phong cách, sau đó bấm **Lưu playlist** để giữ lại bản phối.
 - **Trải nghiệm Trang chủ (từ v1.1.3):**
   - Ô mở nhanh dẫn thẳng tới playlist trong thư viện.
   - Nút **Xem tất cả** cho từng hàng playlist và MV.
   - **Nghe gần đây** hiển thị lịch sử theo đúng tài khoản đang đăng nhập.
-  - **Radio gợi ý** lấy nguồn từ nhạc mới và tự động bỏ qua các bài bạn đã nghe.
+  - **Radio từ bảng xếp hạng** dùng các bài mở đài riêng và bỏ qua các bài bạn đã nghe.
   - Bấm vào **ảnh bìa** bên thanh phát để mở chế độ **Đang phát**, xem danh sách bài liên quan và bài tiếp theo.
 
 ### Tìm nhạc, Tạo Radio & Chỉnh lời

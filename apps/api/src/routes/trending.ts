@@ -9,7 +9,8 @@ import { matchMoodStyle, MOOD_CHIPS, type MoodChip } from '@auramix/shared';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCachedAnalysis, getPlaylistById, upsertPlaylist } from '../db/sqlite.js';
-import { loadMusicReleases, newestSingleUploads } from '../services/musicReleases.js';
+import { loadMusicReleases, newestSingleUploads, qualifiesByViews } from '../services/musicReleases.js';
+import { fetchMusicChart, youtubeCharts } from '../services/youtubeCharts.js';
 import {
   getInnertube,
   getRelatedRadioTracks,
@@ -23,21 +24,9 @@ import {
 export const trendingRoutes = new Hono();
 
 const chartPlaylists = {
-  vn: {
-    id: 'PL4fGSI1pDJn4bRKr6tjRWaGlqRg_zY_is',
-    url: 'https://charts.youtube.com/charts/TopSongs/vn/weekly',
-    platform: 'ytm',
-  },
-  global: {
-    id: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
-    url: 'https://charts.youtube.com/charts/TopSongs/global/weekly',
-    platform: 'ytm',
-  },
-  youtube: {
-    id: 'PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM',
-    url: 'https://charts.youtube.com/charts/TopVideos/global/weekly',
-    platform: 'youtube',
-  },
+  vn: youtubeCharts.vn.songs,
+  global: youtubeCharts.global.songs,
+  youtube: youtubeCharts.global.videos,
 } as const;
 
 const categoryQueries: Record<TrendingCategory, { songs: string[]; playlists: string[] }> = {
@@ -153,7 +142,7 @@ async function loadTrendingFeed(category: TrendingCategory): Promise<TrendingFee
   const config = categoryQueries[category];
   const chart = category === 'vn' || category === 'global' || category === 'youtube' ? chartPlaylists[category] : null;
   const playlistsTask = within(searchCommunityPlaylists(config.playlists), []);
-  const curated = chart && await within(getYouTubePlaylistTracks(chart.id, chart.platform), null);
+  const curated = chart && await fetchMusicChart(chart).catch(() => null);
   const chartTracks = curated?.tracks.map((track, index) => ({ ...track, chartRank: curated.positions[index] })) ?? [];
   const chartReady = chart && curated && chartTracks.length >= 6;
   let tracks: TrendingFeedResponse['tracks'];
@@ -161,7 +150,10 @@ async function loadTrendingFeed(category: TrendingCategory): Promise<TrendingFee
     tracks = chartTracks;
   } else if (category === 'tiktok') {
     const groups = await Promise.all(config.songs.map((query) => within(searchStandardYouTube(query, 26, 'week'), [])));
-    tracks = newestSingleUploads(groups.flat().filter((track) => /tiktok|douyin|tóp tóp/i.test(track.title)), 30);
+    const now = Date.now();
+    tracks = newestSingleUploads(groups.flat().filter((track) =>
+      /tiktok|douyin|tóp tóp/i.test(track.title) && qualifiesByViews(track, 'vn', now)), 30)
+      .sort((a, b) => (b.viewCount ?? 0) - (a.viewCount ?? 0));
   } else {
     const search = category === 'youtube' ? searchStandardYouTube : searchYouTubeMusic;
     const groups = await Promise.all(config.songs.map((query) => within(search(query, 18), [])));
@@ -215,7 +207,19 @@ trendingRoutes.get('/', async (c) => {
   return c.json(await pending);
 });
 
-trendingRoutes.get('/releases', async (c) => c.json(await within(loadMusicReleases(), { songs: [], videos: [] })));
+trendingRoutes.get('/releases', async (c) => {
+  const region = c.req.query('region') ?? 'vn';
+  const period = c.req.query('period') ?? 'week';
+  if ((region !== 'vn' && region !== 'global') || (period !== 'week' && period !== 'month')) {
+    return c.json({ error: 'Unsupported release region or period' }, 400);
+  }
+  c.header('Cache-Control', 'no-store');
+  try {
+    return c.json(await loadMusicReleases(region, period, c.req.query('refresh') === '1'));
+  } catch {
+    return c.json({ error: 'Could not load popularity data from YouTube' }, 503);
+  }
+});
 
 trendingRoutes.get('/mood', async (c) => {
   const mood = c.req.query('mood') as MoodChip | undefined;

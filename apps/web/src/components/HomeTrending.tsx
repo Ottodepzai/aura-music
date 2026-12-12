@@ -73,7 +73,7 @@ export function HomeTrending() {
   const sourceLabel = source?.kind === 'chart'
     ? category === 'youtube' ? t('MV thịnh hành · YouTube Music Charts', 'Trending music videos · YouTube Music Charts')
       : t('Bảng xếp hạng tuần · YouTube Music Charts', 'Weekly chart · YouTube Music Charts')
-    : category === 'tiktok' ? t('Gợi ý nhạc TikTok đăng trên YouTube trong 7 ngày qua', 'TikTok music picks uploaded to YouTube in the past 7 days')
+    : category === 'tiktok' ? t('Nhạc gắn với xu hướng TikTok, đăng trong 7 ngày qua và có lượt xem cao trên YouTube', 'TikTok-related music uploaded in the past 7 days with high YouTube views')
       : t('Gợi ý từ YouTube', 'Suggestions from YouTube');
 
   return (
@@ -114,7 +114,9 @@ export function HomeTrending() {
         </div>
       ) : !feed || !feed.tracks.length ? (
         <div role="status" className="flex min-h-30 flex-wrap items-center justify-center gap-3 text-sm text-zinc-300">
-          {t('Chưa tải được bài hát.', 'No tracks are available yet.')}
+          {feed && category === 'tiktok'
+            ? t('Chưa có bài đủ lượt xem trong 7 ngày qua.', 'No tracks met the view threshold in the past 7 days.')
+            : t('Chưa tải được bài hát.', 'No tracks are available yet.')}
           <button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-white/8 px-2.5 py-1.5 hover:bg-white/13"
             onClick={() => setRetry((attempt) => attempt + 1)}><RefreshCw size={13} />{t('Thử lại', 'Retry')}</button>
         </div>

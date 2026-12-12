@@ -56,6 +56,10 @@ export function writeBuildFeed() {
   const feed = resolveBuildFeed();
   const dir = path.join(desktopDir, 'build');
   const builder = JSON.parse(fs.readFileSync(path.join(desktopDir, 'electron-builder.json'), 'utf8'));
+  if (process.env.AURAMIX_RELEASE_NOTES_FILE) {
+    const releaseNotes = fs.readFileSync(process.env.AURAMIX_RELEASE_NOTES_FILE, 'utf8').trim();
+    builder.releaseInfo = { releaseNotes };
+  }
   const signing = resolveWindowsSigning();
   if (signing) {
     builder.forceCodeSigning = true;

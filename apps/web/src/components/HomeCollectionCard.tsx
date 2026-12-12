@@ -3,9 +3,10 @@ import type { AppLanguage } from '../utils/i18n';
 import { tx } from '../utils/i18n';
 import './HomeCollections.css';
 
-export function HomeCollectionCard({ title, subtitle, cover, language, onOpen, onPlay, href, wide = false, busy = false }: {
+export function HomeCollectionCard({ title, subtitle, signal, cover, language, onOpen, onPlay, href, wide = false, busy = false }: {
   title: string;
   subtitle: string;
+  signal?: string;
   cover?: string;
   language: AppLanguage;
   onOpen?: () => void;
@@ -16,10 +17,11 @@ export function HomeCollectionCard({ title, subtitle, cover, language, onOpen, o
 }) {
   const artwork = (
     <>
-      <span className={`grid w-full place-items-center overflow-hidden rounded-lg bg-[#202025] text-zinc-500 ${wide ? 'aspect-video' : 'aspect-square'}`}>
+      <span className={`relative grid w-full place-items-center overflow-hidden rounded-lg bg-[#202025] text-zinc-500 ${wide ? 'aspect-video' : 'aspect-square'}`}>
         {cover ? <img src={cover} alt="" loading="lazy" decoding="async"
           className="size-full object-cover motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/card:scale-[1.035]" />
           : <Disc3 size={34} aria-hidden />}
+        {signal && <span className="absolute bottom-2 left-2 rounded-md bg-black/85 px-1.5 py-1 text-[10px] leading-none font-bold text-white">{signal}</span>}
       </span>
       <span className="mt-2 block truncate text-sm font-semibold leading-tight text-white" title={title}>{title}</span>
       {subtitle && <span className="mt-1 block truncate text-xs text-zinc-400">{subtitle}</span>}

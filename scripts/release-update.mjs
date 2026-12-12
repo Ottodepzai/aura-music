@@ -47,6 +47,9 @@ async function main() {
     throw new Error('Nhập phiên bản ổn định dạng 1.2.3 hoặc v1.2.3.');
   }
   const env = { ...process.env };
+  const notesPath = path.join(root, '.github', 'release-notes', `${version}.md`);
+  const releaseNotes = fs.existsSync(notesPath) ? fs.readFileSync(notesPath, 'utf8').trim() : undefined;
+  if (releaseNotes) env.AURAMIX_RELEASE_NOTES_FILE = notesPath;
   if (values.repo !== undefined && values.url !== undefined) throw new Error('Chỉ chọn --repo hoặc --url.');
   if (values.repo !== undefined) {
     if (!values.repo.trim()) throw new Error('Thiếu tên kho sau --repo.');
@@ -84,7 +87,7 @@ async function main() {
     console.log(`[AuraMix] Building v${version} (${feed.feedTarget || 'chọn kho GitHub trong Cài đặt'})`);
     execSync('npm run desktop:build', { cwd: root, stdio: 'inherit', env });
   }
-  const names = await verifyRelease(directory, version);
+  const names = await verifyRelease(directory, version, releaseNotes);
   console.log(`[AuraMix] Verified SHA-512 and release files in ${directory}`);
   if (signing) {
     const verification = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -110,7 +113,7 @@ async function main() {
   }
 
   if (values.publish) {
-    await publishRelease(feed.feedTarget, version, directory, names, token);
+    await publishRelease(feed.feedTarget, version, directory, names, token, releaseNotes);
   } else if (feed.feedProvider === 'generic') {
     const portal = path.join(root, 'update-server/releases');
     fs.mkdirSync(portal, { recursive: true });

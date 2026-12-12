@@ -33,7 +33,7 @@ export async function checkPublishedRelease(repo, version, token) {
   throw new Error(`${tag} đã được phát hành. Hãy chọn số phiên bản mới.`);
 }
 
-export async function verifyRelease(directory, version) {
+export async function verifyRelease(directory, version, releaseNotes) {
   const name = `AuraMix-Setup-${version}.exe`;
   const manifest = yaml.load(fs.readFileSync(path.join(directory, 'latest.yml'), 'utf8'));
   const installer = path.join(directory, name);
@@ -42,6 +42,7 @@ export async function verifyRelease(directory, version) {
       entry.size !== fs.statSync(installer).size || !fs.statSync(installer + '.blockmap').size) {
     throw new Error('Bộ cài, blockmap và latest.yml không cùng phiên bản hoặc thiếu dữ liệu.');
   }
+  if (releaseNotes && manifest.releaseNotes !== releaseNotes) throw new Error('Nội dung cập nhật trong latest.yml chưa khớp bản phát hành.');
   const hash = createHash('sha512');
   for await (const chunk of fs.createReadStream(installer)) hash.update(chunk);
   const digest = hash.digest('base64');
@@ -50,7 +51,7 @@ export async function verifyRelease(directory, version) {
 }
 
 // Keep incomplete uploads in a draft. A retry replaces assets on that draft only.
-export async function publishRelease(repo, version, directory, names, token) {
+export async function publishRelease(repo, version, directory, names, token, releaseNotes) {
   if (await checkPublishedRelease(repo, version, token)) return;
   const api = `https://api.github.com/repos/${repo}/releases`;
   const headers = githubHeaders(token);
@@ -98,7 +99,7 @@ export async function publishRelease(repo, version, directory, names, token) {
   }
   try {
     const published = await request(`${api}/${release.id}`, json('PATCH', {
-      draft: false, make_latest: 'legacy', body: release.body ?? undefined,
+      draft: false, make_latest: 'legacy', body: releaseNotes ?? release.body ?? undefined,
     }));
     console.log(`[AuraMix] Published ${published.html_url}`);
   } catch (error) {

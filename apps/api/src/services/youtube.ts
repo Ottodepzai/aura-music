@@ -186,14 +186,24 @@ function parsePublishedAt(value: string | undefined, now: number): string | unde
   if (Number.isFinite(time) && time <= now) return new Date(time).toISOString();
 }
 
+export function parseYouTubeViews(value: string | undefined): number | undefined {
+  const match = /^(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s+views?$/i.exec(value?.trim() ?? '');
+  if (!match) return;
+  const scale: Record<string, number> = { K: 1_000, M: 1_000_000, B: 1_000_000_000 };
+  const multiplier = scale[match[2]?.toUpperCase() ?? ''] ?? 1;
+  const count = Math.round(Number(match[1]!.replaceAll(',', '')) * multiplier);
+  return Number.isSafeInteger(count) ? count : undefined;
+}
+
 export async function searchStandardYouTube(
   query: string,
   limit = 12,
   uploadDate?: 'week' | 'month',
+  prioritize?: 'popularity',
 ): Promise<Track[]> {
   try {
     const yt = await getInnertube();
-    const search = await yt.search(query, { type: 'video', upload_date: uploadDate });
+    const search = await yt.search(query, { type: 'video', upload_date: uploadDate, prioritize });
     const videos = (search.videos ?? []) as unknown as Array<Record<string, unknown>>;
     const tracks: Track[] = [];
     const now = Date.now();
@@ -211,6 +221,7 @@ export async function searchStandardYouTube(
       if (uploadDate && !durObj?.seconds && !durObj?.text) continue;
       const duration = durObj?.seconds || parseDurationText(durObj?.text);
       const published = v.published as { text?: string } | undefined;
+      const views = v.view_count as { text?: string } | undefined;
       const thumbs = (v.thumbnails as Array<{ url?: string }> | undefined) ?? [];
       const rawThumb = thumbs[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
@@ -228,6 +239,7 @@ export async function searchStandardYouTube(
         camelotKey,
         addedAt: new Date().toISOString(),
         publishedAt: parsePublishedAt(published?.text, now),
+        viewCount: parseYouTubeViews(views?.text),
         externalUrl: `https://www.youtube.com/watch?v=${videoId}`,
       });
     }
@@ -282,6 +294,7 @@ export async function getYouTubePlaylistTracks(
   const subtitle = pl.info.author?.name || `${pl.items.length} tracks`;
   const tracks: Track[] = [];
   const positions: number[] = [];
+  const now = Date.now();
 
   for (const [index, item] of (pl.items as unknown as Array<Record<string, unknown>>).entries()) {
     const videoId = String(item.video_id ?? item.id ?? item.content_id ?? '');
@@ -294,9 +307,12 @@ export async function getYouTubePlaylistTracks(
     const itemTitle = (typeof tObj === 'string' ? tObj : tObj?.text) || metadata?.title?.text;
     if (!itemTitle || /^(?:private|deleted) video$/i.test(itemTitle)) continue;
     const aObj = item.author as { name?: string } | undefined;
-    const channelRow = metadata?.metadata?.metadata_rows?.[0]?.metadata_parts;
+    const rows = metadata?.metadata?.metadata_rows ?? [];
+    const channelRow = rows[0]?.metadata_parts;
     const channel = channelRow?.length === 1 ? channelRow[0]?.text?.text : undefined;
     const artist = (aObj?.name || channel || 'Unknown Artist').replace(/\s*-\s*Topic$/i, '');
+    const labels = rows.flatMap((row) => row.metadata_parts?.map((part) => part.text?.text) ?? []);
+    const publishedAt = labels.map((label) => parsePublishedAt(label, now)).find(Boolean);
     const dObj = item.duration as { seconds?: number; text?: string } | undefined;
     const thumbnail = item.content_image as {
       image?: Array<{ url?: string }>;
@@ -322,6 +338,7 @@ export async function getYouTubePlaylistTracks(
       bpm,
       camelotKey,
       addedAt: new Date().toISOString(),
+      publishedAt,
       externalUrl: `https://${platform === 'ytm' ? 'music' : 'www'}.youtube.com/watch?v=${videoId}`,
     });
   }

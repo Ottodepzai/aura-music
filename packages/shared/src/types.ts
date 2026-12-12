@@ -28,6 +28,7 @@ export interface Track {
   camelotKey: CamelotKey;
   addedAt: string; // ISO string
   publishedAt?: string; // Upload or premiere time reported by the music source.
+  viewCount?: number; // Total video views reported by the source.
   spotifyId?: string;
   externalUrl?: string;
   matchConfidence?: number; // 0 - 100
@@ -42,9 +43,21 @@ export interface Track {
   analyzed?: boolean; // true once full-duration real PCM audio has been analyzed
 }
 
+export type MusicReleasePeriod = 'week' | 'month';
+export type MusicReleaseRegion = 'vn' | 'global';
+
+export type HotMusicTrack = Track & { popularity:
+  | { kind: 'chart'; rank: number; url: string; frequency: 'daily' | 'weekly' }
+  | { kind: 'views'; views: number }
+};
+
 export interface MusicReleases {
-  songs: Track[];
-  videos: Track[];
+  period: MusicReleasePeriod;
+  region: MusicReleaseRegion;
+  checkedAt: number;
+  songs: HotMusicTrack[];
+  videos: HotMusicTrack[];
+  stations: HotMusicTrack[];
 }
 
 export type AlchemyRecipe =

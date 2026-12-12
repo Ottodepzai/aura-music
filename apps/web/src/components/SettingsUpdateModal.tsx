@@ -31,6 +31,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore, type SettingsModalTab } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 
+const ReleaseNotes = React.lazy(() => import('./ReleaseNotes'));
+
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
@@ -666,11 +668,11 @@ export const SettingsUpdateModal: React.FC = () => {
                     updateStatus.phase === 'downloaded') && (
                     <div className="p-3 rounded-xl bg-black/35 border border-emerald-400/20 text-xs text-zinc-200">
                       <div className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-300 mb-1">
-                        Nội dung bản cập nhật v{updateStatus.availableVersion}
+                        {tx(language, 'Nội dung bản cập nhật', 'Release notes')} v{updateStatus.availableVersion}
                       </div>
-                      <p className="text-[11.5px] text-zinc-300 whitespace-pre-line">
-                        {updateStatus.releaseNotes}
-                      </p>
+                      <React.Suspense fallback={null}>
+                        <ReleaseNotes notes={updateStatus.releaseNotes} />
+                      </React.Suspense>
                     </div>
                   )}
 
