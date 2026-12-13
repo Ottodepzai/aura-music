@@ -90,6 +90,9 @@ export const LeftSidebar: React.FC<{
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredPlaylists = playlists.filter((pl) => {
+    if (libraryFilter === 'playlists') {
+      return pl.mixMode && pl.sourceType !== 'local';
+    }
     if (libraryFilter === 'downloaded') {
       return (
         offlinePlaylistIds.has(pl.id) ||

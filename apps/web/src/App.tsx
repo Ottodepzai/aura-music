@@ -45,7 +45,7 @@ import {
   markPlaylistSavedOffline,
   saveTrackToOfflineVault,
 } from './storage/offlineVault';
-import { registerAudioBridge, useAuraStore } from './store/useAuraStore';
+import { readSavedLyricsOffset, registerAudioBridge, useAuraStore } from './store/useAuraStore';
 import { tx } from './utils/i18n';
 import { syncAuraThemeVariables } from './utils/themeEngine';
 
@@ -343,7 +343,7 @@ export const App: React.FC = () => {
           currentTime: liveCurrentTime ?? 0,
           duration: nextTrack.duration || s.duration,
           abLoop: null,
-          lyricsOffsetSec: 0,
+          lyricsOffsetSec: readSavedLyricsOffset(nextTrack),
           outgoingTrack: null,
           incomingTrack: null,
           transitionHeld: false,
@@ -353,6 +353,7 @@ export const App: React.FC = () => {
         useAuraStore.setState((s) => ({
           currentTrack: promotedTrack,
           outgoingTrack: promotedTrack,
+          lyricsOffsetSec: readSavedLyricsOffset(promotedTrack),
           queue: s.queue.filter((t, idx) => !(idx === 0 && t.id === promotedTrack.id)),
         }));
       },

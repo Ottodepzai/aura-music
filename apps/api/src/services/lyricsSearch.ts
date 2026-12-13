@@ -121,8 +121,10 @@ async function matchYouTube(track: Track, phrase: string[]): Promise<VerifiedHit
   return text ? verify(track, text, phrase, 'youtube') : null;
 }
 
-export async function searchLyrics(query: string, signal: AbortSignal): Promise<LyricSearchHit[]> {
-  const phrase = Array.from(query.matchAll(tokenPattern), ([word]) => foldToken(word!));
+export async function searchLyrics(rawQuery: string, signal: AbortSignal): Promise<LyricSearchHit[]> {
+  const query = rawQuery.trim().normalize('NFC');
+  const phrase = Array.from(query.matchAll(tokenPattern), ([word]) => foldToken(word!)).filter(Boolean);
+  if (phrase.length < 2) return [];
   const library = libraryMatches(phrase);
   if (library.length >= 8 || signal.aborted) return deduplicate(library);
 

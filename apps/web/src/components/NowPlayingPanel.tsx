@@ -1,5 +1,5 @@
 import type { Track } from '@auramix/shared';
-import { Disc3, ExternalLink, ListMusic, Play, X } from 'lucide-react';
+import { Disc3, ExternalLink, FastForward, ListMusic, Play, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
@@ -64,15 +64,24 @@ export function NowPlayingPanel() {
               <h3 id="now-playing-related" className="mb-2 text-sm font-bold">{t('Bài hát liên quan', 'Related tracks')}</h3>
               <ul className="grid grid-cols-2 gap-2">
                 {suggestions.map((item, index) => (
-                  <li key={item.streamId} className="min-w-0">
+                  <li key={item.streamId} className="group relative min-w-0">
                     <button type="button" onClick={() => useAuraStore.getState().playTrack(item, suggestions.slice(index + 1), null)}
-                      className="group block w-full rounded-lg text-left focus-visible:outline focus-visible:outline-teal-200">
+                      className="block w-full rounded-lg text-left focus-visible:outline focus-visible:outline-teal-200">
                       <span className="relative block aspect-video overflow-hidden rounded-lg bg-[#242427]">
                         <img src={youtubeWideCover(item)} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                         <Play size={14} className="absolute bottom-1.5 right-1.5 text-white drop-shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />
                       </span>
                       <span className="mt-1 block truncate text-xs font-semibold">{item.title}</span>
                       <span className="block truncate text-[11px] text-zinc-400">{item.artist}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => useAuraStore.getState().playTrackNext(item)}
+                      title={t('Phát tiếp theo', 'Play next')}
+                      aria-label={t(`Phát tiếp theo: ${item.title}`, `Play next: ${item.title}`)}
+                      className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-black/75 text-zinc-200 opacity-0 transition hover:bg-black hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <FastForward size={12} aria-hidden />
                     </button>
                   </li>
                 ))}

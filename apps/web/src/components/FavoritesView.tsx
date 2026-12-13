@@ -1,7 +1,8 @@
-import { craftSignatureMixSet, type Track } from '@auramix/shared';
+import { craftSignatureMixSet, normalizeMusicText, type Track } from '@auramix/shared';
 import {
   ArrowDownToLine,
   Download,
+  FastForward,
   Heart,
   ListPlus,
   Play,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   Volume2,
   Wand2,
+  X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,6 +28,7 @@ export const FavoritesView: React.FC<{
     currentTrackId,
     isPlaying,
     playTrack,
+    playTrackNext,
     enqueueTrack,
     toggleFavorite,
     downloadTrackToComputer,
@@ -39,6 +42,7 @@ export const FavoritesView: React.FC<{
       currentTrackId: s.currentTrack?.id ?? null,
       isPlaying: s.isPlaying,
       playTrack: s.playTrack,
+      playTrackNext: s.playTrackNext,
       enqueueTrack: s.enqueueTrack,
       toggleFavorite: s.toggleFavorite,
       downloadTrackToComputer: s.downloadTrackToComputer,
@@ -53,14 +57,15 @@ export const FavoritesView: React.FC<{
   const [creatingMix, setCreatingMix] = useState(false);
 
   const filtered = useMemo(() => {
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return favorites;
-    return favorites.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q) ||
-        t.album.toLowerCase().includes(q)
-    );
+    const raw = filterQuery.trim();
+    if (!raw) return favorites;
+    const qLower = raw.toLowerCase();
+    const qFolded = normalizeMusicText(raw);
+    return favorites.filter((t) => {
+      const hay = `${t.title} ${t.artist} ${t.album} ${t.camelotKey} ${Math.round(t.bpm || 0)}`;
+      if (hay.toLowerCase().includes(qLower)) return true;
+      return Boolean(qFolded && normalizeMusicText(hay).includes(qFolded));
+    });
   }, [favorites, filterQuery]);
 
   const totalSec = useMemo(
@@ -170,23 +175,39 @@ export const FavoritesView: React.FC<{
       {favorites.length > 0 && (
         <div className="mt-4 flex items-center justify-between gap-3">
           <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder={tx(
                 language,
-                'Lọc nhanh trong danh sách Yêu thích...',
-                'Filter your Favorite songs...'
+                'Lọc nhanh (tên, ca sĩ, tông 8A — gõ không dấu được)…',
+                'Filter Favorites (title, artist, Camelot key)…'
               )}
-              className="w-full h-8 pl-8.5 pr-3 rounded-xl bg-[#17171D] border border-white/[0.07] focus:border-white/20 text-xs text-white placeholder-zinc-500 outline-none"
+              className="w-full h-8 pl-8.5 pr-7 rounded-xl bg-[#17171D] border border-white/[0.07] focus:border-white/20 text-xs text-white placeholder-zinc-500 outline-none"
             />
+            {filterQuery && (
+              <button
+                type="button"
+                onClick={() => setFilterQuery('')}
+                aria-label={tx(language, 'Xóa bộ lọc', 'Clear filter')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <span className="hidden sm:inline text-[11px] font-mono-dsp text-zinc-500">
-            {tx(language, 'Phím tắt: Ấn ', 'Shortcut: Press ')}
-            <strong className="text-zinc-300">L</strong>
-            {tx(language, ' để thả tim bài đang phát', ' to like the playing track')}
+            {filterQuery.trim()
+              ? `${filtered.length} / ${favorites.length}`
+              : (
+                <>
+                  {tx(language, 'Phím tắt: Ấn ', 'Shortcut: Press ')}
+                  <strong className="text-zinc-300">L</strong>
+                  {tx(language, ' để thả tim bài đang phát', ' to like the playing track')}
+                </>
+              )}
           </span>
         </div>
       )}
@@ -207,6 +228,17 @@ export const FavoritesView: React.FC<{
               'Tap the heart ♥ icon on the player bar, on any track row, or press L while listening to save songs you love.'
             )}
           </p>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="py-16 text-center space-y-2 text-xs text-zinc-400">
+          <p>{tx(language, `Không có bài Yêu thích nào khớp với “${filterQuery.trim()}”.`, `No favorite songs matching “${filterQuery.trim()}”.`)}</p>
+          <button
+            type="button"
+            onClick={() => setFilterQuery('')}
+            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold"
+          >
+            {tx(language, 'Xóa bộ lọc', 'Clear filter')}
+          </button>
         </div>
       ) : (
         <div className="mt-4 space-y-1">
@@ -272,8 +304,16 @@ export const FavoritesView: React.FC<{
                   </button>
                   <button
                     type="button"
+                    onClick={() => playTrackNext(track)}
+                    title={tx(language, 'Phát tiếp theo', 'Play Next')}
+                    className="hidden sm:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white transition"
+                  >
+                    <FastForward className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => enqueueTrack(track)}
-                    title={tx(language, 'Thêm vào hàng chờ', 'Add to Queue')}
+                    title={tx(language, 'Thêm vào cuối hàng chờ', 'Add to Queue')}
                     className="hidden sm:inline-flex p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white transition"
                   >
                     <ListPlus className="w-4 h-4" />

@@ -1,5 +1,5 @@
 import type { Track } from '@auramix/shared';
-import { ArrowDownToLine, ArrowUpDown, Download, Ellipsis, FolderPlus, Heart, ListPlus, Play } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpDown, Download, Ellipsis, FastForward, FolderPlus, Heart, ListPlus, Play } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuraStore } from '../store/useAuraStore';
@@ -81,9 +81,10 @@ export function SearchTrackList({ tracks, limit, onSaveTrackOffline, renderTrack
   function renderMenu({ track }: TrackMenu) {
     const favorite = favoriteKeys.has(track.id) || favoriteKeys.has(track.streamId);
     const actions = [
+      { icon: FastForward, label: t('Phát tiếp theo', 'Play next'), run: () => useAuraStore.getState().playTrackNext(track) },
+      { icon: ListPlus, label: t('Thêm vào cuối hàng chờ', 'Add to queue'), run: () => useAuraStore.getState().enqueueTrack(track) },
       { icon: Heart, label: favorite ? t('Bỏ yêu thích', 'Remove from favorites') : t('Thêm vào yêu thích', 'Add to favorites'),
         run: () => void useAuraStore.getState().toggleFavorite(track) },
-      { icon: ListPlus, label: t('Thêm vào hàng chờ', 'Add to queue'), run: () => useAuraStore.getState().enqueueTrack(track) },
       { icon: FolderPlus, label: t('Lưu vào playlist', 'Save to playlist'), run: () => useAuraStore.getState().setSavePlaylistTrack(track) },
       { icon: Download, label: t('Lưu kho ngoại tuyến', 'Save to offline vault'), run: () => onSaveTrackOffline(track) },
       { icon: ArrowDownToLine, label: t('Tải tệp nhạc về máy', 'Download audio'), run: () => void useAuraStore.getState().downloadTrackToComputer(track) },

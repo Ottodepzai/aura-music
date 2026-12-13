@@ -2,7 +2,7 @@ import { normalizeMusicText, type HotMusicTrack, type MusicReleasePeriod, type M
 import { Disc3, ExternalLink, Flame, Play, Radio, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
-import { findHistoryTrack } from '../utils/historyTracks';
+import { buildKnownTrackMap, findHistoryTrack } from '../utils/historyTracks';
 import { tx } from '../utils/i18n';
 import { musicAgeLabel } from '../utils/musicDates';
 import { fetchRelatedTracks, hasYouTubeStream, youtubeWideCover } from '../utils/relatedTracks';
@@ -87,8 +87,8 @@ export function HomeMediaShelves() {
     };
   }, [region, period]);
 
-  const knownTracks = useMemo(() => new Map(playlists.flatMap((playlist) =>
-    playlist.tracks.map((track) => [track.id, track] as const))), [playlists]);
+  const favorites = useAuraStore((s) => s.favorites);
+  const knownTracks = useMemo(() => buildKnownTrackMap(playlists, favorites), [playlists, favorites]);
   const recent = useMemo(() => history.filter((entry, index) =>
     history.findIndex((other) => other.trackId === entry.trackId) === index).slice(0, 16), [history]);
   const played = useMemo(() => ({
