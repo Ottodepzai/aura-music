@@ -401,13 +401,35 @@ export function createPresetTransition(
 
 /**
  * Nearest-neighbor + 2-opt Camelot/BPM path solver.
+ * When `anchorTrack` is provided (e.g. sorting the live queue behind the currently playing track),
+ * the path optimizes harmonic & BPM continuity starting directly from `anchorTrack`.
  */
-export function smartDjSortTracks(tracks: Track[]): Track[] {
-  if (tracks.length <= 2) return [...tracks];
+export function smartDjSortTracks(tracks: Track[], anchorTrack?: Track | null): Track[] {
+  if (tracks.length === 0) return [];
+  if (tracks.length === 1) return [...tracks];
+  if (!anchorTrack && tracks.length <= 2) return [...tracks];
 
   const pool = [...tracks].sort((a, b) => a.bpm - b.bpm);
-  const startTrack = pool[0]!;
-  const remaining = new Set(pool.slice(1));
+  let startTrack: Track;
+  let remaining: Set<Track>;
+
+  if (anchorTrack) {
+    let bestFirst = pool[0]!;
+    let bestFirstCost = Number.POSITIVE_INFINITY;
+    for (const candidate of pool) {
+      const c = transitionCost(anchorTrack, candidate);
+      if (c < bestFirstCost) {
+        bestFirstCost = c;
+        bestFirst = candidate;
+      }
+    }
+    startTrack = bestFirst;
+    remaining = new Set(pool.filter((t) => t !== bestFirst));
+  } else {
+    startTrack = pool[0]!;
+    remaining = new Set(pool.slice(1));
+  }
+
   const route: Track[] = [startTrack];
 
   while (remaining.size > 0) {
@@ -430,7 +452,7 @@ export function smartDjSortTracks(tracks: Track[]): Track[] {
   }
 
   const pathCost = (arr: Track[]): number => {
-    let sum = 0;
+    let sum = anchorTrack && arr[0] ? transitionCost(anchorTrack, arr[0]) : 0;
     for (let i = 0; i < arr.length - 1; i++) {
       sum += transitionCost(arr[i]!, arr[i + 1]!);
     }
@@ -439,11 +461,13 @@ export function smartDjSortTracks(tracks: Track[]): Track[] {
 
   let improved = true;
   let guard = 0;
+  const startSwapIdx = anchorTrack ? 0 : 1;
   while (improved && guard < 40) {
     improved = false;
     guard++;
-    for (let i = 1; i < route.length - 2; i++) {
-      for (let k = i + 1; k < route.length - 1; k++) {
+    for (let i = startSwapIdx; i < route.length - 1; i++) {
+      for (let k = i + 1; k < route.length; k++) {
+        if (!anchorTrack && k >= route.length - 1) continue;
         const candidate = [
           ...route.slice(0, i),
           ...route.slice(i, k + 1).reverse(),

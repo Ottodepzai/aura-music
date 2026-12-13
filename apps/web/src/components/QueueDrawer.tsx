@@ -1,16 +1,37 @@
 import type { Track } from '@auramix/shared';
-import { History, ListMusic, Play, Radio, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  FastForward,
+  FolderPlus,
+  History,
+  ListMusic,
+  Play,
+  Radio,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuraStore } from '../store/useAuraStore';
-import { SaveTrackButton } from './SaveTrackToPlaylist';
+import { buildKnownTrackMap, findHistoryTrack } from '../utils/historyTracks';
 import { tx } from '../utils/i18n';
 import { CamelotPill, formatDuration } from './CamelotPill';
+import { SaveTrackButton } from './SaveTrackToPlaylist';
 
 export const QueueDrawer: React.FC = () => {
   const {
+    playlists,
+    favorites,
     currentTrack,
     queue,
     playTrack,
+    playTrackNext,
+    moveQueueTrack,
+    clearQueue,
+    sortQueueHarmonically,
+    saveQueueAsPlaylist,
     removeQueueIndex,
     closeRightPanel,
     vibeRadioEnabled,
@@ -23,12 +44,28 @@ export const QueueDrawer: React.FC = () => {
   } = useAuraStore();
 
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
+  const [savingPlaylist, setSavingPlaylist] = useState(false);
+
+  const knownTracks = useMemo(
+    () => buildKnownTrackMap(playlists, favorites, [currentTrack, ...queue]),
+    [playlists, favorites, currentTrack, queue]
+  );
 
   useEffect(() => {
     if (tab === 'history') {
       void fetchRecentHistory();
     }
   }, [tab, fetchRecentHistory]);
+
+  const handleSaveAsPlaylist = async () => {
+    if (savingPlaylist) return;
+    setSavingPlaylist(true);
+    try {
+      await saveQueueAsPlaylist();
+    } finally {
+      setSavingPlaylist(false);
+    }
+  };
 
   return (
     <aside className="h-full aura-glass rounded-2xl flex flex-col overflow-hidden select-none">
@@ -60,6 +97,7 @@ export const QueueDrawer: React.FC = () => {
 
         <button
           onClick={closeRightPanel}
+          aria-label={tx(language, 'Đóng hàng chờ', 'Close queue')}
           className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white"
         >
           <X className="w-4 h-4" />
@@ -86,7 +124,7 @@ export const QueueDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => void topUpAutoRadioIfNeeded()}
-              title="Nạp thêm bài Auto-Radio ngay"
+              title={tx(language, 'Nạp thêm bài Auto-Radio ngay', 'Top up Auto-Radio now')}
               className="p-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-[var(--aura-accent)] transition"
             >
               <RefreshCw className="w-3 h-3" />
@@ -95,6 +133,8 @@ export const QueueDrawer: React.FC = () => {
           <button
             type="button"
             onClick={() => setVibeRadioEnabled(!vibeRadioEnabled)}
+            aria-pressed={vibeRadioEnabled}
+            aria-label={tx(language, 'Bật/tắt Auto-Radio vô tận', 'Toggle Endless Auto-Radio')}
             className={`w-10 h-5.5 rounded-full transition relative ${
               vibeRadioEnabled ? 'bg-white' : 'bg-zinc-700'
             }`}
@@ -125,7 +165,9 @@ export const QueueDrawer: React.FC = () => {
                   <div className="text-xs font-bold text-[var(--aura-accent)] truncate">
                     {currentTrack.title}
                   </div>
-                  <div className="text-[11px] text-zinc-400 truncate">{currentTrack.artist}</div>
+                  <div className="text-[11px] text-zinc-400 truncate">
+                    {currentTrack.artist} • {Math.round(currentTrack.bpm || 120)} BPM
+                  </div>
                 </div>
                 <CamelotPill camelotKey={currentTrack.camelotKey} compact />
               </div>
@@ -133,16 +175,69 @@ export const QueueDrawer: React.FC = () => {
           )}
 
           <div>
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400 px-1 mb-1.5 flex items-center justify-between">
-              <span>
-                {tx(language, 'Sắp tới trong bản Mix', 'Next in Mix')} ({queue.length})
-              </span>
-              {vibeRadioEnabled && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-[var(--aura-accent)]">
-                  <Sparkles className="w-2.5 h-2.5" /> {tx(language, 'Đang bật Radio', 'Auto-Radio Active')}
+            <div className="px-1 mb-2 space-y-2">
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400 flex items-center justify-between gap-2">
+                <span>
+                  {tx(language, 'Sắp tới trong bản Mix', 'Next in Mix')} ({queue.length})
                 </span>
+                {vibeRadioEnabled && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-[var(--aura-accent)]">
+                    <Sparkles className="w-2.5 h-2.5" /> {tx(language, 'Đang bật Radio', 'Auto-Radio Active')}
+                  </span>
+                )}
+              </div>
+
+              {(queue.length > 0 || currentTrack) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {queue.length >= 2 && (
+                    <button
+                      type="button"
+                      data-testid="queue-harmonic-sort-btn"
+                      onClick={sortQueueHarmonically}
+                      title={tx(
+                        language,
+                        'Sắp xếp các bài sắp phát theo BPM & vòng tròn Camelot nối tiếp bài đang phát',
+                        'Sort upcoming queue by BPM & Camelot anchored to the playing track'
+                      )}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition"
+                    >
+                      <Wand2 className="w-3 h-3 text-[var(--aura-accent)]" />
+                      <span>{tx(language, 'Xếp hài hòa', 'Harmonic Sort')}</span>
+                    </button>
+                  )}
+                  {(queue.length > 0 || currentTrack) && (
+                    <button
+                      type="button"
+                      data-testid="queue-save-playlist-btn"
+                      disabled={savingPlaylist}
+                      onClick={() => void handleSaveAsPlaylist()}
+                      title={tx(
+                        language,
+                        'Lưu bài đang phát và toàn bộ hàng chờ thành một Playlist Mix mới',
+                        'Save playing track and queue as a new Mix Playlist'
+                      )}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[11px] font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1 transition disabled:opacity-50"
+                    >
+                      <FolderPlus className="w-3 h-3 text-teal-300" />
+                      <span>{tx(language, 'Lưu Playlist', 'Save Playlist')}</span>
+                    </button>
+                  )}
+                  {queue.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="queue-clear-btn"
+                      onClick={clearQueue}
+                      title={tx(language, 'Xóa toàn bộ bài trong hàng chờ', 'Clear all queued tracks')}
+                      className="ml-auto px-2 py-1 rounded-lg hover:bg-rose-500/15 text-[11px] font-medium text-zinc-400 hover:text-rose-300 inline-flex items-center gap-1 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{tx(language, 'Xóa hết', 'Clear')}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
+
             {queue.length === 0 ? (
               <div className="text-xs text-zinc-500 px-2 py-8 text-center space-y-2">
                 <p>{tx(language, 'Hàng chờ đang trống.', 'Your queue is currently empty.')}</p>
@@ -164,9 +259,10 @@ export const QueueDrawer: React.FC = () => {
                 {queue.map((track, idx) => (
                   <div
                     key={`${track.id}-${idx}`}
-                    className="group p-2 rounded-xl hover:bg-white/[0.06] flex items-center gap-2.5 transition"
+                    className="group p-2 rounded-xl hover:bg-white/[0.06] flex items-center gap-2 transition"
                   >
                     <button
+                      type="button"
                       onClick={() => playTrack(track, queue.slice(idx + 1))}
                       className="relative w-9 h-9 rounded-lg overflow-hidden bg-[#24242C] shrink-0"
                     >
@@ -186,17 +282,44 @@ export const QueueDrawer: React.FC = () => {
                       </div>
                     </div>
                     <CamelotPill camelotKey={track.camelotKey} compact />
-                    <span className="text-[11px] font-mono-dsp text-zinc-500">
+                    <span className="text-[11px] font-mono-dsp text-zinc-500 hidden sm:inline">
                       {formatDuration(track.duration)}
                     </span>
-                    <SaveTrackButton track={track} />
-                    <button
-                      onClick={() => removeQueueIndex(idx)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-400"
-                      title="Remove"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 shrink-0 transition">
+                      {queue.length > 1 && (
+                        <div className="flex flex-col">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveQueueTrack(idx, idx - 1)}
+                            title={tx(language, 'Đưa lên trên', 'Move up')}
+                            aria-label={tx(language, `Đưa ${track.title} lên trên`, `Move ${track.title} up`)}
+                            className="p-0.5 text-zinc-400 hover:text-white disabled:opacity-20"
+                          >
+                            <ChevronDown className="w-3 h-3 rotate-180" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === queue.length - 1}
+                            onClick={() => moveQueueTrack(idx, idx + 1)}
+                            title={tx(language, 'Đưa xuống dưới', 'Move down')}
+                            aria-label={tx(language, `Đưa ${track.title} xuống dưới`, `Move ${track.title} down`)}
+                            className="p-0.5 text-zinc-400 hover:text-white disabled:opacity-20"
+                          >
+                            <ChevronDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                      <SaveTrackButton track={track} />
+                      <button
+                        type="button"
+                        onClick={() => removeQueueIndex(idx)}
+                        className="p-1 text-zinc-400 hover:text-rose-400"
+                        title={tx(language, 'Xóa khỏi hàng chờ', 'Remove from queue')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -227,30 +350,18 @@ export const QueueDrawer: React.FC = () => {
           ) : (
             <div className="space-y-1">
               {recentHistory.map((item, idx) => {
-                const streamId = item.trackId.replace(/^(ytm:|yt:|sp:)/, '');
-                const reconstructed: Track = {
-                  id: item.trackId,
-                  streamId,
-                  source: item.trackId.startsWith('demo:') ? 'demo' : 'ytm',
-                  title: item.title,
-                  artist: item.artist,
-                  album: item.album,
-                  duration: Math.max(120, Math.round(item.secondsPlayed || 210)),
-                  coverUrl: item.coverUrl,
-                  bpm: item.bpm || 120,
-                  camelotKey: item.camelotKey || '8A',
-                  addedAt: item.playedAt,
-                };
+                const resolved: Track | undefined = findHistoryTrack(item, knownTracks);
+                if (!resolved) return null;
                 return (
                   <div
                     key={`${item.id ?? idx}-${item.playedAt}`}
-                    onClick={() => playTrack(reconstructed)}
+                    onClick={() => playTrack(resolved)}
                     className="group p-2 rounded-xl hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition"
                   >
                     <div className="relative w-9 h-9 rounded-lg overflow-hidden bg-[#24242C] shrink-0">
                       <img
-                        src={item.coverUrl}
-                        alt={item.title}
+                        src={resolved.coverUrl || item.coverUrl}
+                        alt={resolved.title}
                         className="w-full h-full object-cover"
                       />
                       <span className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center">
@@ -258,10 +369,21 @@ export const QueueDrawer: React.FC = () => {
                       </span>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-white truncate">{item.title}</div>
-                      <div className="text-[10.5px] text-zinc-400 truncate">{item.artist}</div>
+                      <div className="text-xs font-medium text-white truncate">{resolved.title}</div>
+                      <div className="text-[10.5px] text-zinc-400 truncate">{resolved.artist}</div>
                     </div>
-                    <CamelotPill camelotKey={item.camelotKey} compact />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTrackNext(resolved);
+                      }}
+                      title={tx(language, 'Phát tiếp theo', 'Play next')}
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white transition"
+                    >
+                      <FastForward className="w-3.5 h-3.5" />
+                    </button>
+                    <CamelotPill camelotKey={resolved.camelotKey} compact />
                   </div>
                 );
               })}

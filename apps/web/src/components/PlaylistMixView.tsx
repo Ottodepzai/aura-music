@@ -3,6 +3,7 @@ import {
   createPresetTransition,
   DJ_SET_ARCS,
   getHarmonicCompatibility,
+  normalizeMusicText,
   type AlchemyRecipe,
   type DjSetArcId,
   type Track,
@@ -27,6 +28,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
@@ -35,7 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { useAuraStore } from '../store/useAuraStore';
@@ -182,6 +184,7 @@ export const PlaylistMixView: React.FC<{
     shuffle,
     toggleShuffle,
     playTrack,
+    playTrackNext,
     togglePlayPause,
     jumpToTransitionPreview,
     togglePlaylistMixMode,
@@ -216,6 +219,7 @@ export const PlaylistMixView: React.FC<{
       shuffle: s.shuffle,
       toggleShuffle: s.toggleShuffle,
       playTrack: s.playTrack,
+      playTrackNext: s.playTrackNext,
       togglePlayPause: s.togglePlayPause,
       jumpToTransitionPreview: s.jumpToTransitionPreview,
       togglePlaylistMixMode: s.togglePlaylistMixMode,
@@ -243,6 +247,7 @@ export const PlaylistMixView: React.FC<{
   const [craftMenuOpen, setCraftMenuOpen] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
+  const [playlistFilter, setPlaylistFilter] = useState('');
   const craftMenuRef = useRef<HTMLDivElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -252,6 +257,34 @@ export const PlaylistMixView: React.FC<{
     setIsRenaming(false);
     setDraftName(playlist?.name ?? '');
   }, [playlist?.id, playlist?.name]);
+
+  useEffect(() => {
+    setPlaylistFilter('');
+  }, [playlist?.id]);
+
+  const indexedRows = useMemo(() => {
+    if (!playlist) return [];
+    const seenCounts = new Map<string, number>();
+    return playlist.tracks.map((track, idx) => {
+      const occurrence = seenCounts.get(track.id) ?? 0;
+      seenCounts.set(track.id, occurrence + 1);
+      const uniqueRowKey = occurrence === 0 ? track.id : `${track.id}__dup${occurrence}`;
+      return { track, idx, uniqueRowKey };
+    });
+  }, [playlist]);
+
+  const isFiltering = playlistFilter.trim().length > 0;
+  const visibleRows = useMemo(() => {
+    const raw = playlistFilter.trim();
+    if (!raw) return indexedRows;
+    const qLower = raw.toLowerCase();
+    const qFolded = normalizeMusicText(raw);
+    return indexedRows.filter(({ track }) => {
+      const hay = `${track.title} ${track.artist} ${track.album} ${track.camelotKey} ${Math.round(track.bpm || 0)}`;
+      if (hay.toLowerCase().includes(qLower)) return true;
+      return Boolean(qFolded && normalizeMusicText(hay).includes(qFolded));
+    });
+  }, [indexedRows, playlistFilter]);
 
   useEffect(() => {
     if (!craftMenuOpen) return;
@@ -656,6 +689,45 @@ export const PlaylistMixView: React.FC<{
 
       {/* Mix Table (Zero-Overflow Responsive Grid; adapts cleanly when Right Panel drawer is open!) */}
       <div className="px-2.5 sm:px-5 pb-44 md:pb-32 min-w-0">
+        {playlist.tracks.length > 0 && (
+          <div className="pt-3 pb-1.5 px-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                data-testid="playlist-track-filter-input"
+                value={playlistFilter}
+                onChange={(e) => setPlaylistFilter(e.target.value)}
+                placeholder={tx(
+                  language,
+                  'Lọc bài trong playlist (tên, ca sĩ, album, tông 8A…)',
+                  'Filter playlist tracks (title, artist, album, Camelot key…)'
+                )}
+                className="w-full h-8 pl-8.5 pr-7 rounded-xl bg-white/[0.04] hover:bg-white/[0.06] focus:bg-[#17171E] border border-white/[0.08] focus:border-[var(--aura-accent)]/50 text-xs text-white placeholder-zinc-500 outline-none transition"
+              />
+              {isFiltering && (
+                <button
+                  type="button"
+                  onClick={() => setPlaylistFilter('')}
+                  aria-label={tx(language, 'Xóa bộ lọc playlist', 'Clear playlist filter')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {isFiltering && (
+              <span className="text-[11px] font-mono-dsp text-zinc-400 px-1">
+                {tx(
+                  language,
+                  `${visibleRows.length} / ${playlist.tracks.length} bài khớp`,
+                  `${visibleRows.length} / ${playlist.tracks.length} matching`
+                )}
+              </span>
+            )}
+          </div>
+        )}
+
         <div
           className={`grid ${
             rightPanel !== 'none'
@@ -689,17 +761,26 @@ export const PlaylistMixView: React.FC<{
               )}
             </p>
           </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="py-14 text-center space-y-2.5 text-xs text-zinc-400">
+            <p>
+              {tx(
+                language,
+                `Không có bài hát nào trong playlist khớp với “${playlistFilter.trim()}”.`,
+                `No tracks in this playlist match “${playlistFilter.trim()}”.`
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => setPlaylistFilter('')}
+              className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold transition"
+            >
+              {tx(language, 'Xóa bộ lọc', 'Clear filter')}
+            </button>
+          </div>
         ) : (
           <div key={playlist.id} className="mt-1.5">
-            {(() => {
-              const seenCounts = new Map<string, number>();
-              return playlist.tracks.map((track, idx) => {
-                const occurrence = seenCounts.get(track.id) ?? 0;
-                seenCounts.set(track.id, occurrence + 1);
-                const uniqueRowKey = occurrence === 0 ? track.id : `${track.id}__dup${occurrence}`;
-                return { track, idx, uniqueRowKey };
-              });
-            })().map(({ track, idx, uniqueRowKey }) => {
+            {visibleRows.map(({ track, idx, uniqueRowKey }) => {
               const isActive = currentTrack?.id === track.id;
               const isMixingIn = isTransitioning && incomingTrack?.id === track.id;
               const liveHarm =
@@ -707,7 +788,7 @@ export const PlaylistMixView: React.FC<{
                   ? getHarmonicCompatibility(currentTrack.camelotKey, track.camelotKey)
                   : null;
               const isOffline = offlineTrackIds.has(track.id) || track.source === 'local';
-              const nextTrack = playlist.tracks[idx + 1];
+              const nextTrack = !isFiltering ? playlist.tracks[idx + 1] : undefined;
               const pairId = nextTrack ? `${track.id}->${nextTrack.id}` : null;
               const harmonic = nextTrack
                 ? getHarmonicCompatibility(track.camelotKey, nextTrack.camelotKey)
@@ -923,6 +1004,17 @@ export const PlaylistMixView: React.FC<{
                         />
                       </button>
                       <div className="hidden sm:group-hover:flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playTrackNext(track);
+                          }}
+                          title={tx(language, 'Phát tiếp theo', 'Play Next')}
+                          className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white"
+                        >
+                          <FastForward className="w-3.5 h-3.5" />
+                        </button>
                         {track.source !== 'local' && (
                           <>
                             <button

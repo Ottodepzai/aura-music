@@ -317,6 +317,8 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     return () => { cancelled = true; };
   }, [currentTrack?.id, currentTrack?.coverUrl]);
 
+  const [translatedForKey, setTranslatedForKey] = useState<string | null>(null);
+
   useEffect(() => {
     if (!lyricsOpen || !currentTrack) return;
     const track = currentTrack;
@@ -324,8 +326,12 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     setActiveLineIdx(-1);
     setSelectedLineIndices(new Set());
     setLyrics(null);
-    const offset = Number(profileStorage.getItem(`auramix.lyricsOffset.${lyricsId}`));
-    setLyricsOffsetSec(Number.isFinite(offset) ? offset : 0);
+    setTranslatedForKey(null);
+    const rawOffset = profileStorage.getItem(`auramix.lyricsOffset.${lyricsId}`);
+    const parsedOffset = rawOffset !== null ? Number(rawOffset) : 0;
+    useAuraStore.setState({
+      lyricsOffsetSec: Number.isFinite(parsedOffset) ? Math.max(-5, Math.min(5, Math.round(parsedOffset * 4) / 4)) : 0,
+    });
     const loadLyrics = async () => {
       try {
         const query = new URLSearchParams({
@@ -347,9 +353,10 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
 
     void loadLyrics();
     return () => controller.abort();
-  }, [lyricsOpen, lyricsId, currentTrack?.title, currentTrack?.duration, reloadLyrics, setLyricsOffsetSec]);
+  }, [lyricsOpen, lyricsId, currentTrack?.title, currentTrack?.duration, reloadLyrics]);
 
-  // Auto-translate foreign lyrics into chosen target language (VI / EN) when dual-language mode is active
+  // Auto-translate foreign lyrics into chosen target language when dual-language mode is active
+  // (and re-translate cleanly whenever the user switches lyricsTranslateLang!)
   useEffect(() => {
     if (
       !lyricsOpen ||
@@ -360,23 +367,30 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     ) {
       return;
     }
-    const alreadyTranslated = lyrics.lines.some((l) => Boolean(l.translation));
-    if (alreadyTranslated) return;
+    const expectedKey = `${lyrics.trackId}:${lyricsTranslateLang}`;
+    if (translatedForKey === expectedKey) {
+      return;
+    }
 
     let cancelled = false;
     setTranslatingLyrics(true);
+    const cleanPayload: LyricsPayload = {
+      ...lyrics,
+      lines: lyrics.lines.map(({ translation: _prevTranslation, ...rest }) => rest),
+    };
     void fetch('/api/lyrics/translate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         trackId: lyrics.trackId,
         targetLang: lyricsTranslateLang,
-        payload: lyrics,
+        payload: cleanPayload,
       }),
     })
       .then((r) => (r.ok ? (r.json() as Promise<LyricsPayload>) : null))
       .then((enriched) => {
         if (!cancelled && enriched?.lines?.length) {
+          setTranslatedForKey(expectedKey);
           setLyrics(enriched);
         }
       })
@@ -388,7 +402,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     return () => {
       cancelled = true;
     };
-  }, [lyricsOpen, showDualLangLyrics, lyrics?.trackId, lyrics?.customLrc, lyricsTranslateLang]);
+  }, [lyricsOpen, showDualLangLyrics, lyrics, lyricsTranslateLang, translatedForKey]);
 
   const targetOutgoing = outgoingTrack ?? currentTrack;
   const targetIncoming = incomingTrack ?? queue[0] ?? null;

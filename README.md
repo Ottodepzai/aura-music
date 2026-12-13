@@ -71,7 +71,7 @@
 ### Phối nhạc & Hiệu ứng âm thanh
 
 - **Bàn mix hai deck:** Chuyển bài tự nhiên hoặc chủ động nghe trước đoạn chuyển trong **Transition Studio**.
-- **Phối nhạc hài hòa:** Hỗ trợ sắp xếp playlist dựa trên **BPM** và **vòng tròn tông Camelot**.
+- **Phối nhạc hài hòa & Hàng chờ thông minh (từ v1.1.9):** Hỗ trợ sắp xếp playlist và **Xếp hài hòa** trực tiếp hàng chờ dựa trên **BPM** & **vòng tròn tông Camelot**, chọn **Phát tiếp theo**, đổi thứ tự bài sắp phát, **lọc nhanh không dấu** ngay trong playlist hoặc **Lưu hàng chờ thành Playlist** mới.
 - **Bộ xử lý Web Audio:** Tùy biến màu âm trực tiếp với 4 không gian vang (**Room**, **Hall**, **Plate**, **Cathedral**) và thanh trộn **Mix**.
 
 ### Khám phá nhạc thịnh hành
@@ -89,13 +89,14 @@
 
 ### Tìm nhạc, Tạo Radio & Chỉnh lời
 
+- **Bảng lệnh nhanh `Ctrl + K` song ngữ:** Tìm lệnh Tiếng Việt *(có dấu hoặc không dấu)* và Tiếng Anh, chuyển nhanh tới playlist, bật/tắt hiệu ứng âm thanh hoặc nhảy thẳng sang tìm bài theo lời.
 - **Tìm theo lời bài hát:** Trong **Tìm kiếm**, chọn **Theo lời bài hát** và nhập một đoạn bạn nhớ. AuraMix tô sáng phần lời khớp, hỗ trợ tiếng Việt có dấu hoặc không dấu. Dùng **Theo tên bài** để tìm theo tên, nghệ sĩ hoặc liên kết.
 - **Tìm kiếm tức thì (từ v1.1.0):** Gợi ý bài hát ngay khi bạn gõ. Dùng **`↑` / `↓`** + **`Enter`** để phát ngay bài gợi ý, hoặc nhấn **`Enter`** khi chưa chọn để xem đầy đủ kết quả và bài liên quan.
-- **Menu thao tác nhanh:** Tại trang tìm kiếm, **nhấp chuột phải** hoặc bấm **`⋯`** để mở các tùy chọn: **Gợi ý nhạc TikTok** *(phát từ YouTube)*, **Tìm trên TikTok** *(mở đúng từ khóa trên TikTok)*, hoặc **Lưu vào playlist** *(tự cảnh báo nếu bài đã tồn tại trong playlist)*.
+- **Menu thao tác nhanh:** Tại trang tìm kiếm, **nhấp chuột phải** hoặc bấm **`⋯`** để mở các tùy chọn: **Phát tiếp theo**, **Thêm vào cuối hàng chờ**, **Lưu vào playlist** *(tự cảnh báo nếu bài đã tồn tại trong playlist)* hoặc **Đổi nguồn âm thanh**.
 - **Tạo Radio tùy chỉnh:** Nhận tối đa **6** hạt giống *(bài hát, nghệ sĩ hoặc thể loại)* — nghe ngay, thêm từng bài vào hàng chờ hoặc lưu thành playlist để phối sau.
 - **Trình canh nhịp & Chỉnh lời:** Vào **Sân khấu → Lời Nhạc Full → Chỉnh lời**.
-  - Hỗ trợ dán lời, nhập tệp `.lrc`, hoặc nghe nhạc và nhấn **`Ctrl + Enter`** ở đầu mỗi câu để đồng bộ nhịp.
-  - Tinh chỉnh độ lệch riêng cho từng bản thu bằng hai nút **`−0.25s`** và **`+0.25s`**.
+  - Hỗ trợ dán lời, nhập/xuất tệp `.lrc` *(hỗ trợ cả mốc `.`, `,` và `:`)*, hoặc nghe nhạc và nhấn **`Ctrl + Enter`** ở đầu mỗi câu để đồng bộ nhịp.
+  - Dịch đồng loạt toàn bộ mốc thời gian bằng **`−0.5s` / `+0.5s`**, hoặc tinh chỉnh độ lệch riêng cho từng bản thu bằng hai nút **`−0.25s`** và **`+0.25s`**.
   - Khi nguồn chỉ có văn bản thuần, AuraMix tự chuyển sang chế độ hiển thị lời để đọc.
 
 ### Tài khoản, Ngoại tuyến & Cập nhật

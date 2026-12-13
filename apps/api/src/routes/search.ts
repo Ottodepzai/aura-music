@@ -9,7 +9,7 @@ import { searchStandardYouTube, searchYouTubeMusic } from '../services/youtube.j
 export const searchRoutes = new Hono();
 
 searchRoutes.get('/lyrics', async (c) => {
-  const query = (c.req.query('q') ?? '').trim();
+  const query = (c.req.query('q') ?? '').trim().normalize('NFC');
   if (!isLyricsSearchQuery(query)) return c.json({ error: 'invalid_lyrics_query' }, 400);
   return c.json({ query, matches: await searchLyrics(query, c.req.raw.signal) });
 });

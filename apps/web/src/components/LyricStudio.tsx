@@ -1,5 +1,12 @@
-import { formatLrcTimestamp, parseSyncedLyrics, type LyricsPayload, type Track } from '@auramix/shared';
-import { Clock3, FileUp, Pause, Play, Save, X } from 'lucide-react';
+import {
+  formatLrcTimestamp,
+  isUnstampedLyricRow,
+  parseSyncedLyrics,
+  shiftLrcTimestamps,
+  type LyricsPayload,
+  type Track,
+} from '@auramix/shared';
+import { Clock3, FileDown, FileUp, Pause, Play, Save, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { useAuraStore } from '../store/useAuraStore';
@@ -24,7 +31,10 @@ export function LyricStudio({ track, lyrics, onClose, onSave }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const parsed = useMemo(() => parseSyncedLyrics(draft, len), [draft, len]);
-  const unstamped = draft.split(/\r?\n/).filter((row) => row.trim() && !/^\s*\[[^\]]+\]/.test(row)).length;
+  const unstamped = useMemo(
+    () => draft.split(/\r?\n/).filter((row) => isUnstampedLyricRow(row)).length,
+    [draft]
+  );
 
   function markLine() {
     const textarea = input.current;
@@ -38,8 +48,8 @@ export function LyricStudio({ track, lyrics, onClose, onSave }: {
     const end = draft.indexOf('\n', start);
     const row = draft.slice(start, end >= 0 ? end : draft.length);
     const stamp = formatLrcTimestamp(time);
-    const text = row.replace(/^\s*(?:\[\d{1,3}:[0-5]\d(?:\.\d{1,3})?\])+/, '')
-      .replace(/<\d{1,3}:[0-5]\d(?:\.\d{1,3})?>/g, '').trimStart();
+    const text = row.replace(/^\s*(?:\[\d{1,3}:[0-5]\d(?:[.,:]\d{1,3})?\])+/, '')
+      .replace(/<\d{1,3}:[0-5]\d(?:[.,:]\d{1,3})?>/g, '').trimStart();
     if (!text.trim()) return;
     const next = start + stamp.length + text.length + Number(end >= 0);
     setDraft(draft.slice(0, start) + stamp + text + (end >= 0 ? draft.slice(end) : ''));
@@ -48,6 +58,38 @@ export function LyricStudio({ track, lyrics, onClose, onSave }: {
       textarea.focus();
       textarea.setSelectionRange(next, next);
     });
+  }
+
+  function shiftAll(deltaSec: number) {
+    if (!parsed.lines.length) return;
+    setDraft((prev) => shiftLrcTimestamps(prev, deltaSec));
+    setError('');
+  }
+
+  function exportLrcFile() {
+    const content = draft.trim();
+    if (!content) return;
+    const header = /^\[(?:ti|ar):/im.test(content)
+      ? ''
+      : `[ti:${track.title}]\n[ar:${track.artist}]\n${track.album ? `[al:${track.album}]\n` : ''}[by:AuraMix Lyric Studio]\n\n`;
+    const safeName =
+      `${track.artist || 'AuraMix'} - ${track.title || 'Lyrics'}`
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 100) || 'AuraMix-Lyrics';
+    const blob = new Blob([header + content + '\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}.lrc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    useAuraStore.getState().showToast(
+      t(`✓ Đã xuất tệp "${safeName}.lrc"`, `✓ Exported "${safeName}.lrc"`)
+    );
   }
 
   async function update(reset = false) {
@@ -87,6 +129,17 @@ export function LyricStudio({ track, lyrics, onClose, onSave }: {
           </button>
           <button type="button" className={button} onClick={markLine} disabled={busy}><Clock3 size={15} /> {t('Đặt mốc dòng · Ctrl+Enter', 'Stamp line · Ctrl+Enter')}</button>
           <button type="button" className={button} onClick={() => fileInput.current?.click()} disabled={busy}><FileUp size={14} /> {t('Nhập LRC', 'Import LRC')}</button>
+          <button type="button" className={button} onClick={exportLrcFile} disabled={busy || !draft.trim()}><FileDown size={14} /> {t('Xuất .lrc', 'Export .lrc')}</button>
+          {parsed.lines.length > 0 && (
+            <div className="inline-flex items-center gap-1 ml-auto">
+              <button type="button" className="rounded-xl border border-white/15 px-2.5 py-2 text-xs font-mono-dsp hover:bg-white/10"
+                title={t('Lùi toàn bộ mốc thời gian 0.5 giây', 'Shift all timestamps earlier by 0.5s')}
+                onClick={() => shiftAll(-0.5)} disabled={busy}>−0.5s</button>
+              <button type="button" className="rounded-xl border border-white/15 px-2.5 py-2 text-xs font-mono-dsp hover:bg-white/10"
+                title={t('Tăng toàn bộ mốc thời gian 0.5 giây', 'Shift all timestamps later by 0.5s')}
+                onClick={() => shiftAll(0.5)} disabled={busy}>+0.5s</button>
+            </div>
+          )}
           <input ref={fileInput} type="file" accept=".lrc,.txt,text/plain" hidden onChange={async (event) => {
             const file = event.target.files?.[0];
             event.target.value = '';
@@ -110,12 +163,20 @@ export function LyricStudio({ track, lyrics, onClose, onSave }: {
             className="mt-2 block w-full resize-y rounded-xl border border-white/15 bg-[#0d0d12] p-3 font-mono text-sm text-white outline-none focus:border-amber-200/70" />
         </label>
         <p role="status" className="text-xs text-zinc-300">
-          {t(`${parsed.lines.length} dòng có mốc · ${unstamped} dòng chưa đặt mốc`, `${parsed.lines.length} synced · ${unstamped} unstamped`)}
+          {unstamped > 0 && parsed.lines.length > 0
+            ? t(
+                `${parsed.lines.length} dòng có mốc · ${unstamped} dòng chưa đặt mốc (vẫn lưu nháp được)`,
+                `${parsed.lines.length} synced · ${unstamped} unstamped (kept in saved draft)`
+              )
+            : t(
+                `${parsed.lines.length} dòng có mốc · ${unstamped} dòng chưa đặt mốc`,
+                `${parsed.lines.length} synced · ${unstamped} unstamped`
+              )}
         </p>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <footer className="flex flex-wrap justify-end gap-2">
           {lyrics?.customLrc && <button type="button" className={button} onClick={() => void update(true)} disabled={busy}>{t('Dùng lại lời gốc', 'Restore original')}</button>}
-          <button type="button" onClick={() => void update()} disabled={busy || !parsed.lines.length || unstamped > 0}
+          <button type="button" onClick={() => void update()} disabled={busy || !parsed.lines.length}
             className={button + ' bg-amber-200 font-bold text-black hover:bg-amber-100'}>
             <Save size={15} /> {t('Lưu lời đã đồng bộ', 'Save synced lyrics')}
           </button>

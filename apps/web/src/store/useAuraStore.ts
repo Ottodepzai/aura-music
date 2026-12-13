@@ -196,6 +196,11 @@ export interface AuraStoreState {
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
   enqueueTrack: (track: Track) => void;
+  playTrackNext: (track: Track) => void;
+  moveQueueTrack: (fromIdx: number, toIdx: number) => void;
+  clearQueue: () => void;
+  sortQueueHarmonically: () => void;
+  saveQueueAsPlaylist: (customName?: string) => Promise<Playlist | null>;
   removeQueueIndex: (idx: number) => void;
   setPlaybackTelemetry: (
     patch: Partial<
@@ -471,6 +476,16 @@ const initialVolume = ((): number => {
   const v = Number.parseFloat(profileStorage.getItem('auramix.volume') || '');
   return Number.isFinite(v) ? Math.max(0.05, Math.min(1, v)) : 0.85;
 })();
+
+export function readSavedLyricsOffset(track: Track | null | undefined): number {
+  if (typeof window === 'undefined' || !track) return 0;
+  const key = track.streamId || track.id;
+  if (!key) return 0;
+  const raw = profileStorage.getItem(`auramix.lyricsOffset.${key}`);
+  if (raw === null) return 0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.max(-5, Math.min(5, Math.round(num * 4) / 4)) : 0;
+}
 
 export const useAuraStore = create<AuraStoreState>((set, get) => ({
   playlists: [],
@@ -1182,7 +1197,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
         activePlaylistContextId: resolvedCtxId,
         playbackError: null,
         abLoop: null,
-        lyricsOffsetSec: 0,
+        lyricsOffsetSec: readSavedLyricsOffset(track),
         isTransitioning: true,
         transitionHeld: false,
         outgoingTrack: currentTrack,
@@ -1204,7 +1219,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       isBuffering: true,
       playbackError: null,
       abLoop: null,
-      lyricsOffsetSec: 0,
+      lyricsOffsetSec: readSavedLyricsOffset(track),
       currentTime: 0,
       duration: track.duration || 0,
       isTransitioning: false,
@@ -1331,7 +1346,159 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   enqueueTrack: (track) => {
     set((s) => ({ queue: [...s.queue, track] }));
-    get().showToast(`Queued "${track.title}"`);
+    get().showToast(
+      tx(
+        get().language,
+        `Đã thêm "${track.title}" vào cuối hàng chờ`,
+        `Queued "${track.title}"`
+      )
+    );
+  },
+
+  playTrackNext: (track) => {
+    const { currentTrack, language } = get();
+    if (!currentTrack) {
+      get().playTrack(track, [], null);
+      return;
+    }
+    set((s) => ({
+      queue: [
+        track,
+        ...s.queue.filter(
+          (item) => item.id !== track.id && (!track.streamId || item.streamId !== track.streamId)
+        ),
+      ],
+    }));
+    prefetchTrackStreams([track]);
+    get().showToast(
+      tx(
+        language,
+        `⏭ Sẽ phát tiếp theo: "${track.title}"`,
+        `⏭ Playing next: "${track.title}"`
+      )
+    );
+  },
+
+  moveQueueTrack: (fromIdx, toIdx) => {
+    set((s) => {
+      if (
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= s.queue.length ||
+        toIdx >= s.queue.length ||
+        fromIdx === toIdx
+      ) {
+        return {};
+      }
+      const nextQueue = [...s.queue];
+      const [moved] = nextQueue.splice(fromIdx, 1);
+      if (!moved) return {};
+      nextQueue.splice(toIdx, 0, moved);
+      if (toIdx === 0) prefetchTrackStreams([moved]);
+      return { queue: nextQueue };
+    });
+  },
+
+  clearQueue: () => {
+    const len = get().queue.length;
+    if (len === 0) return;
+    set({ queue: [] });
+    get().showToast(
+      tx(
+        get().language,
+        `Đã xóa ${len} bài khỏi hàng chờ`,
+        `Cleared ${len} track${len > 1 ? 's' : ''} from queue`
+      )
+    );
+  },
+
+  sortQueueHarmonically: () => {
+    const { queue, currentTrack, language } = get();
+    if (queue.length < 2) return;
+    const sorted = smartDjSortTracks(queue, currentTrack);
+    set({ queue: sorted });
+    prefetchTrackStreams(sorted.slice(0, 2));
+    get().showToast(
+      tx(
+        language,
+        '✨ Đã sắp xếp hàng chờ mượt mà theo BPM & vòng tròn Camelot',
+        '✨ Harmonically sorted queue by BPM & Camelot Wheel'
+      )
+    );
+  },
+
+  saveQueueAsPlaylist: async (customName) => {
+    const { currentTrack, queue, playlists, language } = get();
+    const combined = [...(currentTrack ? [currentTrack] : []), ...queue];
+    const uniqueTracks: Track[] = [];
+    const seen = new Set<string>();
+    for (const tr of combined) {
+      const key = tr.streamId || tr.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniqueTracks.push(tr);
+    }
+    if (uniqueTracks.length === 0) return null;
+
+    const plId = `pl-queue-${Date.now().toString(36)}`;
+    const dateStamp = new Date().toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US', {
+      day: '2-digit',
+      month: '2-digit',
+    });
+    const name =
+      customName?.trim() ||
+      tx(
+        language,
+        `Hàng chờ Mix (${dateStamp}) #${playlists.length + 1}`,
+        `Queue Mix (${dateStamp}) #${playlists.length + 1}`
+      );
+    const transitions: Record<string, TransitionConfig> = {};
+    for (let i = 0; i < uniqueTracks.length - 1; i++) {
+      const a = uniqueTracks[i]!;
+      const b = uniqueTracks[i + 1]!;
+      transitions[`${a.id}->${b.id}`] = createPresetTransition(plId, a, b, 'Auto');
+    }
+    const newPl: Playlist = {
+      id: plId,
+      name,
+      description: tx(
+        language,
+        `Lưu từ hàng chờ trực tiếp (${uniqueTracks.length} bài hát) • Phối hai deck`,
+        `Saved from live queue (${uniqueTracks.length} tracks) • Dual-Deck Mix`
+      ),
+      coverUrl:
+        uniqueTracks[0]?.coverUrl ||
+        `/api/cover/artwork?title=${encodeURIComponent(name)}&artist=AuraMix`,
+      mixMode: true,
+      sourceType: 'user',
+      tracks: uniqueTracks,
+      transitions,
+    };
+
+    set((s) => ({
+      playlists: [newPl, ...s.playlists],
+      activePlaylistId: newPl.id,
+      activePlaylistContextId: newPl.id,
+    }));
+
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newPl),
+      });
+    } catch {
+      // Offline safe
+    }
+
+    get().showToast(
+      tx(
+        language,
+        `✓ Đã lưu hàng chờ thành playlist "${newPl.name}" (${uniqueTracks.length} bài)`,
+        `✓ Saved queue as playlist "${newPl.name}" (${uniqueTracks.length} tracks)`
+      )
+    );
+    return newPl;
   },
 
   removeQueueIndex: (idx) => {
@@ -1935,7 +2102,11 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setLyricsOffsetSec: (offset) => {
     const clamped = Math.max(-5, Math.min(5, Math.round(offset * 4) / 4));
     const track = get().currentTrack;
-    if (track) profileStorage.setItem(`auramix.lyricsOffset.${track.streamId || track.id}`, String(clamped));
+    if (track) {
+      const storageKey = `auramix.lyricsOffset.${track.streamId || track.id}`;
+      if (clamped === 0) profileStorage.removeItem(storageKey);
+      else profileStorage.setItem(storageKey, String(clamped));
+    }
     set({ lyricsOffsetSec: clamped });
   },
 
