@@ -21,6 +21,7 @@ export function profileKey(key: string): string {
 export const profileStorage = {
   getItem: (key: string) => window.localStorage.getItem(profileKey(key)),
   setItem: (key: string, value: string) => window.localStorage.setItem(profileKey(key), value),
+  removeItem: (key: string) => window.localStorage.removeItem(profileKey(key)),
 };
 
 export function refreshAccountPage(): void {
