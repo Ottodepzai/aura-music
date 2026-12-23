@@ -255,6 +255,7 @@ export class DualDeckAudioEngine {
   private transitionEndTimer: ReturnType<typeof setTimeout> | null = null;
   private pauseMicroTimer: ReturnType<typeof setTimeout> | null = null;
   private seekMicroTimer: ReturnType<typeof setTimeout> | null = null;
+  private sleepFadeTimer: ReturnType<typeof setTimeout> | null = null;
   private activeDreamPad: ActiveDreamPad | null = null;
   private auditionMode = false;
   private isBuffering = false;
@@ -1170,8 +1171,10 @@ export class DualDeckAudioEngine {
 
   private applyBaseSpeedToElement(audio: HTMLAudioElement): void {
     const dsp = this.currentDsp;
-    const desiredRate = dsp?.slowedReverb ? 0.85 : dsp?.nightcore ? 1.2 : 1.0;
-    const desiredPreserve = !(dsp?.slowedReverb || dsp?.nightcore);
+    const customRate = Math.max(0.75, Math.min(1.5, Number(dsp?.playbackRate) || 1.0));
+    const desiredRate = dsp?.slowedReverb ? 0.85 : dsp?.nightcore ? 1.2 : customRate;
+    const desiredPreserve =
+      dsp?.slowedReverb || dsp?.nightcore ? false : dsp?.preservePitch !== false;
     if (audio.preservesPitch !== desiredPreserve) {
       audio.preservesPitch = desiredPreserve;
     }
@@ -1188,6 +1191,15 @@ export class DualDeckAudioEngine {
     if (this.seekMicroTimer) {
       clearTimeout(this.seekMicroTimer);
       this.seekMicroTimer = null;
+    }
+    if (this.sleepFadeTimer) {
+      clearTimeout(this.sleepFadeTimer);
+      this.sleepFadeTimer = null;
+      if (this.ctx && this.masterVolumeGain) {
+        const now = this.ctx.currentTime;
+        holdParam(this.masterVolumeGain.gain, now);
+        this.masterVolumeGain.gain.setTargetAtTime(this.currentVolume, now, 0.03);
+      }
     }
   }
 
@@ -1681,6 +1693,10 @@ export class DualDeckAudioEngine {
   }
 
   public fadeOutAndPause(durationSec = 3.5): void {
+    if (this.sleepFadeTimer) {
+      clearTimeout(this.sleepFadeTimer);
+      this.sleepFadeTimer = null;
+    }
     if (this.isDirectMode() || !this.ctx || !this.masterVolumeGain) {
       this.directAudio.pause();
       this.getActiveDeck()?.audio.pause();
@@ -1689,7 +1705,8 @@ export class DualDeckAudioEngine {
     const now = this.ctx.currentTime;
     holdParam(this.masterVolumeGain.gain, now);
     this.masterVolumeGain.gain.linearRampToValueAtTime(MIN_GAIN, now + durationSec);
-    setTimeout(() => {
+    this.sleepFadeTimer = setTimeout(() => {
+      this.sleepFadeTimer = null;
       this.getActiveDeck()?.audio.pause();
       this.getInactiveDeck()?.audio.pause();
       if (this.ctx && this.masterVolumeGain) {
@@ -1862,6 +1879,7 @@ export class DualDeckAudioEngine {
       if (this.deckA) this.applyBaseSpeedToElement(this.deckA.audio);
       if (this.deckB) this.applyBaseSpeedToElement(this.deckB.audio);
     }
+    this.applyBaseSpeedToElement(this.directAudio);
 
     // 4. Audio-Thread Native 8D Spatial Orbit (Left->Right / Right->Left, 3s..30s revolution)
     // Runs on Web Audio C++ render thread — immune to background tab throttling!
@@ -1995,6 +2013,7 @@ export class DualDeckAudioEngine {
     targetTrack: Track,
     opts?: { style?: ClickMixStyle; hotDrop?: boolean }
   ): Promise<boolean> {
+    this.clearMicroTimers();
     const style = opts?.style ?? 'auto';
     if (style === 'off' || !this.canLiveMixNow()) {
       await this.loadAndPlay(targetTrack);
@@ -2378,7 +2397,8 @@ export class DualDeckAudioEngine {
       cfg.beatmatch &&
       relDelta <= 0.03 &&
       !this.currentDsp?.slowedReverb &&
-      !this.currentDsp?.nightcore
+      !this.currentDsp?.nightcore &&
+      Math.abs((this.currentDsp?.playbackRate ?? 1) - 1) < 0.005
     ) {
       staticIncomingBeatmatch = true;
       incoming.audio.preservesPitch = true;

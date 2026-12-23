@@ -47,7 +47,7 @@
 | 🌌 **Thay đổi không gian âm thanh** | Chọn preset **Room**, **Hall**, **Plate** hoặc **Cathedral** rồi kéo thanh **Mix** để chỉnh độ vang. |
 | 🎤 **Hát theo lời đồng bộ** | Mở lời toàn màn hình theo nhịp, tự nhập tệp `.lrc` hoặc canh nhịp trực tiếp trên bản thu. |
 | 📡 **Nghe nhạc khi mất mạng** | Lưu playlist vào **Offline Vault** lúc còn mạng và thưởng thức trọn vẹn khi ngoại tuyến. |
-| 💾 **Chuyển dữ liệu sang máy mới** | Vào **Cài đặt → Sao lưu & Bộ nhớ** để xuất toàn bộ playlist và mục yêu thích ra tệp sao lưu. |
+| 💾 **Chuyển dữ liệu sang máy mới** | Vào **Cài đặt → Sao lưu & Bộ nhớ** để xuất toàn bộ playlist, mục yêu thích, lời `.lrc` tự chỉnh và cài đặt DSP ra tệp `.auramix.json`. |
 | 📱 **Nghe & đồng bộ đa thiết bị** | Hỗ trợ giao diện PWA, quét mã QR đăng nhập trên điện thoại qua HTTPS và tách riêng dữ liệu từng tài khoản. |
 
 ---
@@ -71,8 +71,10 @@
 ### Phối nhạc & Hiệu ứng âm thanh
 
 - **Bàn mix hai deck:** Chuyển bài tự nhiên hoặc chủ động nghe trước đoạn chuyển trong **Transition Studio**.
-- **Phối nhạc hài hòa & Hàng chờ thông minh (từ v1.1.9):** Hỗ trợ sắp xếp playlist và **Xếp hài hòa** trực tiếp hàng chờ dựa trên **BPM** & **vòng tròn tông Camelot**, chọn **Phát tiếp theo**, đổi thứ tự bài sắp phát, **lọc nhanh không dấu** ngay trong playlist hoặc **Lưu hàng chờ thành Playlist** mới.
-- **Bộ xử lý Web Audio:** Tùy biến màu âm trực tiếp với 4 không gian vang (**Room**, **Hall**, **Plate**, **Cathedral**) và thanh trộn **Mix**.
+- **Phối nhạc hài hòa & Hàng chờ thông minh:** Hỗ trợ sắp xếp playlist và **Xếp hài hòa** trực tiếp hàng chờ dựa trên **BPM** & **vòng tròn tông Camelot**, chọn **Phát tiếp theo**, đổi thứ tự bài sắp phát, **lọc nhanh không dấu** ngay trong playlist hoặc **Lưu hàng chờ thành Playlist** mới.
+- **Bộ công cụ Playlist DJ (từ v1.2.0):** Phát hiện và **Dọn bài trùng** *(lọc trùng cả mã stream lẫn tên/ca sĩ tiếng Việt có dấu hoặc không dấu)* chỉ bằng một cú nhấp, **Nhân bản** playlist kèm đầy đủ cấu hình chuyển bài để thử nghiệm bản phối mới, và **Chép Setlist** định dạng sẵn mốc thời gian `MM:SS`, BPM & tông Camelot cho phần mô tả YouTube hoặc livestream.
+- **Tốc độ phát tùy chỉnh & Khóa tông giọng Pitch Lock (từ v1.2.0):** Tinh chỉnh tốc độ phát từ **`0.75×` đến `1.50×`** trong bảng DSP với chế độ **Giữ tông giọng (`Pitch Lock`)** hoặc tắt khóa tông để tạo chất âm băng từ/đĩa than, bên cạnh hai chế độ **Slowed + Reverb** và **Nightcore**.
+- **Bộ xử lý Web Audio:** Tùy biến màu âm trực tiếp với EQ 10 dải, AutoEq tai nghe, âm thanh xoay 8D, 4 không gian vang (**Room**, **Hall**, **Plate**, **Cathedral**) và thanh trộn **Mix**.
 
 ### Khám phá nhạc thịnh hành
 
@@ -80,12 +82,11 @@
 - **Xu hướng TikTok:** Mục **TikTok** tổng hợp gợi ý theo xu hướng phát từ YouTube. Hỗ trợ thanh trượt, nút mũi tên và thao tác **vuốt ngang** trên điện thoại.
 - **Nhạc đang hot:** Lọc bài hát và MV theo **Việt Nam** hoặc **Thế giới** trong **7** hay **30 ngày** gần nhất. Mỗi bài cần vào Top 25 YouTube Charts hoặc đạt ngưỡng lượt xem cao theo thời gian đăng. Trang chủ kiểm tra lại mỗi 5 phút khi đang mở và có nút **Làm mới**.
 - **Nghe theo tâm trạng:** Chọn **Ngủ ngon**, **Thư giãn** hoặc các tâm trạng khác để nghe nhạc cùng phong cách, sau đó bấm **Lưu playlist** để giữ lại bản phối.
-- **Trải nghiệm Trang chủ (từ v1.1.3):**
-  - Ô mở nhanh dẫn thẳng tới playlist trong thư viện.
-  - Nút **Xem tất cả** cho từng hàng playlist và MV.
-  - **Nghe gần đây** hiển thị lịch sử theo đúng tài khoản đang đăng nhập.
-  - **Radio từ bảng xếp hạng** dùng các bài mở đài riêng và bỏ qua các bài bạn đã nghe.
-  - Bấm vào **ảnh bìa** bên thanh phát để mở chế độ **Đang phát**, xem danh sách bài liên quan và bài tiếp theo.
+- **Trải nghiệm Trang chủ & Thống kê Wrapped:**
+  - Ô mở nhanh dẫn thẳng tới playlist trong thư viện và nút **Xem tất cả** cho từng hàng playlist/MV.
+  - **Nghe gần đây** hiển thị lịch sử theo đúng tài khoản đang đăng nhập; **Radio từ bảng xếp hạng** bỏ qua các bài vừa nghe.
+  - **AuraMix Wrapped tương tác (từ v1.2.0):** Xem biểu đồ khung giờ nghe 24h, nhịp BPM đặc trưng, nhấn phát trực tiếp bất kỳ bài nào trong Top Bài Hát hoặc bấm **Lưu Top Wrapped thành Mix Set** để tạo ngay playlist phối DJ tự động.
+  - **Hẹn giờ ngủ & Pomodoro nâng cao (từ v1.2.0):** Hỗ trợ đếm ngược trực tiếp, cộng nhanh **`+5m` / `+10m`**, đặt số phút tùy chỉnh (`1–240` phút) hoặc tự giảm âm lượng êm 3.5 giây khi hết bài.
 
 ### Tìm nhạc, Tạo Radio & Chỉnh lời
 
@@ -93,7 +94,7 @@
 - **Tìm theo lời bài hát:** Trong **Tìm kiếm**, chọn **Theo lời bài hát** và nhập một đoạn bạn nhớ. AuraMix tô sáng phần lời khớp, hỗ trợ tiếng Việt có dấu hoặc không dấu. Dùng **Theo tên bài** để tìm theo tên, nghệ sĩ hoặc liên kết.
 - **Tìm kiếm tức thì (từ v1.1.0):** Gợi ý bài hát ngay khi bạn gõ. Dùng **`↑` / `↓`** + **`Enter`** để phát ngay bài gợi ý, hoặc nhấn **`Enter`** khi chưa chọn để xem đầy đủ kết quả và bài liên quan.
 - **Menu thao tác nhanh:** Tại trang tìm kiếm, **nhấp chuột phải** hoặc bấm **`⋯`** để mở các tùy chọn: **Phát tiếp theo**, **Thêm vào cuối hàng chờ**, **Lưu vào playlist** *(tự cảnh báo nếu bài đã tồn tại trong playlist)* hoặc **Đổi nguồn âm thanh**.
-- **Tạo Radio tùy chỉnh:** Nhận tối đa **6** hạt giống *(bài hát, nghệ sĩ hoặc thể loại)* — nghe ngay, thêm từng bài vào hàng chờ hoặc lưu thành playlist để phối sau.
+- **Tạo Radio tùy chỉnh:** Nhận tối đa **6** hạt giống *(bài hát đang phát, gợi ý nhanh từ Yêu thích, nghệ sĩ hoặc thể loại)* — hiển thị BPM & tông Camelot từng bài, hỗ trợ **Phát tiếp theo** hoặc **Lưu Playlist Mix** kèm chuyển bài DJ hòa âm tự động.
 - **Trình canh nhịp & Chỉnh lời:** Vào **Sân khấu → Lời Nhạc Full → Chỉnh lời**.
   - Hỗ trợ dán lời, nhập/xuất tệp `.lrc` *(hỗ trợ cả mốc `.`, `,` và `:`)*, hoặc nghe nhạc và nhấn **`Ctrl + Enter`** ở đầu mỗi câu để đồng bộ nhịp.
   - Dịch đồng loạt toàn bộ mốc thời gian bằng **`−0.5s` / `+0.5s`**, hoặc tinh chỉnh độ lệch riêng cho từng bản thu bằng hai nút **`−0.25s`** và **`+0.25s`**.
@@ -101,7 +102,7 @@
 
 ### Tài khoản, Ngoại tuyến & Cập nhật
 
-- **Tài khoản AuraMix:** Lưu tách biệt playlist, bài yêu thích, lịch sử nghe và lời tự chỉnh trên máy chủ đang chạy AuraMix. Tài khoản đầu tiên tạo trực tiếp trên máy cài đặt sẽ kế thừa thư viện cũ.
+- **Tài khoản AuraMix & Sao lưu v2:** Lưu tách biệt playlist, bài yêu thích, lịch sử nghe và lời tự chỉnh trên máy chủ đang chạy AuraMix. Tính năng **Sao lưu & Khôi phục (`.auramix.json`)** xuất và phục hồi trọn vẹn playlist, bài yêu thích, lời `.lrc` tự canh nhịp, ánh xạ nguồn nhạc và toàn bộ cấu hình giao diện/DSP (hỗ trợ tệp sao lưu tới 25 MB).
 - **Kho ngoại tuyến độc lập:** **Offline Vault** và các tùy chọn cá nhân được tách riêng theo từng tài khoản trên mỗi thiết bị. Hãy đảm bảo playlist đã tải xong trước khi ngắt mạng.
 - **Song ngữ & Tự động cập nhật:**
   - Hỗ trợ đầy đủ giao diện **Tiếng Việt** và **Tiếng Anh**.

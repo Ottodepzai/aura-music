@@ -210,6 +210,7 @@ export const PlayerBar: React.FC<{
   const hasActiveDsp =
     dsp.slowedReverb ||
     dsp.nightcore ||
+    Math.abs((dsp.playbackRate ?? 1) - 1) > 0.005 ||
     dsp.spatial8D ||
     Boolean(dsp.reverbEnabled) ||
     Boolean(dsp.delayEnabled) ||

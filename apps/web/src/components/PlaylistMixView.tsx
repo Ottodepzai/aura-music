@@ -1,7 +1,9 @@
 import {
   ALCHEMY_RECIPE_META,
   createPresetTransition,
+  deduplicatePlaylistTracks,
   DJ_SET_ARCS,
+  formatPlaylistSetlist,
   getHarmonicCompatibility,
   normalizeMusicText,
   type AlchemyRecipe,
@@ -16,6 +18,7 @@ import {
   Check,
   ChevronDown,
   Clock3,
+  Copy,
   Disc3,
   Download,
   FastForward,
@@ -198,12 +201,15 @@ export const PlaylistMixView: React.FC<{
     setDeleteTargetPlaylist,
     renamePlaylist,
     removeTrackFromPlaylist,
+    deduplicatePlaylist,
+    duplicatePlaylist,
     createPlaylist,
     setSyncModalOpen,
     mixCascadeTick,
     reduceMotion,
     favoriteKeySet,
     toggleFavorite,
+    showToast,
     language,
   } = useAuraStore(
     useShallow((s) => ({
@@ -233,12 +239,15 @@ export const PlaylistMixView: React.FC<{
       setDeleteTargetPlaylist: s.setDeleteTargetPlaylist,
       renamePlaylist: s.renamePlaylist,
       removeTrackFromPlaylist: s.removeTrackFromPlaylist,
+      deduplicatePlaylist: s.deduplicatePlaylist,
+      duplicatePlaylist: s.duplicatePlaylist,
       createPlaylist: s.createPlaylist,
       setSyncModalOpen: s.setSyncModalOpen,
       mixCascadeTick: s.mixCascadeTick,
       reduceMotion: s.reduceMotion,
       favoriteKeySet: s.favoriteKeySet,
       toggleFavorite: s.toggleFavorite,
+      showToast: s.showToast,
       language: s.language,
     }))
   );
@@ -248,10 +257,64 @@ export const PlaylistMixView: React.FC<{
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [playlistFilter, setPlaylistFilter] = useState('');
+  const [setlistCopied, setSetlistCopied] = useState(false);
   const craftMenuRef = useRef<HTMLDivElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const playlist = playlists.find((p) => p.id === activePlaylistId) ?? playlists[0];
+
+  const duplicateCount = useMemo(
+    () => deduplicatePlaylistTracks(playlist?.tracks ?? []).removedIds.length,
+    [playlist?.tracks]
+  );
+
+  const handleCopySetlist = async () => {
+    if (!playlist || playlist.tracks.length === 0) return;
+    const text = formatPlaylistSetlist(playlist.name, playlist.tracks);
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'true');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+      document.body.removeChild(ta);
+    }
+    if (copied) {
+      setSetlistCopied(true);
+      setTimeout(() => setSetlistCopied(false), 2000);
+      showToast(
+        tx(
+          language,
+          `Đã chép DJ Setlist (${playlist.tracks.length} bài kèm mốc giờ & BPM)`,
+          `Copied DJ Setlist (${playlist.tracks.length} tracks with timestamps & BPM)`
+        )
+      );
+    } else {
+      showToast(
+        tx(
+          language,
+          'Trình duyệt không cho phép sao chép vào bộ nhớ tạm',
+          'Browser blocked clipboard access'
+        )
+      );
+    }
+  };
 
   useEffect(() => {
     setIsRenaming(false);
@@ -669,6 +732,69 @@ export const PlaylistMixView: React.FC<{
               >
                 <RefreshCw className="w-3.5 h-3.5 text-[var(--aura-accent-2)]" />
                 <span>{tx(language, 'Đồng bộ lại', 'Re-Sync')}</span>
+              </button>
+            )}
+
+            {duplicateCount > 0 && (
+              <button
+                type="button"
+                data-testid="playlist-deduplicate-btn"
+                onClick={() => void deduplicatePlaylist(playlist.id)}
+                title={tx(
+                  language,
+                  `Tự động lọc bỏ ${duplicateCount} bài trùng stream hoặc tên bài hát`,
+                  `Remove ${duplicateCount} duplicate tracks from this playlist`
+                )}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/35 text-xs font-semibold text-amber-200 transition"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>
+                  {tx(
+                    language,
+                    `Dọn ${duplicateCount} bài trùng`,
+                    `Clean ${duplicateCount} Duplicates`
+                  )}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="playlist-clone-btn"
+              onClick={() => void duplicatePlaylist(playlist.id)}
+              title={tx(
+                language,
+                'Nhân bản thành một playlist độc lập để thử phối DJ mà không ảnh hưởng bản gốc',
+                'Clone into an independent playlist copy with all DJ transitions'
+              )}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
+            >
+              <Plus className="w-3.5 h-3.5 text-zinc-300" />
+              <span>{tx(language, 'Nhân bản', 'Clone Set')}</span>
+            </button>
+
+            {playlist.tracks.length > 0 && (
+              <button
+                type="button"
+                data-testid="playlist-copy-setlist-btn"
+                onClick={() => void handleCopySetlist()}
+                title={tx(
+                  language,
+                  'Sao chép danh sách bài hát kèm mốc thời gian, BPM & Camelot Key cho YouTube/livestream',
+                  'Copy formatted DJ Setlist with timestamps, BPM & Camelot keys'
+                )}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
+              >
+                {setlistCopied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-zinc-300" />
+                )}
+                <span>
+                  {setlistCopied
+                    ? tx(language, 'Đã chép', 'Copied')
+                    : tx(language, 'Chép Setlist', 'Copy Setlist')}
+                </span>
               </button>
             )}
           </div>

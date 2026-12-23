@@ -250,6 +250,8 @@ export interface DspState {
   // Speed / Pitch & Vocal FX
   slowedReverb: boolean;
   nightcore: boolean;
+  playbackRate?: number; // 0.75 to 1.50 custom playback speed (1.0 default)
+  preservePitch?: boolean; // Pitch Lock when custom speed is active (true default)
   karaokeLevel: number; // 0 to 1 mid-side vocal cut
   ambient: AmbientChannelLevels;
 }
@@ -437,5 +439,7 @@ export interface LibraryBackupPayload {
   appVersion: string;
   playlists: Playlist[];
   favorites: Track[];
+  customLyrics?: LyricsPayload[];
+  streamMappings?: Array<{ trackKey: string; streamId: string; confidence: number }>;
   settings?: Record<string, unknown>;
 }
