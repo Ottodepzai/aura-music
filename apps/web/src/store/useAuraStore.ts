@@ -2,6 +2,7 @@ import { profileStorage } from '../storage/profile';
 import {
   craftSignatureMixSet,
   createPresetTransition,
+  deduplicatePlaylistTracks,
   DJ_SET_ARCS,
   smartDjSortTracks,
   type AbLoopRange,
@@ -168,6 +169,8 @@ export interface AuraStoreState {
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, track: Track, options?: { newName?: string; duplicateId?: string }) => Promise<{ playlist: Playlist; added: boolean }>;
   togglePlaylistMixMode: (playlistId: string) => Promise<void>;
+  deduplicatePlaylist: (playlistId: string) => Promise<number>;
+  duplicatePlaylist: (playlistId: string) => Promise<Playlist | null>;
   applySmartDjSort: (playlistId: string) => Promise<void>;
   craftPlaylistMixSet: (playlistId: string, arc: DjSetArcId) => Promise<void>;
   setThemePreset: (preset: AuraThemePreset) => void;
@@ -312,6 +315,7 @@ export interface AuraStoreState {
   // Timers & Jam
   setSleepTimerMinutes: (minutes: number | null, endOfTrack?: boolean) => void;
   setFocusTimerMinutes: (minutes: number | null, mode?: 'Focus' | 'Break') => void;
+  extendActiveTimerMinutes: (extraMinutes: number, target: 'sleep' | 'focus') => void;
   setJamState: (room: JamRoomState | null, connected: boolean, peerId?: string | null) => void;
 }
 
@@ -369,6 +373,8 @@ const DEFAULT_DSP_STATE: DspState = {
   spatial8DPeriodSec: 10,
   slowedReverb: false,
   nightcore: false,
+  playbackRate: 1.0,
+  preservePitch: true,
   karaokeLevel: 0,
   ambient: {
     rain: 0,
@@ -964,7 +970,113 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     } catch {
       // ignore
     }
-    get().showToast(updated.mixMode ? 'Mix Mode enabled — Dual-Deck DJ transitions active' : 'Standard gapless mode');
+    get().showToast(
+      updated.mixMode
+        ? tx(
+            get().language,
+            'Đã bật chế độ Phối DJ hai deck',
+            'Mix Mode enabled — Dual-Deck DJ transitions active'
+          )
+        : tx(get().language, 'Chế độ phát nối bài tiêu chuẩn', 'Standard gapless mode')
+    );
+  },
+
+  deduplicatePlaylist: async (playlistId) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl) return 0;
+    const { unique, removedIds } = deduplicatePlaylistTracks(pl.tracks);
+    if (removedIds.length === 0) {
+      get().showToast(
+        tx(
+          get().language,
+          'Playlist không có bài hát nào bị trùng lặp',
+          'No duplicate tracks found in this playlist'
+        )
+      );
+      return 0;
+    }
+    const removedSet = new Set(removedIds);
+    const cleanedTransitions: Record<string, TransitionConfig> = {};
+    for (const [k, cfg] of Object.entries(pl.transitions ?? {})) {
+      if (removedSet.has(cfg.fromTrackId) || removedSet.has(cfg.toTrackId)) continue;
+      cleanedTransitions[k] = cfg;
+    }
+    const updated: Playlist = {
+      ...pl,
+      tracks: unique,
+      transitions: cleanedTransitions,
+    };
+    set((s) => ({
+      playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)),
+      queue:
+        s.activePlaylistContextId === playlistId
+          ? s.queue.filter((t) => !removedSet.has(t.id))
+          : s.queue,
+    }));
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+    } catch {
+      // Offline safe
+    }
+    get().showToast(
+      tx(
+        get().language,
+        `✓ Đã dọn ${removedIds.length} bài trùng lặp khỏi "${pl.name}"`,
+        `✓ Removed ${removedIds.length} duplicate track${removedIds.length > 1 ? 's' : ''} from "${pl.name}"`
+      )
+    );
+    return removedIds.length;
+  },
+
+  duplicatePlaylist: async (playlistId) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl) return null;
+    const lang = get().language;
+    const newId = `pl-copy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const suffix = tx(lang, 'Bản sao', 'Copy');
+    const remappedTransitions: Record<string, TransitionConfig> = {};
+    for (const [k, cfg] of Object.entries(pl.transitions ?? {})) {
+      remappedTransitions[k] = {
+        ...cfg,
+        pairKey: `${newId}:${cfg.fromTrackId}->${cfg.toTrackId}`,
+      };
+    }
+    const cloned: Playlist = {
+      ...pl,
+      id: newId,
+      name: `${pl.name} (${suffix})`,
+      sourceType: 'user',
+      sourceUrl: undefined,
+      lastSyncedAt: undefined,
+      tracks: pl.tracks.map((t) => ({ ...t })),
+      transitions: remappedTransitions,
+    };
+    set((s) => ({
+      playlists: [cloned, ...s.playlists],
+      activePlaylistId: cloned.id,
+      centerView: 'playlist',
+    }));
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cloned),
+      });
+    } catch {
+      // Offline safe
+    }
+    get().showToast(
+      tx(
+        lang,
+        `✓ Đã nhân bản thành "${cloned.name}"`,
+        `✓ Cloned mix set as "${cloned.name}"`
+      )
+    );
+    return cloned;
   },
 
   applySmartDjSort: async (playlistId) => {
@@ -1780,9 +1892,25 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   updateDsp: (patch) => {
     const nextDsp: DspState = { ...get().dsp, ...patch };
+    if (patch.playbackRate !== undefined) {
+      nextDsp.playbackRate = Math.max(
+        0.75,
+        Math.min(1.5, Math.round(Number(patch.playbackRate) * 100) / 100)
+      );
+      if (Math.abs(nextDsp.playbackRate - 1) > 0.005) {
+        nextDsp.slowedReverb = false;
+        nextDsp.nightcore = false;
+      }
+    }
     // Slowed+Reverb and Nightcore are mutually exclusive speed modes
-    if (patch.slowedReverb && nextDsp.nightcore) nextDsp.nightcore = false;
-    if (patch.nightcore && nextDsp.slowedReverb) nextDsp.slowedReverb = false;
+    if (patch.slowedReverb) {
+      nextDsp.nightcore = false;
+      nextDsp.playbackRate = 1.0;
+    }
+    if (patch.nightcore) {
+      nextDsp.slowedReverb = false;
+      nextDsp.playbackRate = 1.0;
+    }
     saveDspStateToStorage(nextDsp);
     set({ dsp: nextDsp });
     audioBridge?.syncDsp(nextDsp);
@@ -1882,33 +2010,79 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   },
 
   setSleepTimerMinutes: (minutes, endOfTrack = false) => {
+    const lang = get().language;
     if (!minutes && !endOfTrack) {
       set({ sleepTimerEndsAt: null, sleepEndOfTrack: false });
-      get().showToast('Sleep timer cancelled');
+      get().showToast(tx(lang, 'Đã tắt hẹn giờ ngủ', 'Sleep timer cancelled'));
       return;
     }
     if (endOfTrack) {
       set({ sleepTimerEndsAt: null, sleepEndOfTrack: true });
-      get().showToast('Playback will fade out gently at the end of this track');
+      get().showToast(
+        tx(
+          lang,
+          'Nhạc sẽ tự giảm dần và dừng êm ái khi hết bài hiện tại',
+          'Playback will fade out gently at the end of this track'
+        )
+      );
       return;
     }
+    const clamped = Math.max(1, Math.min(240, Math.round(minutes || 15)));
     set({
-      sleepTimerEndsAt: Date.now() + (minutes || 15) * 60_000,
+      sleepTimerEndsAt: Date.now() + clamped * 60_000,
       sleepEndOfTrack: false,
     });
-    get().showToast(`Sleep timer set for ${minutes} min`);
+    get().showToast(
+      tx(lang, `🌙 Đã đặt hẹn giờ ngủ ${clamped} phút`, `🌙 Sleep timer set for ${clamped} min`)
+    );
   },
 
   setFocusTimerMinutes: (minutes, mode = 'Focus') => {
+    const lang = get().language;
     if (!minutes) {
       set({ focusTimerEndsAt: null });
+      get().showToast(tx(lang, 'Đã hủy phiên Pomodoro', 'Focus timer cancelled'));
       return;
     }
+    const clamped = Math.max(1, Math.min(240, Math.round(minutes)));
     set({
-      focusTimerEndsAt: Date.now() + minutes * 60_000,
+      focusTimerEndsAt: Date.now() + clamped * 60_000,
       focusModeLabel: mode,
     });
-    get().showToast(`${mode} session started (${minutes} min)`);
+    const labelVi = mode === 'Break' ? 'Nghỉ giải lao' : 'Tập trung';
+    get().showToast(
+      tx(
+        lang,
+        `⏱ Đã bắt đầu phiên ${labelVi} (${clamped} phút)`,
+        `⏱ ${mode} session started (${clamped} min)`
+      )
+    );
+  },
+
+  extendActiveTimerMinutes: (extraMinutes, target) => {
+    const lang = get().language;
+    const addMs = Math.max(1, Math.round(extraMinutes)) * 60_000;
+    if (target === 'sleep') {
+      const base = Math.max(Date.now(), get().sleepTimerEndsAt ?? Date.now());
+      set({ sleepTimerEndsAt: base + addMs, sleepEndOfTrack: false });
+      get().showToast(
+        tx(
+          lang,
+          `🌙 Đã cộng thêm +${extraMinutes} phút vào hẹn giờ ngủ`,
+          `🌙 Added +${extraMinutes} min to sleep timer`
+        )
+      );
+    } else {
+      const base = Math.max(Date.now(), get().focusTimerEndsAt ?? Date.now());
+      set({ focusTimerEndsAt: base + addMs });
+      get().showToast(
+        tx(
+          lang,
+          `⏱ Đã cộng thêm +${extraMinutes} phút vào phiên Pomodoro`,
+          `⏱ Added +${extraMinutes} min to Focus timer`
+        )
+      );
+    }
   },
 
   setJamState: (room, connected, peerId) =>

@@ -578,6 +578,8 @@ export const TopBar: React.FC = React.memo(() => {
         </div>
 
         <button
+          type="button"
+          data-testid="topbar-timers-btn"
           onClick={() => setTimersPopoverOpen(!timersPopoverOpen)}
           title={tx(language, 'Hẹn giờ ngủ & Pomodoro', 'Focus & Sleep Timers')}
           className={`hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 rounded-full text-[10.5px] font-medium border transition ${

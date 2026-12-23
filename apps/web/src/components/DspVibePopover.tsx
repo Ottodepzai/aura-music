@@ -35,18 +35,22 @@ const FREQ_LABELS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '1
 /** Sleek Studio Noir Switch matching Images 2, 3, 4, 5 */
 const StudioToggle: React.FC<{
   checked: boolean;
+  disabled?: boolean;
   onChange: (next: boolean) => void;
   testId?: string;
-}> = ({ checked, onChange, testId }) => (
+}> = ({ checked, disabled = false, onChange, testId }) => (
   <button
     type="button"
     role="switch"
     aria-checked={checked}
+    disabled={disabled}
     data-testid={testId}
-    onClick={() => onChange(!checked)}
+    onClick={() => {
+      if (!disabled) onChange(!checked);
+    }}
     className={`w-12 h-6 rounded-full transition-colors duration-200 relative shrink-0 border ${
       checked ? 'bg-white border-white' : 'bg-[#18181C] border-white/30'
-    }`}
+    } ${disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
   >
     <span
       className={`absolute left-0.5 top-0.5 w-4.5 h-4.5 rounded-full transition-transform duration-200 ${
@@ -984,6 +988,102 @@ export const DspVibePopover: React.FC = () => {
                       {dsp.loudnessNormalization ? 'Active' : 'Bypassed'}
                     </div>
                   </button>
+                </div>
+
+                {/* Custom Playback Speed (0.75x - 1.50x) & Pitch Lock */}
+                <div
+                  data-testid="dsp-custom-speed-card"
+                  className="p-4 rounded-2xl bg-[#19191D] border border-white/[0.06] space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                        <Timer className="w-3.5 h-3.5 text-teal-300" />
+                        <span>
+                          {tx(
+                            language,
+                            'Tốc độ phát tùy chỉnh & Khóa tông giọng',
+                            'Custom Playback Speed & Pitch Lock'
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        {dsp.slowedReverb || dsp.nightcore
+                          ? tx(
+                              language,
+                              'Chế độ Slowed / Nightcore đang dùng hiệu ứng băng từ (tự động đổi cao độ)',
+                              'Slowed / Nightcore uses analog tape pitch shift — adjust slider to switch to custom speed'
+                            )
+                          : tx(
+                              language,
+                              'Chỉnh tốc độ 0.75× – 1.50× giữ nguyên giọng ca sĩ hoặc hiệu ứng đĩa than',
+                              'Fine-tune tempo 0.75× – 1.50× with vocal pitch preservation or analog vinyl pitch'
+                            )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-300">
+                        {tx(language, 'Giữ tông giọng (Pitch Lock)', 'Pitch Lock')}
+                      </span>
+                      <StudioToggle
+                        testId="dsp-pitch-lock-toggle"
+                        checked={!dsp.slowedReverb && !dsp.nightcore && dsp.preservePitch !== false}
+                        disabled={Boolean(dsp.slowedReverb || dsp.nightcore)}
+                        onChange={(next) => updateDsp({ preservePitch: next })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[0.8, 0.9, 1.0, 1.1, 1.25, 1.5].map((rate) => {
+                      const activeRate = dsp.slowedReverb
+                        ? 0.85
+                        : dsp.nightcore
+                          ? 1.2
+                          : (dsp.playbackRate ?? 1.0);
+                      const isActive =
+                        !dsp.slowedReverb &&
+                        !dsp.nightcore &&
+                        Math.abs(activeRate - rate) < 0.005;
+                      return (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => updateDsp({ playbackRate: rate })}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono-dsp font-semibold border transition ${
+                            isActive
+                              ? 'bg-white text-black border-white'
+                              : 'bg-[#222228] hover:bg-[#2b2b33] border-white/[0.08] text-zinc-300'
+                          }`}
+                        >
+                          {rate.toFixed(rate === 1.25 ? 2 : 1)}×
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <StudioPillSlider
+                    value={Math.round(
+                      (dsp.slowedReverb
+                        ? 0.85
+                        : dsp.nightcore
+                          ? 1.2
+                          : (dsp.playbackRate ?? 1.0)) * 100
+                    )}
+                    min={75}
+                    max={150}
+                    step={5}
+                    minLabel="0.75×"
+                    maxLabel="1.50×"
+                    readout={`${(
+                      dsp.slowedReverb
+                        ? 0.85
+                        : dsp.nightcore
+                          ? 1.2
+                          : (dsp.playbackRate ?? 1.0)
+                    ).toFixed(2)}×`}
+                    onChange={(pct) => updateDsp({ playbackRate: Number((pct / 100).toFixed(2)) })}
+                  />
                 </div>
 
                 <div className="p-4 rounded-2xl bg-[#19191D] border border-white/[0.06] space-y-3">

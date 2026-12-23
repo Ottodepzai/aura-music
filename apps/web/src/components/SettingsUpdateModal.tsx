@@ -311,14 +311,20 @@ export const SettingsUpdateModal: React.FC = () => {
       const resp = await fetch('/api/system/backup');
       if (!resp.ok) throw new Error('Backup failed');
       const data = (await resp.json()) as LibraryBackupPayload;
+      const st = useAuraStore.getState();
       const enriched: LibraryBackupPayload = {
         ...data,
         settings: {
-          dsp: useAuraStore.getState().dsp,
-          themePreset: useAuraStore.getState().themePreset,
-          clickMixStyle: useAuraStore.getState().clickMixStyle,
-          sponsorBlockEnabled: useAuraStore.getState().sponsorBlockEnabled,
-          vibeRadioEnabled: useAuraStore.getState().vibeRadioEnabled,
+          dsp: st.dsp,
+          themePreset: st.themePreset,
+          reduceMotion: st.reduceMotion,
+          clickMixStyle: st.clickMixStyle,
+          clickMixHotDrop: st.clickMixHotDrop,
+          sponsorBlockEnabled: st.sponsorBlockEnabled,
+          vibeRadioEnabled: st.vibeRadioEnabled,
+          visualizerEnabled: st.visualizerEnabled,
+          sessionResumeEnabled: st.sessionResumeEnabled,
+          language: st.language,
         },
       };
       const blob = new Blob([JSON.stringify(enriched, null, 2)], {
@@ -332,9 +338,15 @@ export const SettingsUpdateModal: React.FC = () => {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      showToast('Đã xuất file sao lưu toàn bộ thư viện (.auramix.json)!');
+      showToast(
+        tx(
+          language,
+          '✓ Đã xuất tệp sao lưu toàn bộ thư viện, lời nhạc & cài đặt (.auramix.json)!',
+          '✓ Exported full library, custom lyrics & settings backup (.auramix.json)!'
+        )
+      );
     } catch {
-      showToast('Xuất bản sao lưu thất bại');
+      showToast(tx(language, 'Xuất bản sao lưu thất bại', 'Failed to export backup'));
     }
   };
 
@@ -351,19 +363,58 @@ export const SettingsUpdateModal: React.FC = () => {
       const report = (await resp.json()) as {
         importedPlaylists: number;
         importedFavorites: number;
+        importedLyrics?: number;
+        importedMappings?: number;
       };
       if (parsed.settings && typeof parsed.settings === 'object') {
         const s = parsed.settings as Record<string, unknown>;
+        const st = useAuraStore.getState();
         if (s.dsp && typeof s.dsp === 'object') {
-          useAuraStore.getState().updateDsp(s.dsp as Partial<ReturnType<typeof useAuraStore.getState>['dsp']>);
+          st.updateDsp(s.dsp as Partial<typeof st.dsp>);
+        }
+        if (
+          s.themePreset === 'aether_prism' ||
+          s.themePreset === 'obsidian_gold' ||
+          s.themePreset === 'celestial_kyoto' ||
+          s.themePreset === 'pure_monolith'
+        ) {
+          st.setThemePreset(s.themePreset);
+        }
+        if (typeof s.reduceMotion === 'boolean') st.setReduceMotion(s.reduceMotion);
+        if (
+          s.clickMixStyle === 'auto' ||
+          s.clickMixStyle === 'silk' ||
+          s.clickMixStyle === 'club' ||
+          s.clickMixStyle === 'dub' ||
+          s.clickMixStyle === 'vinyl' ||
+          s.clickMixStyle === 'off'
+        ) {
+          st.setClickMixStyle(s.clickMixStyle);
+        }
+        if (typeof s.clickMixHotDrop === 'boolean') st.setClickMixHotDrop(s.clickMixHotDrop);
+        if (typeof s.sponsorBlockEnabled === 'boolean') {
+          st.setSponsorBlockEnabled(s.sponsorBlockEnabled);
+        }
+        if (typeof s.vibeRadioEnabled === 'boolean') st.setVibeRadioEnabled(s.vibeRadioEnabled);
+        if (typeof s.visualizerEnabled === 'boolean') st.setVisualizerEnabled(s.visualizerEnabled);
+        if (typeof s.sessionResumeEnabled === 'boolean') {
+          st.setSessionResumeEnabled(s.sessionResumeEnabled);
         }
       }
       await Promise.all([fetchPlaylists(), fetchFavorites()]);
+      const lrcNote =
+        report.importedLyrics && report.importedLyrics > 0
+          ? tx(language, `, ${report.importedLyrics} lời .lrc`, `, ${report.importedLyrics} custom LRC`)
+          : '';
       showToast(
-        `Đã khôi phục ${report.importedPlaylists} playlists & ${report.importedFavorites} bài Yêu thích!`
+        tx(
+          language,
+          `✓ Đã khôi phục ${report.importedPlaylists} playlists, ${report.importedFavorites} bài Yêu thích${lrcNote}!`,
+          `✓ Restored ${report.importedPlaylists} playlists, ${report.importedFavorites} Favorites${lrcNote}!`
+        )
       );
     } catch {
-      showToast('File sao lưu không hợp lệ');
+      showToast(tx(language, 'Tệp sao lưu không hợp lệ', 'Invalid backup file'));
     }
   };
 

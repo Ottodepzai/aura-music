@@ -1,6 +1,7 @@
 import { getPublicOrigin } from './accounts.js';
 import type { LibraryBackupPayload, SystemStorageStatus } from '@auramix/shared';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { appVersion } from '../appVersion.js';
 import {
   AURAMIX_DATA_DIR,
@@ -56,10 +57,16 @@ systemRoutes.get('/backup', (c) => {
   return c.json(backup);
 });
 
-systemRoutes.post('/restore', async (c) => {
+systemRoutes.post('/restore', bodyLimit({ maxSize: 25 * 1024 * 1024 }), async (c) => {
   try {
     const body = (await c.req.json()) as LibraryBackupPayload;
-    if (!body || (!Array.isArray(body.playlists) && !Array.isArray(body.favorites))) {
+    if (
+      !body ||
+      (!Array.isArray(body.playlists) &&
+        !Array.isArray(body.favorites) &&
+        !Array.isArray(body.customLyrics) &&
+        !Array.isArray(body.streamMappings))
+    ) {
       return c.json({ error: 'Invalid backup JSON file' }, 400);
     }
     const report = importFullLibraryBackup(body);

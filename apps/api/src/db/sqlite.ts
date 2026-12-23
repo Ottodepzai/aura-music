@@ -1058,19 +1058,54 @@ export function getTikTokSource(ttId: string): TikTokSourceRecord | null {
 }
 
 export function exportFullLibraryBackup(appVersion = '1.0.0'): LibraryBackupPayload {
+  const customLyricRows = db
+    .prepare("SELECT track_id, payload_json FROM lyrics_cache WHERE track_id LIKE 'custom:%'")
+    .all() as Array<{ track_id: string; payload_json: string }>;
+  const customLyrics: LyricsPayload[] = [];
+  for (const row of customLyricRows) {
+    try {
+      const parsed = JSON.parse(row.payload_json) as LyricsPayload;
+      if (parsed && Array.isArray(parsed.lines)) {
+        customLyrics.push({ ...parsed, trackId: row.track_id });
+      }
+    } catch {
+      // ignore malformed row
+    }
+  }
+
+  const mappingRows = db
+    .prepare('SELECT track_key, stream_id, confidence FROM stream_mappings')
+    .all() as Array<{ track_key: string; stream_id: string; confidence: number }>;
+  const streamMappings = mappingRows.map((r) => ({
+    trackKey: r.track_key,
+    streamId: r.stream_id,
+    confidence: r.confidence,
+  }));
+
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     appVersion,
     playlists: listPlaylists(),
     favorites: listFavoriteTracks(),
+    customLyrics,
+    streamMappings,
   };
 }
 
 export const importFullLibraryBackup = db.transaction(
-  (payload: LibraryBackupPayload): { importedPlaylists: number; importedFavorites: number } => {
+  (
+    payload: LibraryBackupPayload
+  ): {
+    importedPlaylists: number;
+    importedFavorites: number;
+    importedLyrics: number;
+    importedMappings: number;
+  } => {
     let importedPlaylists = 0;
     let importedFavorites = 0;
+    let importedLyrics = 0;
+    let importedMappings = 0;
 
     if (Array.isArray(payload.playlists)) {
       for (const pl of payload.playlists) {
@@ -1102,7 +1137,59 @@ export const importFullLibraryBackup = db.transaction(
       }
     }
 
-    return { importedPlaylists, importedFavorites };
+    if (Array.isArray(payload.customLyrics)) {
+      const now = new Date().toISOString();
+      const lrcStmt = db.prepare(
+        `INSERT INTO lyrics_cache (track_id, payload_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(track_id) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`
+      );
+      for (const item of payload.customLyrics) {
+        if (
+          item &&
+          typeof item.trackId === 'string' &&
+          item.trackId.startsWith('custom:') &&
+          item.trackId.length <= 200 &&
+          Array.isArray(item.lines)
+        ) {
+          lrcStmt.run(item.trackId, JSON.stringify(item), now);
+          importedLyrics++;
+        }
+      }
+    }
+
+    if (Array.isArray(payload.streamMappings)) {
+      const now = new Date().toISOString();
+      const mapStmt = db.prepare(
+        `INSERT INTO stream_mappings (track_key, stream_id, confidence, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(track_key) DO UPDATE SET
+           stream_id = excluded.stream_id,
+           confidence = excluded.confidence,
+           updated_at = excluded.updated_at`
+      );
+      for (const m of payload.streamMappings) {
+        if (
+          m &&
+          typeof m.trackKey === 'string' &&
+          m.trackKey.trim() &&
+          typeof m.streamId === 'string' &&
+          m.streamId.trim()
+        ) {
+          mapStmt.run(
+            m.trackKey.trim(),
+            m.streamId.trim(),
+            Number.isFinite(m.confidence) ? m.confidence : 100,
+            now
+          );
+          importedMappings++;
+        }
+      }
+    }
+
+    return { importedPlaylists, importedFavorites, importedLyrics, importedMappings };
   }
 );
 
