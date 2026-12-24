@@ -1,12 +1,26 @@
 import 'dotenv/config';
 import fs from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { createServer as createHttpsServer } from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
-import { serve } from '@hono/node-server';
+import { fileURLToPath } from 'node:url';
+import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { appVersion } from './appVersion.js';
+import { AURAMIX_DATA_DIR } from './db/sqlite.js';
+import {
+  detectMachineIpv4Interfaces,
+  getActiveLocalTlsCredentials,
+  preloadMachineEnvironment,
+  syncMachineEnvironment,
+} from './services/envAutoConfig.js';
+import { ensureLocalTlsCredentials } from './services/localTls.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+preloadMachineEnvironment(AURAMIX_DATA_DIR);
+
 import { accountRoutes, getAccount, isLocalAccountRequest, requireAccount, type AccountEnv } from './routes/accounts.js';
 import { updaterRoutes } from './routes/updater.js';
 export { registerDesktopUpdaterBridge, type DesktopUpdaterBridgeHandler } from './routes/updater.js';
@@ -114,6 +128,20 @@ app.get('/api/health/audio', requireAccount, async (c) => {
   });
 });
 
+// Public download of the machine's Local Root CA certificate so iOS/Android devices can optionally trust LAN HTTPS in 1 tap
+app.get('/api/system/tls-ca.crt', (c) => {
+  const creds = getActiveLocalTlsCredentials();
+  if (!creds?.caCertPem) return c.notFound();
+  return new Response(creds.caCertPem, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/x-x509-ca-cert',
+      'Content-Disposition': 'attachment; filename="AuraMix-Local-Root-CA.crt"',
+      'Cache-Control': 'no-store',
+    },
+  });
+});
+
 app.route('/api/account', accountRoutes);
 app.use('/api/*', requireAccount);
 app.use('/ws/*', requireAccount);
@@ -184,17 +212,61 @@ const STATIC_MIMES: Record<string, string> = {
   '.woff': 'font/woff',
 };
 
-// Serve compiled @auramix/web static SPA bundle when running inside packaged Desktop App or standalone LAN host
-app.get('*', (c) => {
-  const fallbackDist = path.resolve(process.cwd(), 'apps/web/dist');
-  const staticRoot =
-    process.env.AURAMIX_STATIC_WEB_DIR ||
-    (fs.existsSync(path.join(fallbackDist, 'index.html')) ? fallbackDist : '');
-  if (!staticRoot) return c.notFound();
+function resolveStaticWebRoot(): string {
+  if (process.env.AURAMIX_STATIC_WEB_DIR) return process.env.AURAMIX_STATIC_WEB_DIR;
+  const candidates = [
+    path.resolve(process.cwd(), 'apps/web/dist'),
+    path.resolve(__dirname, '../../web/dist'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) return dir;
+  }
+  return '';
+}
 
-  const reqPath = decodeURIComponent(new URL(c.req.url).pathname);
+// Serve compiled @auramix/web static SPA bundle when running inside packaged Desktop App or standalone LAN host
+app.get('*', async (c) => {
+  const reqUrl = new URL(c.req.url);
+  const reqPath = decodeURIComponent(reqUrl.pathname);
   if (reqPath.startsWith('/api/') || reqPath.startsWith('/ws/')) {
     return c.notFound();
+  }
+
+  // Automatically upgrade non-local LAN HTTP browser visits to the built-in HTTPS server
+  const encryptedSocket = Boolean(
+    (c.env?.incoming?.socket as { encrypted?: boolean } | undefined)?.encrypted
+  );
+  const activeHttpsPort = Number.parseInt(process.env.AURAMIX_HTTPS_PORT || '', 10);
+  if (
+    !isLocalAccountRequest(c) &&
+    !encryptedSocket &&
+    reqUrl.protocol === 'http:' &&
+    c.req.header('X-Forwarded-Proto') !== 'https' &&
+    Number.isFinite(activeHttpsPort) &&
+    activeHttpsPort > 0
+  ) {
+    return c.redirect(
+      `https://${reqUrl.hostname}:${activeHttpsPort}${reqUrl.pathname}${reqUrl.search}`,
+      302
+    );
+  }
+
+  const staticRoot = resolveStaticWebRoot();
+  if (!staticRoot) {
+    // In local `npm run dev` (before `npm run build`), forward LAN HTTPS SPA requests to Vite (:5173)
+    try {
+      const viteUrl = `http://127.0.0.1:5173${reqUrl.pathname}${reqUrl.search}`;
+      const upstream = await fetch(viteUrl, { signal: AbortSignal.timeout(3000) });
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          'Content-Type': upstream.headers.get('content-type') || 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        },
+      });
+    } catch {
+      return c.notFound();
+    }
   }
 
   const rootResolved = path.resolve(staticRoot);
@@ -221,47 +293,152 @@ app.get('*', (c) => {
   });
 });
 
-export function startApiServer(
-  preferredPort = Number.parseInt(process.env.PORT || '3001', 10),
-  hostname = process.env.AURAMIX_HOST || '127.0.0.1'
-): Promise<{ port: number; close: () => void }> {
+function bindHttpServer(
+  portToTry: number,
+  hostname: string,
+  allowFallback: boolean
+): Promise<{ server: ServerType; port: number }> {
   return new Promise((resolve, reject) => {
-    const tryListen = (portToTry: number, allowFallback: boolean) => {
-      try {
-        const srv = serve(
-          {
-            fetch: app.fetch,
-            port: portToTry,
-            hostname,
-          },
-          (info) => {
-            process.env.AURAMIX_ACTIVE_PORT = String(info.port);
-            console.log(`[AuraMix API] Listening on http://${hostname}:${info.port}`);
-            resolve({
-              port: info.port,
-              close: () => {
-                srv.close();
-              },
-            });
-          }
-        );
-        injectWebSocket(srv);
-        srv.on('error', (err: NodeJS.ErrnoException) => {
-          if (err.code === 'EADDRINUSE' && allowFallback) {
-            console.warn(`[AuraMix API] Port ${portToTry} in use, binding dynamic port...`);
-            tryListen(0, false);
-          } else {
-            reject(err);
-          }
-        });
-      } catch (err) {
-        reject(err);
-      }
-    };
-
-    tryListen(preferredPort, process.env.AURAMIX_DESKTOP === '1');
-    void runPlaylistMetadataBackfill();
+    try {
+      const srv = serve(
+        {
+          fetch: app.fetch,
+          port: portToTry,
+          hostname,
+        },
+        (info) => {
+          resolve({ server: srv, port: info.port });
+        }
+      );
+      injectWebSocket(srv);
+      srv.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE' && allowFallback) {
+          console.warn(`[AuraMix API] HTTP port ${portToTry} in use, binding dynamic port...`);
+          bindHttpServer(0, hostname, false).then(resolve, reject);
+        } else {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      reject(err);
+    }
   });
+}
+
+function bindHttpsServer(
+  portToTry: number,
+  hostname: string,
+  keyPem: string,
+  certChainPem: string,
+  allowFallback: boolean
+): Promise<{ server: ServerType; port: number } | null> {
+  return new Promise((resolve) => {
+    try {
+      const srv = serve(
+        {
+          fetch: app.fetch,
+          createServer: createHttpsServer,
+          serverOptions: {
+            key: keyPem,
+            cert: certChainPem,
+          },
+          port: portToTry,
+          hostname,
+        },
+        (info) => {
+          resolve({ server: srv, port: info.port });
+        }
+      );
+      injectWebSocket(srv);
+      srv.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE' && allowFallback) {
+          console.warn(`[AuraMix API] HTTPS port ${portToTry} in use, binding dynamic port...`);
+          bindHttpsServer(0, hostname, keyPem, certChainPem, false).then(resolve);
+        } else {
+          console.warn('[AuraMix API] Optional LAN HTTPS listener warning:', err.message);
+          resolve(null);
+        }
+      });
+    } catch (err) {
+      console.warn('[AuraMix API] Could not start LAN HTTPS listener:', err);
+      resolve(null);
+    }
+  });
+}
+
+export async function startApiServer(
+  preferredPort?: number,
+  hostname?: string
+): Promise<{ port: number; httpsPort?: number | null; close: () => void }> {
+  const preloaded = preloadMachineEnvironment(AURAMIX_DATA_DIR);
+  const httpPortToUse = preferredPort ?? preloaded.preferredHttpPort;
+  const hostToUse = hostname ?? (process.env.AURAMIX_HOST || '0.0.0.0');
+
+  const httpBound = await bindHttpServer(httpPortToUse, hostToUse, true);
+  process.env.AURAMIX_ACTIVE_PORT = String(httpBound.port);
+  console.log(`[AuraMix API] HTTP listening on http://${hostToUse}:${httpBound.port}`);
+
+  let httpsBound: { server: ServerType; port: number } | null = null;
+  try {
+    const detected = await detectMachineIpv4Interfaces();
+    const tlsCreds = ensureLocalTlsCredentials(
+      path.join(AURAMIX_DATA_DIR, 'tls'),
+      detected.interfaces.map((i) => i.ip),
+      [os.hostname()]
+    );
+    httpsBound = await bindHttpsServer(
+      preloaded.preferredHttpsPort,
+      hostToUse,
+      tlsCreds.keyPem,
+      tlsCreds.certChainPem,
+      true
+    );
+    if (httpsBound) {
+      console.log(`[AuraMix API] Built-in HTTPS listening on https://${hostToUse}:${httpsBound.port}`);
+    }
+  } catch (err) {
+    console.warn('[AuraMix API] Local TLS setup warning:', err);
+  }
+
+  const summary = await syncMachineEnvironment({
+    dataDir: AURAMIX_DATA_DIR,
+    httpPort: httpBound.port,
+    httpsPort: httpsBound?.port ?? null,
+    onTlsUpdated: (nextCreds) => {
+      const srv = httpsBound?.server;
+      if (srv && 'setSecureContext' in srv && typeof srv.setSecureContext === 'function') {
+        srv.setSecureContext({
+          key: nextCreds.keyPem,
+          cert: nextCreds.certChainPem,
+        });
+      }
+    },
+  });
+
+  if (summary.publicOrigin) {
+    console.log(
+      `[AuraMix AutoEnv] Synced ${summary.envFilePath} -> AURAMIX_PUBLIC_ORIGIN=${summary.publicOrigin}`
+    );
+  }
+
+  void runPlaylistMetadataBackfill();
+
+  return {
+    port: httpBound.port,
+    httpsPort: httpsBound?.port ?? null,
+    close: () => {
+      try {
+        httpBound.server.close();
+      } catch {
+        // ignore
+      }
+      try {
+        httpsBound?.server.close();
+      } catch {
+        // ignore
+      }
+    },
+  };
 }
 
 if (process.env.AURAMIX_EMBEDDED !== '1') {

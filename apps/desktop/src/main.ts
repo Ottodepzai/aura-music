@@ -530,7 +530,8 @@ if (!gotSingleInstanceLock) {
       return updateState;
     });
 
-    const preferredPort = Number.parseInt(process.env.AURAMIX_PORT || '3001', 10);
+    const rawEnvPort = process.env.AURAMIX_PORT || process.env.PORT;
+    const preferredPort = rawEnvPort ? Number.parseInt(rawEnvPort, 10) : undefined;
     const { port, close } = await apiMod.startApiServer(preferredPort);
     apiCloseFn = close;
 

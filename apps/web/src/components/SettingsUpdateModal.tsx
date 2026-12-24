@@ -139,6 +139,11 @@ export const SettingsUpdateModal: React.FC = () => {
   const [updatingExtractor, setUpdatingExtractor] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [syncingEnv, setSyncingEnv] = useState(false);
+  const [showCustomEnvForm, setShowCustomEnvForm] = useState(false);
+  const [customOriginInput, setCustomOriginInput] = useState('');
+  const [spotifyIdInput, setSpotifyIdInput] = useState('');
+  const [spotifySecretInput, setSpotifySecretInput] = useState('');
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   const refreshAllStatus = async () => {
@@ -148,7 +153,13 @@ export const SettingsUpdateModal: React.FC = () => {
         fetch('/api/updater/status'),
       ]);
       if (sysResp.ok) {
-        setStorageStatus((await sysResp.json()) as SystemStorageStatus);
+        const sys = (await sysResp.json()) as SystemStorageStatus;
+        setStorageStatus(sys);
+        if (sys.machineEnv?.originSource === 'custom-env' && sys.machineEnv.publicOrigin) {
+          setCustomOriginInput(sys.machineEnv.publicOrigin);
+        } else {
+          setCustomOriginInput('');
+        }
       }
       if (updResp.ok) {
         const upd = (await updResp.json()) as AppUpdateStatus;
@@ -162,6 +173,67 @@ export const SettingsUpdateModal: React.FC = () => {
       }
     } catch {
       // ignore offline
+    }
+  };
+
+  const handleSyncMachineEnv = async (opts: { forceAutoOrigin?: boolean; saveCustom?: boolean }) => {
+    if (syncingEnv) return;
+    setSyncingEnv(true);
+    try {
+      const payload: Record<string, unknown> = opts.saveCustom
+        ? {
+            publicOrigin: customOriginInput.trim() || null,
+            forceAutoOrigin: !customOriginInput.trim(),
+            ...(spotifyIdInput.trim() ? { spotifyClientId: spotifyIdInput.trim() } : {}),
+            ...(spotifySecretInput.trim() ? { spotifyClientSecret: spotifySecretInput.trim() } : {}),
+          }
+        : {
+            rescanOnly: true,
+            forceAutoOrigin: Boolean(opts.forceAutoOrigin),
+          };
+      const resp = await fetch('/api/system/auto-env', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        machineEnv?: SystemStorageStatus['machineEnv'];
+      };
+      if (!resp.ok || !json.machineEnv) {
+        throw new Error(json.error || 'Auto-env failed');
+      }
+      setStorageStatus((prev) => (prev ? { ...prev, machineEnv: json.machineEnv } : prev));
+      if (json.machineEnv.originSource === 'custom-env' && json.machineEnv.publicOrigin) {
+        setCustomOriginInput(json.machineEnv.publicOrigin);
+      } else {
+        setCustomOriginInput('');
+      }
+      setSpotifySecretInput('');
+      showToast(
+        tx(
+          language,
+          `✓ Đã tự nhận diện & ghi vào tệp .env của máy ${json.machineEnv.hostname}!`,
+          `✓ Auto-detected & synced .env for ${json.machineEnv.hostname}!`
+        )
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message.includes('https://')
+          ? tx(
+              language,
+              'Địa chỉ AURAMIX_PUBLIC_ORIGIN tùy chỉnh phải bắt đầu bằng https://',
+              'Custom AURAMIX_PUBLIC_ORIGIN must start with https://'
+            )
+          : tx(
+              language,
+              'Không thể cập nhật biến môi trường lúc này',
+              'Could not update environment configuration right now'
+            )
+      );
+    } finally {
+      setSyncingEnv(false);
     }
   };
 
@@ -1097,6 +1169,157 @@ export const SettingsUpdateModal: React.FC = () => {
                     {storageStatus.dataDir}
                   </div>
                 )}
+              </div>
+
+              {/* Per-Machine Auto-Detected Environment (.env) */}
+              <div
+                data-testid="machine-auto-env-card"
+                className="p-4 rounded-2xl bg-[#14141A] border border-white/[0.06] space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                      <Globe className="w-3.5 h-3.5 text-teal-300" />
+                      <span>
+                        {tx(
+                          language,
+                          'Biến môi trường tự động theo máy (.env)',
+                          'Auto-Detected Machine Environment (.env)'
+                        )}
+                      </span>
+                      {storageStatus?.machineEnv?.hostname && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono-dsp text-emerald-300">
+                          {storageStatus.machineEnv.hostname}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      {tx(
+                        language,
+                        'Tự động dò IP mạng Wi-Fi/LAN, cổng PORT, chứng chỉ HTTPS nội bộ và ghi đúng tệp .env riêng cho từng máy.',
+                        'Automatically detects Wi-Fi/LAN IP, free ports, built-in HTTPS TLS, and writes the machine-specific .env file.'
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={syncingEnv}
+                      onClick={() => void handleSyncMachineEnv({ forceAutoOrigin: true })}
+                      className="px-3 py-1.5 rounded-xl bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/35 text-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                    >
+                      {syncingEnv ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {tx(language, 'Tự nhận diện & ghi .env', 'Auto-Detect & Write .env')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setMobileConnectOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <Smartphone className="w-3.5 h-3.5 text-teal-200" />
+                      <span>{tx(language, 'Mã QR Điện thoại', 'Phone QR')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {storageStatus?.machineEnv && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono-dsp">
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.05] truncate">
+                      <span className="text-zinc-500">PORT / HTTPS: </span>
+                      <span className="text-zinc-200">
+                        {storageStatus.machineEnv.httpPort} /{' '}
+                        {storageStatus.machineEnv.httpsPort ?? '—'}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.05] truncate">
+                      <span className="text-zinc-500">SPOTIFY: </span>
+                      <span className="text-emerald-300">
+                        {storageStatus.machineEnv.spotifyConfigured
+                          ? tx(language, 'Web API Keys (.env)', 'Web API Keys (.env)')
+                          : tx(language, 'Tự động (Public Parser)', 'Zero-Config Public Parser')}
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2 p-2.5 rounded-xl bg-black/40 border border-white/[0.05] break-all">
+                      <span className="text-zinc-500">AURAMIX_PUBLIC_ORIGIN: </span>
+                      <span className="text-teal-200">
+                        {storageStatus.machineEnv.publicOrigin || '—'}
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2 p-2.5 rounded-xl bg-black/40 border border-white/[0.05] break-all">
+                      <span className="text-zinc-500">
+                        {tx(language, 'Tệp .env của máy', 'Machine .env Path')}:{' '}
+                      </span>
+                      <span className="text-zinc-300">{storageStatus.machineEnv.envFilePath}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomEnvForm((v) => !v)}
+                    className="text-[11px] font-semibold text-zinc-400 hover:text-white transition"
+                  >
+                    {showCustomEnvForm
+                      ? tx(language, '▾ Ẩn tùy chỉnh nâng cao (.env)', '▾ Hide advanced .env overrides')
+                      : tx(
+                          language,
+                          '▸ Tùy chỉnh nâng cao (Reverse Proxy / Spotify API Keys)',
+                          '▸ Advanced overrides (Reverse Proxy / Spotify API Keys)'
+                        )}
+                  </button>
+
+                  {showCustomEnvForm && (
+                    <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={customOriginInput}
+                        onChange={(e) => setCustomOriginInput(e.target.value)}
+                        placeholder={tx(
+                          language,
+                          'AURAMIX_PUBLIC_ORIGIN (để trống = tự động theo IP máy)',
+                          'AURAMIX_PUBLIC_ORIGIN (leave blank = auto-detect LAN IP)'
+                        )}
+                        className="sm:col-span-2 h-8.5 px-3 rounded-xl bg-[#1C1C24] border border-white/10 text-xs text-white placeholder-zinc-500 outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={spotifyIdInput}
+                        onChange={(e) => setSpotifyIdInput(e.target.value)}
+                        placeholder="SPOTIFY_CLIENT_ID (optional)"
+                        className="h-8.5 px-3 rounded-xl bg-[#1C1C24] border border-white/10 text-xs text-white placeholder-zinc-500 outline-none"
+                      />
+                      <input
+                        type="password"
+                        value={spotifySecretInput}
+                        onChange={(e) => setSpotifySecretInput(e.target.value)}
+                        placeholder="SPOTIFY_CLIENT_SECRET (optional)"
+                        className="h-8.5 px-3 rounded-xl bg-[#1C1C24] border border-white/10 text-xs text-white placeholder-zinc-500 outline-none"
+                      />
+                      <div className="sm:col-span-2 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={syncingEnv}
+                          onClick={() => void handleSyncMachineEnv({ saveCustom: true })}
+                          className="px-3.5 py-1.5 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold transition disabled:opacity-50"
+                        >
+                          {tx(language, 'Lưu vào .env của máy', 'Save to Machine .env')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

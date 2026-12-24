@@ -169,26 +169,35 @@ Mở giao diện web tại **[http://localhost:5173](http://localhost:5173)**. V
 | `npm run release:new -- X.Y.Z` | Tạo bản phát hành mới cục bộ |
 | `npm run desktop:publish` | Tạo và đẩy bản phát hành tự động cập nhật |
 
-### Cấu hình biến môi trường (`.env`)
+### Cấu hình biến môi trường tự động theo máy (`.env`)
 
-Sao chép `.env.example` thành `.env` tại thư mục gốc nếu cần tùy chỉnh:
+**Không cần chỉnh sửa thủ công:** Ngay khi khởi động, **AuraMix** sẽ tự động nhận diện địa chỉ mạng Wi-Fi/LAN thực tế của máy, cổng khả dụng, hầm HTTPS *(nếu máy đang bật Tailscale/ngrok)* và **tự động ghi đầy đủ tệp `.env`** phù hợp cho từng máy:
+- **Bản cài đặt Windows Desktop:** tự động lưu tại `%APPDATA%\AuraMix\.env` *(đồng bộ kèm biến người dùng `AURAMIX_PUBLIC_ORIGIN` trên Windows)*.
+- **Chạy từ mã nguồn (`npm run dev`):** tự động tạo và cập nhật `.env` ngay tại thư mục gốc dự án.
+
+Bạn cũng có thể xem, quét lại mạng hoặc tùy chỉnh trực tiếp trong ứng dụng tại **Cài đặt → Sao lưu & Bộ nhớ → Biến môi trường tự động theo máy (`.env`)**.
 
 ```env
 PORT=3001
-AURAMIX_PUBLIC_ORIGIN=
+AURAMIX_HTTPS_PORT=3443
+AURAMIX_HOST=0.0.0.0
+AURAMIX_PUBLIC_ORIGIN=https://<ip-máy-tự-nhận-diện>:3443
+AURAMIX_AUTO_ORIGIN=1
 SPOTIFY_CLIENT_ID=
 SPOTIFY_CLIENT_SECRET=
 ```
 
 | Biến môi trường | Mặc định | Mô tả |
 | --- | --- | --- |
-| `PORT` | `3001` | Cổng lắng nghe của máy chủ API |
-| `AURAMIX_PUBLIC_ORIGIN` | *(trống)* | Địa chỉ HTTPS công khai khi chạy sau reverse proxy *(dùng để sinh mã QR đăng nhập điện thoại)* |
-| `SPOTIFY_CLIENT_ID` | *(trống)* | Tùy chọn — Spotify Web API Client ID *(bỏ trống sẽ tự dùng public parser không cần cấu hình)* |
+| `PORT` | `3001` | Cổng HTTP cục bộ của máy chủ API *(tự chuyển sang cổng trống nếu đang bận)* |
+| `AURAMIX_HTTPS_PORT` | `3443` | Cổng HTTPS + WSS nội bộ đi kèm chứng chỉ X.509 SAN tự sinh riêng cho từng máy |
+| `AURAMIX_PUBLIC_ORIGIN` | *(Tự động dò theo máy)* | Tự động điền `https://<IP-LAN-của-máy>:3443` hoặc địa chỉ tunnel để sinh mã **QR** đăng nhập điện thoại ngay lập tức |
+| `AURAMIX_AUTO_ORIGIN` | `1` | `1`: tự động cập nhật `AURAMIX_PUBLIC_ORIGIN` khi máy đổi mạng Wi-Fi; `0`: khóa cố định tên miền Reverse Proxy riêng |
+| `SPOTIFY_CLIENT_ID` | *(trống)* | Tùy chọn — Spotify Web API Client ID *(bỏ trống vẫn tự hoạt động qua bộ đọc công khai)* |
 | `SPOTIFY_CLIENT_SECRET` | *(trống)* | Tùy chọn — Spotify Web API Client Secret |
 
-> [!IMPORTANT]
-> **Đăng nhập từ điện thoại qua Reverse Proxy:** Truy cập bằng địa chỉ **HTTPS** của cùng máy chủ AuraMix. Hãy cấu hình `AURAMIX_PUBLIC_ORIGIN` thành địa chỉ công khai, chuyển tiếp header `Host` gốc và đặt `X-Forwarded-Proto: https` tại proxy để mã **QR** hoạt động chính xác.
+> [!TIP]
+> **Mở AuraMix trên điện thoại không cần cấu hình:** Bấm biểu tượng **Điện thoại** trên thanh trên cùng để quét mã QR HTTPS nội bộ ngay trong cùng mạng Wi-Fi. Nếu bạn dùng tên miền Reverse Proxy riêng từ Internet, chỉ cần điền địa chỉ `https://...` vào mục **Biến môi trường tự động theo máy** trong **Cài đặt** (hoặc đặt `AURAMIX_AUTO_ORIGIN=0` trong `.env`).
 
 ### Cấu trúc Monorepo
 

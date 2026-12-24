@@ -334,25 +334,29 @@ export const WrappedModal: React.FC = () => {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">
                   {tx(language, 'Biểu Đồ Khung Giờ Nghe Nhạc (24h)', '24-Hour Listening Heatmap')}
                 </h3>
-                <div className="h-28 flex items-end gap-1 pt-4">
+                <div className="h-32 flex items-stretch gap-1 pt-3">
                   {stats.hourlyHeatmap.map((count, hr) => {
-                    const hPct = Math.max(8, (count / maxHour) * 100);
+                    const hPct = count > 0 ? Math.max(12, Math.round((count / maxHour) * 100)) : 6;
                     return (
-                      <div key={hr} className="flex-1 flex flex-col items-center gap-1">
-                        <div
-                          style={{ height: `${hPct}%` }}
-                          title={tx(
-                            language,
-                            `${hr}:00 — ${count} lượt nghe`,
-                            `${hr}:00 — ${count} plays`
-                          )}
-                          className={`w-full rounded-t transition ${
-                            count > 0 ? 'bg-[#1DB954]' : 'bg-white/8'
-                          }`}
-                        />
-                        {hr % 6 === 0 && (
-                          <span className="text-[9px] font-mono text-zinc-500">{hr}h</span>
-                        )}
+                      <div key={hr} className="flex-1 h-full flex flex-col items-center justify-end gap-1">
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            style={{ height: `${hPct}%` }}
+                            title={tx(
+                              language,
+                              `${hr}:00 — ${count} lượt nghe`,
+                              `${hr}:00 — ${count} plays`
+                            )}
+                            className={`w-full rounded-t transition-all ${
+                              count > 0
+                                ? 'bg-[#1DB954] shadow-[0_0_8px_rgba(29,185,84,0.35)]'
+                                : 'bg-white/10'
+                            }`}
+                          />
+                        </div>
+                        <span className="h-3 text-[9px] leading-3 font-mono text-zinc-500">
+                          {hr % 6 === 0 ? `${hr}h` : ''}
+                        </span>
                       </div>
                     );
                   })}

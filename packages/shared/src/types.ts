@@ -422,6 +422,29 @@ export interface AppUpdateStatus {
   errorMessage?: string | null;
 }
 
+export interface MachineNetworkEndpoint {
+  name: string;
+  ip: string;
+  url: string;
+  kind: 'lan' | 'vpn' | 'tunnel' | 'custom';
+  preferred: boolean;
+}
+
+export interface MachineEnvSummary {
+  hostname: string;
+  envFilePath: string;
+  httpPort: number;
+  httpsPort: number | null;
+  publicOrigin: string | null;
+  originSource: 'auto-lan-https' | 'auto-tunnel' | 'custom-env';
+  primaryIp: string | null;
+  spotifyConfigured: boolean;
+  discordClientId: string;
+  tlsCertReady: boolean;
+  endpoints: MachineNetworkEndpoint[];
+  syncedAt: string;
+}
+
 export interface SystemStorageStatus {
   appVersion: string;
   isDesktop: boolean;
@@ -431,6 +454,7 @@ export interface SystemStorageStatus {
   audioCacheBytes: number;
   ytDlpRunner: string | null;
   ytDlpVersion?: string | null;
+  machineEnv?: MachineEnvSummary;
 }
 
 export interface LibraryBackupPayload {

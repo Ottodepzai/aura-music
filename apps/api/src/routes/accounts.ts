@@ -67,7 +67,10 @@ export function getPublicOrigin(): URL | null {
 function secureOrigin(c: Context<AccountEnv>): boolean {
   const external = getPublicOrigin();
   const url = new URL(c.req.url);
-  if (url.protocol === 'https:') return true;
+  const encryptedSocket = Boolean(
+    (c.env?.incoming?.socket as { encrypted?: boolean } | undefined)?.encrypted
+  );
+  if (url.protocol === 'https:' || encryptedSocket) return true;
   if (!external) return false;
   const address = c.env?.incoming?.socket.remoteAddress;
   return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address ?? '') &&
