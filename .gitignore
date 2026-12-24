@@ -5,6 +5,10 @@ dist/
 *.db-shm
 *.db-wal
 .env
+/data/
+apps/api/data/
+**/tls/*.pem
+**/tls/*.crt
 .cache/
 .bin/
 apps/api/.bin/

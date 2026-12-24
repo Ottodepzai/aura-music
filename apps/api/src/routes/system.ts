@@ -15,13 +15,21 @@ import {
   clearAudioDiskCache,
   getAudioCacheStats,
 } from '../services/audioDiskCache.js';
+import {
+  getCachedMachineEnvSummary,
+  syncMachineEnvironment,
+  updateMachineEnvOverrides,
+} from '../services/envAutoConfig.js';
 import { forceUpdateYtDlpBinary, getYtDlpVersionInfo } from '../services/youtube.js';
 
 export const systemRoutes = new Hono();
 
 systemRoutes.get('/status', async (c) => {
-  const cache = getAudioCacheStats();
-  const ytdlp = await getYtDlpVersionInfo();
+  const [cache, ytdlp, machineEnv] = await Promise.all([
+    Promise.resolve(getAudioCacheStats()),
+    getYtDlpVersionInfo(),
+    Promise.resolve(getCachedMachineEnvSummary() ?? syncMachineEnvironment()),
+  ]);
   const payload: SystemStorageStatus = {
     appVersion,
     isDesktop: process.env.AURAMIX_DESKTOP === '1',
@@ -31,16 +39,55 @@ systemRoutes.get('/status', async (c) => {
     audioCacheBytes: cache.bytes,
     ytDlpRunner: ytdlp.runner,
     ytDlpVersion: ytdlp.version,
+    machineEnv,
   };
   return c.json(payload);
 });
 
-systemRoutes.get('/mobile-connect', (c) => {
+systemRoutes.get('/mobile-connect', async (c) => {
+  const machineEnv = await syncMachineEnvironment();
   const publicOrigin = getPublicOrigin();
   const requestUrl = new URL(c.req.url);
-  return c.json({ primaryUrl: publicOrigin?.origin ?? (requestUrl.protocol === 'https:' ? requestUrl.origin : null) });
+  const encryptedSocket = Boolean(
+    (
+      (c.env as { incoming?: { socket?: { encrypted?: boolean } } } | undefined)?.incoming?.socket
+    )?.encrypted
+  );
+  const primaryUrl =
+    machineEnv.publicOrigin ??
+    publicOrigin?.origin ??
+    (requestUrl.protocol === 'https:' || encryptedSocket ? requestUrl.origin : null);
+  return c.json({
+    primaryUrl,
+    machineEnv,
+  });
 });
 
+systemRoutes.post('/auto-env', bodyLimit({ maxSize: 8192 }), async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      rescanOnly?: boolean;
+      forceAutoOrigin?: boolean;
+      publicOrigin?: string | null;
+      spotifyClientId?: string;
+      spotifyClientSecret?: string;
+    };
+    const machineEnv = body.rescanOnly
+      ? await syncMachineEnvironment({ forceAutoOrigin: Boolean(body.forceAutoOrigin) })
+      : await updateMachineEnvOverrides({
+          publicOrigin: body.publicOrigin,
+          autoOrigin: Boolean(body.forceAutoOrigin),
+          spotifyClientId: body.spotifyClientId,
+          spotifyClientSecret: body.spotifyClientSecret,
+        });
+    return c.json({ ok: true, machineEnv });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : 'Could not update machine environment' },
+      400
+    );
+  }
+});
 
 systemRoutes.post('/clear-cache', (c) => {
   const res = clearAudioDiskCache();
