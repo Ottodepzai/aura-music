@@ -89,6 +89,7 @@ export function handleJamMessage(
       state: {
         roomId,
         hostId: ctxRef.peerId,
+        hostOnlyControl: Boolean(msg.hostOnlyControl),
         peers: [peer],
         currentTrack: (msg.currentTrack as Track | null) ?? null,
         queue: (msg.queue as Track[]) ?? [],
@@ -148,9 +149,20 @@ export function handleJamMessage(
     return;
   }
 
+  if (type === 'set_host_lock' && ctxRef.roomId) {
+    const room = rooms.get(ctxRef.roomId);
+    if (!room || room.state.hostId !== ctxRef.peerId) return;
+    room.state.hostOnlyControl = Boolean(msg.hostOnlyControl);
+    broadcastRoom(room);
+    return;
+  }
+
   if (type === 'sync_state' && ctxRef.roomId) {
     const room = rooms.get(ctxRef.roomId);
     if (!room) return;
+    if (room.state.hostOnlyControl && room.state.hostId !== ctxRef.peerId) {
+      return;
+    }
 
     if (msg.currentTrack !== undefined) {
       room.state.currentTrack = msg.currentTrack as Track | null;

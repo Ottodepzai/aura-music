@@ -1,5 +1,6 @@
 import {
   ALCHEMY_RECIPE_META,
+  computeTapTempoBpm,
   getHarmonicCompatibility,
   type EqTransitionType,
   type FilterTransitionType,
@@ -10,15 +11,18 @@ import {
   type VolumeCurveType,
 } from '@auramix/shared';
 import {
+  Activity,
   Check,
   Magnet,
   Play,
+  Sparkles,
   Square,
   Wand2,
   X,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { getAudioBridge, useAuraStore } from '../store/useAuraStore';
+import { tx } from '../utils/i18n';
 import { CamelotPill } from './CamelotPill';
 
 function evalVolumeOut(type: VolumeCurveType, p: number): number {
@@ -52,7 +56,10 @@ export const TransitionStudio: React.FC = () => {
     updateEditingTransition,
     applyTransitionPreset,
     saveEditingTransition,
+    applyTransitionToEntirePlaylist,
+    calibrateTrackBpm,
     closeRightPanel,
+    language,
   } = useAuraStore();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -60,13 +67,28 @@ export const TransitionStudio: React.FC = () => {
   const [analysisB, setAnalysisB] = useState<TrackAnalysis | null>(null);
   const [isAuditioning, setIsAuditioning] = useState(false);
   const [auditionProgress, setAuditionProgress] = useState<number | null>(null);
+  const [tapTargetDeck, setTapTargetDeck] = useState<'A' | 'B'>('A');
+  const [tapCount, setTapCount] = useState(0);
+  const [liveTappedBpm, setLiveTappedBpm] = useState<number | null>(null);
+  const tapTimesRef = useRef<number[]>([]);
   const dragRef = useRef<{ startX: number; startOffset: number } | null>(null);
+
+  // Stop any running transition audition cleanly whenever TransitionStudio unmounts
+  useEffect(() => {
+    return () => {
+      getAudioBridge()?.stopAudition?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!editingPair) return;
     let cancelled = false;
+    getAudioBridge()?.stopAudition?.();
     setIsAuditioning(false);
     setAuditionProgress(null);
+    tapTimesRef.current = [];
+    setTapCount(0);
+    setLiveTappedBpm(null);
 
     const loadBoth = async () => {
       const a = editingPair.fromTrack;
@@ -75,14 +97,14 @@ export const TransitionStudio: React.FC = () => {
         const [ra, rb] = await Promise.all([
           fetch(
             `/api/analyze/${encodeURIComponent(a.streamId)}?title=${encodeURIComponent(a.title)}&artist=${encodeURIComponent(a.artist)}&bpm=${a.bpm}&key=${a.camelotKey}&duration=${a.duration}`
-          ).then((r) => r.json() as Promise<TrackAnalysis>),
+          ).then((r) => (r.ok ? (r.json() as Promise<TrackAnalysis>) : null)),
           fetch(
             `/api/analyze/${encodeURIComponent(b.streamId)}?title=${encodeURIComponent(b.title)}&artist=${encodeURIComponent(b.artist)}&bpm=${b.bpm}&key=${b.camelotKey}&duration=${b.duration}`
-          ).then((r) => r.json() as Promise<TrackAnalysis>),
+          ).then((r) => (r.ok ? (r.json() as Promise<TrackAnalysis>) : null)),
         ]);
         if (!cancelled) {
-          setAnalysisA(ra);
-          setAnalysisB(rb);
+          if (ra) setAnalysisA(ra);
+          if (rb) setAnalysisB(rb);
         }
       } catch {
         // Fallback synthetic peaks if offline without cached analysis
@@ -311,32 +333,69 @@ export const TransitionStudio: React.FC = () => {
     }
   };
 
+  const targetTapTrack = tapTargetDeck === 'A' ? fromTrack : toTrack;
+
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const prev = tapTimesRef.current;
+    const last = prev[prev.length - 1];
+    // Reset sequence if more than 2.4s elapsed since previous tap
+    const nextTaps = last !== undefined && now - last > 2400 ? [now] : [...prev.slice(-7), now];
+    tapTimesRef.current = nextTaps;
+    setTapCount(nextTaps.length);
+    const computed = computeTapTempoBpm(nextTaps);
+    if (computed !== null) {
+      setLiveTappedBpm(computed);
+    }
+  };
+
   return (
     <aside className="h-full aura-glass rounded-2xl flex flex-col overflow-hidden select-none">
       {/* Studio Header */}
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
-        <div className="font-display font-bold text-sm text-white">Alchemy Transition Studio</div>
+        <div className="font-display font-bold text-sm text-white truncate">
+          {tx(language, 'Phòng Thu Chuyển Bài DJ', 'Alchemy Transition Studio')}
+        </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={() => applyTransitionPreset('Auto')}
-            title="Auto-select AuraMix Alchemy recipe"
+            title={tx(language, 'Tự động chọn công thức Alchemy tối ưu', 'Auto-select AuraMix Alchemy recipe')}
             className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[var(--aura-accent)] transition"
           >
             <Wand2 className="w-3.5 h-3.5" />
           </button>
 
           <button
-            onClick={() => void saveEditingTransition()}
-            className="inline-flex items-center gap-1 px-3.5 py-1 rounded-full aura-accent-btn font-bold text-xs"
+            type="button"
+            data-testid="transition-apply-all-btn"
+            onClick={() => void applyTransitionToEntirePlaylist()}
+            title={tx(
+              language,
+              'Áp dụng kiểu chuyển bài & thời lượng này cho toàn bộ các cặp bài trong playlist',
+              'Apply this transition recipe & overlap across all track pairs in the playlist'
+            )}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 font-semibold text-[11px] text-zinc-200 transition"
           >
-            <Check className="w-3.5 h-3.5" /> Save
+            <Sparkles className="w-3 h-3 text-[var(--aura-accent)]" />
+            <span>{tx(language, 'Áp toàn bộ', 'Apply All')}</span>
           </button>
 
           <button
+            type="button"
+            onClick={() => void saveEditingTransition()}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full aura-accent-btn font-bold text-xs"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>{tx(language, 'Lưu', 'Save')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={closeRightPanel}
             aria-label="Close Transition Studio"
-            title="Close Transition Studio"
+            title={tx(language, 'Đóng Phòng thu chuyển bài', 'Close Transition Studio')}
             className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />
@@ -355,11 +414,11 @@ export const TransitionStudio: React.FC = () => {
             />
             <div className="min-w-0 flex-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                Outgoing • Deck A
+                {tx(language, 'Bài ra • Deck A', 'Outgoing • Deck A')}
               </div>
               <div className="text-xs font-semibold text-white truncate">{fromTrack.title}</div>
             </div>
-            <span className="text-[11px] font-mono text-zinc-300">{fromTrack.bpm}</span>
+            <span className="text-[11px] font-mono text-zinc-300">{fromTrack.bpm} BPM</span>
             <CamelotPill camelotKey={fromTrack.camelotKey} compact />
           </div>
 
@@ -371,19 +430,113 @@ export const TransitionStudio: React.FC = () => {
             />
             <div className="min-w-0 flex-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
-                Incoming • Deck B
+                {tx(language, 'Bài vào • Deck B', 'Incoming • Deck B')}
               </div>
               <div className="text-xs font-semibold text-white truncate">{toTrack.title}</div>
             </div>
-            <span className="text-[11px] font-mono text-zinc-300">{toTrack.bpm}</span>
+            <span className="text-[11px] font-mono text-zinc-300">{toTrack.bpm} BPM</span>
             <CamelotPill camelotKey={toTrack.camelotKey} compact />
           </div>
 
           <div className="flex items-center justify-between px-1 text-[11px]">
-            <span className="text-zinc-400">Harmonic Wheel Match:</span>
+            <span className="text-zinc-400">
+              {tx(language, 'Độ khớp Vòng tròn Hòa âm:', 'Harmonic Wheel Match:')}
+            </span>
             <span className="font-bold text-[#1DB954]">
               {harmonic.label} ({harmonic.score}%)
             </span>
+          </div>
+
+          {/* Live DJ Tap BPM & Half/Double Tempo Calibrator */}
+          <div
+            data-testid="tap-bpm-calibrator"
+            className="p-2.5 rounded-xl bg-[#15151A] border border-white/[0.08] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-teal-300" />
+                {tx(language, 'Gõ nhịp Tap BPM & Hiệu chỉnh Tempo', 'Live Tap BPM & Tempo Calibrator')}
+              </span>
+              <div className="inline-flex rounded-lg bg-black/40 p-0.5 border border-white/10 text-[10px] font-bold">
+                {(['A', 'B'] as const).map((dk) => (
+                  <button
+                    key={dk}
+                    type="button"
+                    onClick={() => {
+                      setTapTargetDeck(dk);
+                      tapTimesRef.current = [];
+                      setTapCount(0);
+                      setLiveTappedBpm(null);
+                    }}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      tapTargetDeck === dk
+                        ? dk === 'A'
+                          ? 'bg-amber-400 text-black'
+                          : 'bg-sky-400 text-black'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Deck {dk}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleTapTempo}
+                className="flex-1 min-w-28 h-7 px-2.5 rounded-lg bg-teal-400/15 hover:bg-teal-400/25 active:scale-97 border border-teal-400/35 text-[11px] font-bold text-teal-200 transition"
+              >
+                {liveTappedBpm !== null
+                  ? `${tx(language, 'Gõ nhịp', 'Tap')}: ${liveTappedBpm} BPM (${tapCount})`
+                  : tapCount > 0
+                    ? tx(language, `Gõ tiếp… (${tapCount}/3)`, `Keep tapping… (${tapCount}/3)`)
+                    : tx(language, '🥁 Gõ theo nhịp (Tap BPM)', '🥁 Tap Beat Rhythm')}
+              </button>
+
+              {liveTappedBpm !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void calibrateTrackBpm(targetTapTrack.id, liveTappedBpm);
+                    tapTimesRef.current = [];
+                    setTapCount(0);
+                    setLiveTappedBpm(null);
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-[#1DB954] hover:brightness-110 text-[11px] font-extrabold text-black transition"
+                >
+                  {tx(language, 'Áp dụng', 'Apply')}
+                </button>
+              )}
+
+              <button
+                type="button"
+                title={tx(language, 'Chia đôi nhịp (Half-Time ½×)', 'Half-Time BPM (½×)')}
+                onClick={() =>
+                  void calibrateTrackBpm(
+                    targetTapTrack.id,
+                    Math.max(50, Math.round((targetTapTrack.bpm || 120) / 2))
+                  )
+                }
+                className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.13] border border-white/10 text-[10.5px] font-mono font-bold text-zinc-300"
+              >
+                ½×
+              </button>
+              <button
+                type="button"
+                title={tx(language, 'Nhân đôi nhịp (Double-Time 2×)', 'Double-Time BPM (2×)')}
+                onClick={() =>
+                  void calibrateTrackBpm(
+                    targetTapTrack.id,
+                    Math.min(220, Math.round((targetTapTrack.bpm || 120) * 2))
+                  )
+                }
+                className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.13] border border-white/10 text-[10.5px] font-mono font-bold text-zinc-300"
+              >
+                2×
+              </button>
+            </div>
           </div>
         </div>
 

@@ -231,6 +231,15 @@ export const App: React.FC = () => {
   const [fallbackFloatingPip, setFallbackFloatingPip] = useState(false);
   const [resyncPlaylistId, setResyncPlaylistId] = useState<string | null>(null);
 
+  // Keep Jam Room WebSocket, NTP drift clock, and ?jam=CODE invite detection alive at App root
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    void import('./services/jamClient').then((mod) => {
+      cleanup = mod.initJamClientLifecycle();
+    });
+    return () => cleanup?.();
+  }, []);
+
   // Living Dynamic Accent Engine: updates CSS custom properties ONCE per track/theme change
   // (never spams :root style recalculations mid-animation!)
   useEffect(() => {
