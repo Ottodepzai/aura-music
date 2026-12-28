@@ -716,16 +716,60 @@ export function getStreamMapping(trackKey: string): { streamId: string; confiden
   return { streamId: row.stream_id, confidence: row.confidence };
 }
 
-export function saveStreamMapping(trackKey: string, streamId: string, confidence = 100): void {
-  db.prepare(`
-    INSERT INTO stream_mappings (track_key, stream_id, confidence, updated_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(track_key) DO UPDATE SET
-      stream_id = excluded.stream_id,
-      confidence = excluded.confidence,
-      updated_at = excluded.updated_at
-  `).run(trackKey, streamId, confidence, new Date().toISOString());
-}
+export const saveStreamMapping = db.transaction(
+  (trackKey: string, streamId: string, confidence = 100): void => {
+    const now = new Date().toISOString();
+    const baseKey = trackKey.split('#')[0] ?? trackKey;
+
+    db.prepare(`
+      INSERT INTO stream_mappings (track_key, stream_id, confidence, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(track_key) DO UPDATE SET
+        stream_id = excluded.stream_id,
+        confidence = excluded.confidence,
+        updated_at = excluded.updated_at
+    `).run(baseKey, streamId, confidence, now);
+
+    const matchesKey = (t: Track): boolean =>
+      t.id === trackKey ||
+      t.id === baseKey ||
+      t.originalTrackId === trackKey ||
+      t.originalTrackId === baseKey ||
+      (t.id.split('#')[0] ?? t.id) === baseKey;
+
+    // Persist swapped stream directly into stored playlists so restarts never revert to broken streams
+    for (const pl of listPlaylists()) {
+      let changed = false;
+      const nextTracks = pl.tracks.map((t) => {
+        if (!matchesKey(t)) return t;
+        changed = true;
+        return { ...t, streamId, matchConfidence: confidence };
+      });
+      if (changed) {
+        upsertPlaylist({ ...pl, tracks: nextTracks });
+      }
+    }
+
+    // Persist swapped stream into favorites if present
+    const favRows = db
+      .prepare('SELECT track_id, track_json FROM favorites')
+      .all() as Array<{ track_id: string; track_json: string }>;
+    const updateFavStmt = db.prepare(
+      'UPDATE favorites SET stream_id = ?, track_json = ? WHERE track_id = ?'
+    );
+    for (const row of favRows) {
+      try {
+        const parsed = JSON.parse(row.track_json) as Track;
+        if (matchesKey(parsed)) {
+          const updatedTrack: Track = { ...parsed, streamId, matchConfidence: confidence };
+          updateFavStmt.run(streamId, JSON.stringify(updatedTrack), row.track_id);
+        }
+      } catch {
+        // ignore malformed row
+      }
+    }
+  }
+);
 
 export interface CachedArtworkRecord {
   cacheKey: string;

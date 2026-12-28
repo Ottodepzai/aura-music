@@ -152,6 +152,7 @@ export interface AuraStoreState {
   jamRoom: JamRoomState | null;
   jamConnected: boolean;
   jamPeerId: string | null;
+  jamInviteCode: string;
 
   // Actions
   showToast: (msg: string) => void;
@@ -228,6 +229,7 @@ export interface AuraStoreState {
   handlePlaybackFailure: (track: Track, message: string) => void;
   setPlaybackError: (err: { track: Track; message: string } | null) => void;
   applyRealTrackAnalysis: (streamId: string, analysis: TrackAnalysis) => void;
+  calibrateTrackBpm: (trackId: string, nextBpm: number) => Promise<void>;
   jumpToTransitionPreview: () => void;
   setVibeRadioEnabled: (enabled: boolean) => void;
   setClickMixStyle: (style: ClickMixStyle) => void;
@@ -242,6 +244,8 @@ export interface AuraStoreState {
   updateEditingTransition: (patch: Partial<TransitionConfig>) => void;
   applyTransitionPreset: (preset: TransitionPreset) => void;
   saveEditingTransition: () => Promise<void>;
+  applyTransitionToEntirePlaylist: () => Promise<void>;
+  setJamInviteCode: (code: string) => void;
   closeRightPanel: () => void;
   setRightPanel: (mode: RightPanelMode) => void;
 
@@ -607,6 +611,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   jamRoom: null,
   jamConnected: false,
   jamPeerId: null,
+  jamInviteCode: '',
 
   favorites: [],
   favoriteKeySet: new Set<string>(),
@@ -1803,8 +1808,153 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     } catch {
       // ignore
     }
-    get().showToast(`Saved ${editing.config.preset} transition (${editing.config.overlapSeconds}s)`);
+    const lang = get().language;
+    get().showToast(
+      tx(
+        lang,
+        `✓ Đã lưu chuyển bài ${editing.config.preset} (${editing.config.overlapSeconds}s)`,
+        `✓ Saved ${editing.config.preset} transition (${editing.config.overlapSeconds}s)`
+      )
+    );
   },
+
+  applyTransitionToEntirePlaylist: async () => {
+    const editing = get().editingPair;
+    if (!editing) return;
+    audioBridge?.stopAudition?.();
+
+    const pl = get().playlists.find((p) => p.id === editing.playlistId);
+    if (!pl || pl.tracks.length < 2) return;
+
+    const template = editing.config;
+    const nextTransitions: Record<string, TransitionConfig> = {};
+    for (let i = 0; i < pl.tracks.length - 1; i++) {
+      const a = pl.tracks[i]!;
+      const b = pl.tracks[i + 1]!;
+      const key = `${a.id}->${b.id}`;
+      const harm = getHarmonicCompatibility(a.camelotKey, b.camelotKey);
+      const basePreset =
+        template.preset === 'Auto'
+          ? createPresetTransition(pl.id, a, b, 'Auto')
+          : createPresetTransition(
+              pl.id,
+              a,
+              b,
+              harm.label === 'Clash Risk' && template.eqMode === 'center_bass_swap'
+                ? 'Velvet Wash'
+                : template.preset
+            );
+      nextTransitions[key] =
+        template.preset === 'Auto'
+          ? {
+              ...basePreset,
+              overlapSeconds: template.overlapSeconds,
+              snapToBeat: template.snapToBeat,
+              beatmatch: template.beatmatch,
+            }
+          : {
+              ...basePreset,
+              overlapSeconds: template.overlapSeconds,
+              volumeCurve: template.volumeCurve,
+              eqMode:
+                harm.label === 'Clash Risk' && template.eqMode === 'center_bass_swap'
+                  ? 'smooth_bass_fade'
+                  : template.eqMode,
+              filterMode: template.filterMode,
+              fxMode: template.fxMode,
+              loopMode: template.loopMode,
+              snapToBeat: template.snapToBeat,
+              beatmatch: template.beatmatch,
+            };
+    }
+
+    const updated: Playlist = {
+      ...pl,
+      mixMode: true,
+      transitions: nextTransitions,
+    };
+    set((s) => ({
+      playlists: s.playlists.map((p) => (p.id === pl.id ? updated : p)),
+      mixCascadeTick: s.mixCascadeTick + 1,
+    }));
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+    } catch {
+      // ignore
+    }
+    const pairCount = pl.tracks.length - 1;
+    const lang = get().language;
+    get().showToast(
+      tx(
+        lang,
+        `✓ Đã áp dụng chuyển bài ${template.preset} (${template.overlapSeconds}s) cho toàn bộ ${pairCount} cặp bài!`,
+        `✓ Applied ${template.preset} (${template.overlapSeconds}s) across all ${pairCount} pairs!`
+      )
+    );
+  },
+
+  calibrateTrackBpm: async (trackId, nextBpm) => {
+    const clampedBpm = Math.max(50, Math.min(220, Math.round(nextBpm)));
+    const baseKey = trackId.split('#')[0] ?? trackId;
+    const matches = (t: Track) =>
+      t.id === trackId ||
+      t.id === baseKey ||
+      t.originalTrackId === trackId ||
+      t.originalTrackId === baseKey ||
+      (t.id.split('#')[0] ?? t.id) === baseKey;
+
+    const changedPlaylists: Playlist[] = [];
+    set((s) => {
+      const patch = (t: Track): Track => (matches(t) ? { ...t, bpm: clampedBpm } : t);
+      const nextPlaylists = s.playlists.map((pl) => {
+        if (!pl.tracks.some(matches)) return pl;
+        const updatedPl = { ...pl, tracks: pl.tracks.map(patch) };
+        changedPlaylists.push(updatedPl);
+        return updatedPl;
+      });
+      const nextEditing = s.editingPair
+        ? {
+            ...s.editingPair,
+            fromTrack: patch(s.editingPair.fromTrack),
+            toTrack: patch(s.editingPair.toTrack),
+          }
+        : null;
+      return {
+        playlists: nextPlaylists,
+        favorites: s.favorites.map(patch),
+        queue: s.queue.map(patch),
+        currentTrack: s.currentTrack ? patch(s.currentTrack) : null,
+        editingPair: nextEditing,
+      };
+    });
+
+    for (const pl of changedPlaylists) {
+      try {
+        await fetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pl),
+        });
+      } catch {
+        // ignore offline
+      }
+    }
+
+    const lang = get().language;
+    get().showToast(
+      tx(
+        lang,
+        `✓ Đã hiệu chỉnh nhịp bài hát thành ${clampedBpm} BPM`,
+        `✓ Calibrated track tempo to ${clampedBpm} BPM`
+      )
+    );
+  },
+
+  setJamInviteCode: (code) => set({ jamInviteCode: code }),
 
   closeRightPanel: () => {
     audioBridge?.stopAudition?.();
@@ -1856,19 +2006,29 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
 
   swapTrackStream: async (trackId, newStreamTrack) => {
     const nextStreamId = newStreamTrack.streamId;
+    const baseKey = trackId.split('#')[0] ?? trackId;
     set((s) => {
+      const matches = (t: Track): boolean =>
+        t.id === trackId ||
+        t.id === baseKey ||
+        t.originalTrackId === trackId ||
+        t.originalTrackId === baseKey ||
+        (t.id.split('#')[0] ?? t.id) === baseKey;
       const patchTrack = (t: Track): Track =>
-        t.id === trackId ? { ...t, streamId: nextStreamId, matchConfidence: 100 } : t;
+        matches(t) ? { ...t, streamId: nextStreamId, matchConfidence: 100 } : t;
       const nextPlaylists = s.playlists.map((pl) => ({
         ...pl,
         tracks: pl.tracks.map(patchTrack),
       }));
+      const nextFavorites = s.favorites.map(patchTrack);
       return {
         playlists: nextPlaylists,
+        favorites: nextFavorites,
+        favoriteKeySet: buildFavSet(nextFavorites),
         searchResults: s.searchResults.map(patchTrack),
         searchTikTokResults: s.searchTikTokResults?.map(patchTrack) ?? null,
         queue: s.queue.map(patchTrack),
-        currentTrack: s.currentTrack?.id === trackId ? patchTrack(s.currentTrack) : s.currentTrack,
+        currentTrack: s.currentTrack && matches(s.currentTrack) ? patchTrack(s.currentTrack) : s.currentTrack,
         swapTargetTrack: null,
       };
     });
@@ -1884,10 +2044,17 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     }
 
     const updatedCurrent = get().currentTrack;
-    if (updatedCurrent?.id === trackId) {
+    if (updatedCurrent && (updatedCurrent.id === trackId || (updatedCurrent.id.split('#')[0] ?? '') === baseKey)) {
       audioBridge?.loadAndPlay(updatedCurrent);
     }
-    get().showToast(`Swapped audio stream to "${newStreamTrack.title}"`);
+    const lang = get().language;
+    get().showToast(
+      tx(
+        lang,
+        `✓ Đã đổi nguồn âm thanh sang "${newStreamTrack.title}"`,
+        `✓ Swapped audio stream to "${newStreamTrack.title}"`
+      )
+    );
   },
 
   updateDsp: (patch) => {

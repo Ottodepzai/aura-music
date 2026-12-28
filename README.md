@@ -70,9 +70,10 @@
 
 ### Phối nhạc & Hiệu ứng âm thanh
 
-- **Bàn mix hai deck:** Chuyển bài tự nhiên hoặc chủ động nghe trước đoạn chuyển trong **Transition Studio**.
+- **Bàn mix hai deck & Hiệu chỉnh `Tap BPM` trực tiếp (nâng cấp ở v1.2.2):** Chuyển bài tự nhiên hoặc chủ động nghe trước đoạn chuyển trong **Transition Studio**, gõ nhịp trực tiếp bằng **`Tap BPM`** hoặc bấm **`½×` / `2×`** để chuẩn hóa bài hát bị nhận diện gấp đôi/một nửa tốc độ, và bấm **Áp toàn bộ** để phủ nhanh cấu hình chuyển bài cho toàn bộ playlist.
 - **Phối nhạc hài hòa & Hàng chờ thông minh:** Hỗ trợ sắp xếp playlist và **Xếp hài hòa** trực tiếp hàng chờ dựa trên **BPM** & **vòng tròn tông Camelot**, chọn **Phát tiếp theo**, đổi thứ tự bài sắp phát, **lọc nhanh không dấu** ngay trong playlist hoặc **Lưu hàng chờ thành Playlist** mới.
-- **Bộ công cụ Playlist DJ (từ v1.2.0):** Phát hiện và **Dọn bài trùng** *(lọc trùng cả mã stream lẫn tên/ca sĩ tiếng Việt có dấu hoặc không dấu)* chỉ bằng một cú nhấp, **Nhân bản** playlist kèm đầy đủ cấu hình chuyển bài để thử nghiệm bản phối mới, và **Chép Setlist** định dạng sẵn mốc thời gian `MM:SS`, BPM & tông Camelot cho phần mô tả YouTube hoặc livestream.
+- **Bộ công cụ Playlist DJ & Nhập/Xuất `.M3U8` (nâng cấp ở v1.2.2):** Phát hiện và **Dọn bài trùng** *(lọc trùng cả mã stream lẫn tên/ca sĩ tiếng Việt có dấu hoặc không dấu)* chỉ bằng một cú nhấp, **Nhân bản** playlist kèm đầy đủ cấu hình chuyển bài, **Chép Setlist** kèm mốc giờ `MM:SS`, **Xuất `.M3U8`** chuẩn UTF-8 cho Rekordbox/VirtualDJ/VLC, hoặc dán bất kỳ bình luận tracklist YouTube / tệp `.m3u8` nào vào hộp thoại **Nhập Playlist** để tự động ghép nguồn âm thanh và chuyển bài DJ.
+- **Phòng nghe chung Jam Room & Trình phát nổi PiP (nâng cấp ở v1.2.2):** Duy trì kết nối **Jam Room** bền vững ngay cả khi chuyển ngăn giao diện, mời bạn bè quét **mã QR HTTPS** qua Wi-Fi hoặc mở liên kết `/?jam=CODE`, bật **Khóa điều khiển DJ** để giữ quyền điều phối cho chủ phòng, và hát theo lời nhạc đồng bộ kèm thanh tua trực tiếp trên cửa sổ nổi **Picture-in-Picture**.
 - **Tốc độ phát tùy chỉnh & Khóa tông giọng Pitch Lock (từ v1.2.0):** Tinh chỉnh tốc độ phát từ **`0.75×` đến `1.50×`** trong bảng DSP với chế độ **Giữ tông giọng (`Pitch Lock`)** hoặc tắt khóa tông để tạo chất âm băng từ/đĩa than, bên cạnh hai chế độ **Slowed + Reverb** và **Nightcore**.
 - **Bộ xử lý Web Audio:** Tùy biến màu âm trực tiếp với EQ 10 dải, AutoEq tai nghe, âm thanh xoay 8D, 4 không gian vang (**Room**, **Hall**, **Plate**, **Cathedral**) và thanh trộn **Mix**.
 

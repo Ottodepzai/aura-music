@@ -3,6 +3,7 @@ import {
   createPresetTransition,
   deduplicatePlaylistTracks,
   DJ_SET_ARCS,
+  formatPlaylistM3u8,
   formatPlaylistSetlist,
   getHarmonicCompatibility,
   normalizeMusicText,
@@ -314,6 +315,32 @@ export const PlaylistMixView: React.FC<{
         )
       );
     }
+  };
+
+  const handleExportM3u8 = () => {
+    if (!playlist || playlist.tracks.length === 0 || typeof document === 'undefined') return;
+    const m3uContent = formatPlaylistM3u8(playlist.name, playlist.tracks);
+    const safeFileBase =
+      playlist.name
+        .replace(/[\\/:*?"<>|]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'AuraMix-Set';
+    const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeFileBase}.m3u8`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(
+      tx(
+        language,
+        `✓ Đã xuất tệp "${safeFileBase}.m3u8" (${playlist.tracks.length} bài)`,
+        `✓ Exported "${safeFileBase}.m3u8" (${playlist.tracks.length} tracks)`
+      )
+    );
   };
 
   useEffect(() => {
@@ -774,28 +801,44 @@ export const PlaylistMixView: React.FC<{
             </button>
 
             {playlist.tracks.length > 0 && (
-              <button
-                type="button"
-                data-testid="playlist-copy-setlist-btn"
-                onClick={() => void handleCopySetlist()}
-                title={tx(
-                  language,
-                  'Sao chép danh sách bài hát kèm mốc thời gian, BPM & Camelot Key cho YouTube/livestream',
-                  'Copy formatted DJ Setlist with timestamps, BPM & Camelot keys'
-                )}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
-              >
-                {setlistCopied ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-zinc-300" />
-                )}
-                <span>
-                  {setlistCopied
-                    ? tx(language, 'Đã chép', 'Copied')
-                    : tx(language, 'Chép Setlist', 'Copy Setlist')}
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="playlist-copy-setlist-btn"
+                  onClick={() => void handleCopySetlist()}
+                  title={tx(
+                    language,
+                    'Sao chép danh sách bài hát kèm mốc thời gian, BPM & Camelot Key cho YouTube/livestream',
+                    'Copy formatted DJ Setlist with timestamps, BPM & Camelot keys'
+                  )}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
+                >
+                  {setlistCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-zinc-300" />
+                  )}
+                  <span>
+                    {setlistCopied
+                      ? tx(language, 'Đã chép', 'Copied')
+                      : tx(language, 'Chép Setlist', 'Copy Setlist')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="playlist-export-m3u8-btn"
+                  onClick={handleExportM3u8}
+                  title={tx(
+                    language,
+                    'Xuất tệp .M3U8 chuẩn UTF-8 cho Rekordbox, VirtualDJ, Serato, VLC hoặc chia sẻ playlist',
+                    'Export UTF-8 .M3U8 playlist file for Rekordbox, VirtualDJ, Serato, VLC, or sharing'
+                  )}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-semibold text-zinc-200 transition"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-zinc-300" />
+                  <span>{tx(language, 'Xuất .M3U8', 'Export .M3U8')}</span>
+                </button>
+              </>
             )}
           </div>
 

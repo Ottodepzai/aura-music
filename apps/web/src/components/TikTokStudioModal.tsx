@@ -1,4 +1,11 @@
-import type { Playlist, ResolvedResource, Track } from '@auramix/shared';
+import {
+  createPresetTransition,
+  deduplicatePlaylistTracks,
+  type Playlist,
+  type ResolvedResource,
+  type Track,
+  type TransitionConfig,
+} from '@auramix/shared';
 import {
   ArrowDownToLine,
   ClipboardPaste,
@@ -178,8 +185,17 @@ export const TikTokStudioModal: React.FC = () => {
 
   const handleSaveCollectionAsPlaylist = async () => {
     if (!resolvedResource || resolvedResource.tracks.length === 0) return;
+    const plId = `pl-tt-${Date.now().toString(36)}`;
+    const uniqueTracks = deduplicatePlaylistTracks(resolvedResource.tracks).unique;
+    const transitions: Record<string, TransitionConfig> = {};
+    for (let i = 0; i < uniqueTracks.length - 1; i++) {
+      const a = uniqueTracks[i];
+      const b = uniqueTracks[i + 1];
+      if (!a || !b) continue;
+      transitions[`${a.id}->${b.id}`] = createPresetTransition(plId, a, b, 'Auto');
+    }
     const pl: Playlist = {
-      id: `pl-tt-${Date.now().toString(36)}`,
+      id: plId,
       name: resolvedResource.title,
       description: `${resolvedResource.subtitle} • Imported from TikTok`,
       coverUrl: resolvedResource.coverUrl,
@@ -187,8 +203,8 @@ export const TikTokStudioModal: React.FC = () => {
       sourceType: 'tiktok',
       sourceUrl: resolvedResource.sourceUrl,
       lastSyncedAt: new Date().toISOString(),
-      tracks: resolvedResource.tracks,
-      transitions: {},
+      tracks: uniqueTracks,
+      transitions,
     };
     await fetch('/api/playlists', {
       method: 'POST',
@@ -198,7 +214,13 @@ export const TikTokStudioModal: React.FC = () => {
     await fetchPlaylists();
     selectPlaylist(pl.id);
     setOpen(false);
-    showToast(`Đã lưu "${pl.name}" (${pl.tracks.length} bài) vào Thư viện!`);
+    showToast(
+      tx(
+        language,
+        `✓ Đã lưu "${pl.name}" (${pl.tracks.length} bài kèm chuyển bài DJ) vào Thư viện!`,
+        `✓ Saved "${pl.name}" (${pl.tracks.length} tracks with DJ transitions) to Library!`
+      )
+    );
   };
 
   return (

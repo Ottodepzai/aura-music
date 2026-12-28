@@ -320,6 +320,7 @@ export interface JamPeer {
 export interface JamRoomState {
   roomId: string;
   hostId: string;
+  hostOnlyControl?: boolean;
   peers: JamPeer[];
   currentTrack: Track | null;
   queue: Track[];
