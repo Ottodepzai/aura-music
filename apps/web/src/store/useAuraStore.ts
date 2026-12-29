@@ -4,6 +4,7 @@ import {
   createPresetTransition,
   deduplicatePlaylistTracks,
   DJ_SET_ARCS,
+  getHarmonicCompatibility,
   smartDjSortTracks,
   type AbLoopRange,
   type AlchemyRecipe,
@@ -61,6 +62,15 @@ interface NavEntry {
   view: CenterViewMode;
   playlistId: string | null;
   searchQuery?: string;
+}
+
+function buildFavSet(items: readonly Track[]): Set<string> {
+  const keys = new Set<string>();
+  for (const t of items) {
+    keys.add(t.id);
+    if (t.streamId) keys.add(t.streamId);
+  }
+  return keys;
 }
 
 export interface AuraStoreState {
