@@ -41,3 +41,28 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: node scripts/release-update.mjs "$env:RELEASE_VERSION" --publish
+
+  release-ios:
+    needs: release-windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build unsigned IPA
+        env:
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          VERSION="${RELEASE_VERSION#v}"
+          bash apps/ios/scripts/build-ipa.sh "$VERSION"
+      - name: Upload IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          VERSION="${RELEASE_VERSION#v}"
+          IPA="apps/ios/build/AuraMix-iOS-${VERSION}.ipa"
+          unzip -l "$IPA" | head -n 20
+          gh release upload "v${VERSION}" "$IPA" --repo "${{ github.repository }}" --clobber

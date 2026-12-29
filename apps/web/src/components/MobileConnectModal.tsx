@@ -5,6 +5,15 @@ import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { buildQrSvgPath } from '../utils/qrSvg';
 
+type IosBridge = { postMessage: (message: Record<string, unknown>) => void };
+
+function getIosBridge(): IosBridge | null {
+  if (typeof window === 'undefined') return null;
+  const candidate = (window as unknown as { webkit?: { messageHandlers?: { auramix?: Partial<IosBridge> } } })
+    .webkit?.messageHandlers?.auramix;
+  return candidate && typeof candidate.postMessage === 'function' ? (candidate as IosBridge) : null;
+}
+
 export function MobileConnectModal() {
   const open = useAuraStore((s) => s.mobileConnectOpen);
   const setOpen = useAuraStore((s) => s.setMobileConnectOpen);
@@ -128,6 +137,7 @@ export function MobileConnectModal() {
   };
 
   const qr = useMemo(() => (url ? buildQrSvgPath(url) : null), [url]);
+  const iosBridge = useMemo(() => getIosBridge(), []);
   if (!open) return null;
 
   const endpoints = machineEnv?.endpoints ?? [];
@@ -183,6 +193,25 @@ export function MobileConnectModal() {
             <X size={17} />
           </button>
         </header>
+
+        {iosBridge && (
+          <div className="mb-4 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.06] p-3 space-y-2">
+            <p className="text-[11px] leading-relaxed text-zinc-200">
+              {t(
+                'Bạn đang mở AuraMix bằng ứng dụng iOS. Ứng dụng tự tin cậy chứng chỉ HTTPS nội bộ nên không cần Safari hay cài chứng chỉ.',
+                'You are using the AuraMix iOS app. It trusts the local HTTPS certificate automatically, so no Safari or certificate install is needed.'
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => iosBridge.postMessage({ type: 'changeServer' })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.07] px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-white/[0.13]"
+            >
+              <Smartphone size={12} />
+              <span>{t('Đổi địa chỉ máy chủ…', 'Change server address…')}</span>
+            </button>
+          </div>
+        )}
 
         {loading || !url ? (
           <div className="space-y-3">
@@ -253,8 +282,8 @@ export function MobileConnectModal() {
 
             <p className="text-xs leading-relaxed text-zinc-300">
               {t(
-                'Quét mã QR bằng điện thoại cùng mạng Wi-Fi, mở trên Safari hoặc Chrome rồi đăng nhập cùng tài khoản AuraMix.',
-                'Scan the QR code on the same Wi-Fi network, open in Safari or Chrome, and sign in with your AuraMix account.'
+                'Quét mã QR bằng điện thoại cùng mạng Wi-Fi để mở trên Safari/Chrome, hoặc dán địa chỉ này vào ứng dụng AuraMix cho iOS rồi đăng nhập cùng tài khoản AuraMix.',
+                'Scan the QR code on the same Wi-Fi network to open in Safari/Chrome, or paste this address into the AuraMix iOS app, then sign in with your AuraMix account.'
               )}
             </p>
 

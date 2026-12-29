@@ -1,0 +1,46 @@
+name: Build AuraMix iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Phiên bản ghi trong IPA, ví dụ 1.2.3 (trống = theo package.json)'
+        type: string
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auramix-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build unsigned IPA
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-$(node -p "require('./package.json').version")}"
+          bash apps/ios/scripts/build-ipa.sh "${VERSION#v}"
+      - name: Inspect IPA
+        run: |
+          IPA="$(ls apps/ios/build/AuraMix-iOS-*.ipa | head -n 1)"
+          unzip -l "$IPA" | head -n 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraMix-iOS-ipa
+          path: apps/ios/build/AuraMix-iOS-*.ipa
+          if-no-files-found: error

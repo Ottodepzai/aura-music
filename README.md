@@ -208,7 +208,8 @@ aura-music/
 ├── apps/
 │   ├── web/         # Giao diện React, bộ phát hai deck & hiệu ứng Web Audio
 │   ├── api/         # API phát nhạc, tìm kiếm & thư viện SQLite
-│   └── desktop/     # Ứng dụng Electron, khay hệ thống & bộ cài Windows
+│   ├── desktop/     # Ứng dụng Electron, khay hệ thống & bộ cài Windows
+│   └── ios/         # Ứng dụng iOS/iPadOS (WKWebView) & file .ipa cài bằng Sideloadly
 └── packages/
     └── shared/      # Kiểu dữ liệu & các hàm tiện ích dùng chung
 ```
@@ -217,59 +218,71 @@ aura-music/
 
 ## 📱 Cài trên iPhone & iPad
 
-AuraMix là **PWA (Progressive Web App)** chạy trên máy tính AuraMix và mở trên iPhone/iPad qua **Safari**. Không cần App Store, không cần Sideloadly, không cần Apple ID hay dây cáp — chỉ cần iPhone/iPad cùng mạng Wi-Fi với máy tính đang chạy AuraMix.
+Có hai cách dùng AuraMix trên iPhone/iPad:
+
+- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.3.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
+- **PWA qua Safari (không cần Apple ID hay dây cáp):** quét mã QR trong AuraMix bằng Camera rồi **Thêm vào Màn hình chính** — xem **Cách 2** ở dưới.
 
 > [!NOTE]
-> iPhone/iPad chỉ là màn hình phụ của máy chủ AuraMix: máy tính **phải đang mở AuraMix** và cả hai thiết bị dùng **cùng mạng Wi-Fi**. Dữ liệu (playlist, yêu thích, lịch sử nghe) được lưu trên máy chủ AuraMix và tách riêng theo tài khoản.
+> iPhone/iPad là màn hình phụ của máy chủ AuraMix: máy tính **phải đang mở AuraMix** và cả hai thiết bị dùng **cùng mạng Wi-Fi**. Dữ liệu (playlist, yêu thích, lịch sử nghe) được lưu trên máy chủ AuraMix và tách riêng theo tài khoản.
 
-### Bước 1: Mở AuraMix trên máy tính và hiện mã QR điện thoại
+### Cách 1: Cài file `.ipa` bằng Sideloadly (không cần Safari)
 
-1. Cài AuraMix trên Windows (tải `AuraMix-Setup-….exe` từ [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest), cài đặt rồi mở ứng dụng).
-2. Nhấn biểu tượng **Điện thoại** (Smartphone) trên thanh trên cùng hoặc vào **Cài đặt → Mã QR Điện thoại**.
-3. Cửa sổ hiện ra chứa **mã QR HTTPS** và liên kết máy chủ. Nếu chưa hiện địa chỉ, nhấn **Dò lại mạng** — AuraMix sẽ tự nhận diện IP LAN, cổng HTTPS `3443` và ghi tệp `.env` cho máy.
+1. Trên máy tính, tải **`AuraMix-iOS-1.2.3.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
+2. Cắm iPhone/iPad vào máy tính bằng cáp, mở khóa máy rồi bấm **Trust** (Tin cậy).
+3. Mở Sideloadly, kéo file `.ipa` vào cửa sổ, nhập **Apple ID** của bạn rồi bấm **Start**. Chờ Sideloadly ký và cài ứng dụng xong.
+4. Trên iPhone/iPad, vào **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, bấm vào Apple ID của bạn rồi bấm **Tin cậy**.
+5. Nếu ứng dụng đòi **Chế độ nhà phát triển**, bật trong **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**. Máy sẽ khởi động lại một lần.
+6. Trên máy tính, mở AuraMix → nhấn biểu tượng **Điện thoại** (Smartphone) trên thanh trên cùng → bấm **Sao chép** để lấy địa chỉ HTTPS (ví dụ `https://192.168.1.10:3443`). Nếu chưa có địa chỉ, nhấn **Dò lại mạng** — AuraMix tự nhận diện IP LAN, cổng HTTPS `3443` và ghi tệp `.env` cho máy.
+7. Mở ứng dụng **AuraMix** trên iPhone/iPad, dán địa chỉ vừa chép vào ô **Địa chỉ máy chủ AuraMix** rồi bấm **Kết nối**. Ứng dụng tự tin cậy chứng chỉ HTTPS nội bộ của máy bạn — không cần Safari hay cài thêm chứng chỉ.
+8. Đăng nhập bằng **tài khoản AuraMix** của bạn (tài khoản tạo lần đầu trên máy tính sẽ kế thừa thư viện cũ) rồi nghe nhạc. Tải playlist vào **Kho Ngoại tuyến** khi còn mạng để nghe khi mất internet.
 
-### Bước 2: Mở liên kết trên iPhone và cài vào Màn hình chính
+Với Apple ID miễn phí, ứng dụng hết hạn sau **7 ngày**: ký lại bằng Sideloadly y như trên là dùng tiếp, thư viện và đăng nhập vẫn còn. Khi có bản mới, kéo file `.ipa` mới vào Sideloadly để cập nhật — **đừng xóa ứng dụng trước** vì dữ liệu sẽ mất theo. Nếu máy tính đổi địa chỉ IP (đổi Wi-Fi), trong ứng dụng mở hộp thoại **Điện thoại** → **Đổi địa chỉ máy chủ…**, hoặc bấm **Đổi địa chỉ máy chủ** ở màn hình báo lỗi kết nối.
 
-1. Trên iPhone/iPad, mở **Camera** để quét mã QR (hoặc mở liên kết bằng **Safari**).
-2. Nếu Safari báo về **chứng chỉ nội bộ (LAN HTTPS)**, chọn **"Hiện chi tiết" → "Truy cập trang web này"**. Đây là chứng chỉ do chính máy tính của bạn tự sinh; để tin cậy lâu dài, nhấn **Tải chứng chỉ CA nội bộ (.crt)**, rồi vào **Cài đặt → Đã tải hồ sơ → Cài đặt** và bật trong **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng chỉ**.
-3. Khi trang AuraMix đã mở, nhấn nút **Chia sẻ** (Share) trên Safari → chọn **"Thêm vào Màn hình chính"** → đặt tên **AuraMix** → **Thêm**.
-4. Biểu tượng **AuraMix** xuất hiện trên Màn hình chính. Mở qua biểu tượng này để chạy toàn màn hình như ứng dụng riêng.
+### Cách 2: PWA qua Safari (không cần Apple ID)
 
-### Bước 3: Đăng nhập và nghe
+1. Trên máy tính, mở AuraMix → nhấn biểu tượng **Điện thoại** để hiện mã QR HTTPS.
+2. Trên iPhone/iPad, mở **Camera** quét mã QR rồi mở liên kết bằng **Safari**.
+3. Nếu Safari cảnh báo về **chứng chỉ nội bộ (LAN HTTPS)**, chọn **"Hiện chi tiết" → "Truy cập trang web này"**. Chứng chỉ do chính máy tính của bạn tự sinh; để tin cậy lâu dài, nhấn **Tải chứng chỉ CA nội bộ (.crt)** trong hộp thoại điện thoại, rồi vào **Cài đặt → Đã tải hồ sơ → Cài đặt** và bật trong **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng chỉ**.
+4. Trong Safari, nhấn **Chia sẻ** (Share) → **"Thêm vào Màn hình chính"** → đặt tên **AuraMix** → **Thêm**. Mở AuraMix từ biểu tượng trên Màn hình chính để chạy toàn màn hình như ứng dụng riêng.
+5. Đăng nhập tài khoản AuraMix và nghe nhạc như bình thường.
 
-1. Đăng nhập bằng **tài khoản AuraMix** của bạn (tài khoản tạo lần đầu trên máy tính sẽ kế thừa thư viện cũ).
-2. Tải playlist vào **Kho Ngoại tuyến (Offline Vault)** khi còn mạng để nghe khi mất internet.
-
-Khi máy tính cập nhật AuraMix mới, bản PWA trên điện thoại tự lấy bản mới nhất khi mở lại. Không có giới hạn 7 ngày như ứng dụng tự ký bằng Apple ID.
+Bản PWA tự lấy bản mới mỗi khi máy tính cập nhật AuraMix và không có giới hạn 7 ngày.
 
 <details>
 <summary><b>🇬🇧 How to install on iPhone and iPad (English)</b></summary>
 <br />
 
-AuraMix is a **PWA (Progressive Web App)** served by the AuraMix app on your computer and opened in **Safari** on iPhone/iPad. No App Store, Sideloadly, Apple ID or cable is needed — only an iPhone/iPad on the **same Wi-Fi network** as the computer running AuraMix.
+There are two ways to use AuraMix on iPhone/iPad:
+
+- **The `.ipa` app via Sideloadly (recommended — no Safari needed):** download `AuraMix-iOS-1.2.3.ipa` from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install it with [Sideloadly](https://sideloadly.io) using your own Apple ID. Requires **iOS/iPadOS 16 or later**, a Windows PC or Mac, and a cable.
+- **PWA in Safari (no Apple ID or cable):** scan the QR code in AuraMix with the Camera app and **Add to Home Screen** — see **Method 2** below.
 
 > [!NOTE]
 > The iPhone/iPad is a companion screen for your AuraMix server: the computer **must keep AuraMix running**, and both devices must be on the **same Wi-Fi**. Playlists, favorites and listening history are stored on the AuraMix host and separated per account.
 
-**Step 1: Open AuraMix on the computer and show the phone QR code**
+**Method 1: Install the `.ipa` with Sideloadly (no Safari needed)**
 
-1. Install AuraMix on Windows (download `AuraMix-Setup-….exe` from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest), install it and open the app).
-2. Click the **Phone** (Smartphone) icon in the top bar, or go to **Settings → Phone QR**.
-3. A dialog shows the **HTTPS QR code** and the server link. If no address is shown, click **Re-detect** — AuraMix finds the LAN IP, HTTPS port `3443` and writes the `.env` file for the machine.
+1. On the computer, download **`AuraMix-iOS-1.2.3.ipa`** from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install **[Sideloadly](https://sideloadly.io)**.
+2. Connect your iPhone/iPad with the cable, unlock it and tap **Trust**.
+3. Open Sideloadly, drag the `.ipa` into the window, enter your **Apple ID** and click **Start**. Wait for Sideloadly to sign and install the app.
+4. On the iPhone/iPad, go to **Settings → General → VPN & Device Management**, tap your Apple ID and tap **Trust**.
+5. If the app asks for **Developer Mode**, turn it on in **Settings → Privacy & Security → Developer Mode**. The device restarts once.
+6. On the computer, open AuraMix → click the **Phone** (Smartphone) icon in the top bar → click **Copy** to get the HTTPS address (for example `https://192.168.1.10:3443`). If no address is shown, click **Re-detect** — AuraMix finds the LAN IP, HTTPS port `3443` and writes the `.env` file for the machine.
+7. Open the **AuraMix** app on the iPhone/iPad, paste the address into the **AuraMix server address** field and tap **Connect**. The app trusts your computer's self-signed LAN HTTPS certificate automatically — no Safari or certificate install needed.
+8. Sign in with your **AuraMix account** (the account first created on the computer inherits your existing library) and listen. Save playlists to the **Offline Vault** while online to listen without a connection.
 
-**Step 2: Open the link on iPhone and add it to the Home Screen**
+With a free Apple ID the app stops opening after **7 days**: sign it again with Sideloadly the same way and your library and sign-in stay. To update, drag the newer `.ipa` into Sideloadly — **don't delete the app first**, or its data goes with it. If the computer's IP address changes (new Wi-Fi), open the **Phone** dialog in the app → **Change server address…**, or tap **Change server address** on the connection error screen.
 
-1. On the iPhone/iPad, open the **Camera** app and scan the QR code (or open the link in **Safari**).
-2. If Safari warns about the **local certificate (LAN HTTPS)**, tap **Show Details → Visit this website**. The certificate is self-signed by your own computer; to trust it permanently, tap **Download Local CA (.crt)**, then go to **Settings → Profile Downloaded → Install** and enable it in **Settings → General → About → Certificate Trust Settings**.
-3. Once the AuraMix page is open, tap **Share** in Safari → **Add to Home Screen** → name it **AuraMix** → **Add**.
-4. The **AuraMix** icon appears on the Home Screen. Launch it from there to run full screen like a standalone app.
+**Method 2: PWA in Safari (no Apple ID needed)**
 
-**Step 3: Sign in and listen**
+1. On the computer, open AuraMix → click the **Phone** icon to show the HTTPS QR code.
+2. On the iPhone/iPad, scan the QR code with the **Camera** app and open the link in **Safari**.
+3. If Safari warns about the **local certificate (LAN HTTPS)**, tap **Show Details → Visit this website**. The certificate is self-signed by your own computer; to trust it permanently, tap **Download Local CA (.crt)** in the Phone dialog, then go to **Settings → Profile Downloaded → Install** and enable it in **Settings → General → About → Certificate Trust Settings**.
+4. In Safari, tap **Share** → **Add to Home Screen** → name it **AuraMix** → **Add**. Launch AuraMix from that icon to run full screen like a standalone app.
+5. Sign in with your AuraMix account and listen as usual.
 
-1. Sign in with your **AuraMix account** (the account first created on the computer inherits your existing library).
-2. Save playlists to the **Offline Vault** while online to listen without a connection.
-
-When the computer updates to a newer AuraMix build, the PWA picks it up the next time it opens. There is no 7-day limit like self-signed Apple ID apps.
+The PWA picks up newer AuraMix builds the next time it opens and has no 7-day limit.
 
 </details>
 
@@ -277,32 +290,39 @@ When the computer updates to a newer AuraMix build, the PWA picks it up the next
 <summary><b>🇻🇳 Cách cài trên iPhone và iPad bằng tiếng Việt</b></summary>
 <br />
 
-AuraMix là **PWA (Progressive Web App)** do ứng dụng AuraMix trên máy tính phục vụ và mở bằng **Safari** trên iPhone/iPad. Không cần App Store, Sideloadly, Apple ID hay dây cáp — chỉ cần iPhone/iPad **cùng mạng Wi-Fi** với máy tính đang chạy AuraMix.
+Có hai cách dùng AuraMix trên iPhone/iPad:
+
+- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.3.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
+- **PWA qua Safari (không cần Apple ID hay dây cáp):** quét mã QR trong AuraMix bằng Camera rồi **Thêm vào Màn hình chính** — xem **Cách 2** ở dưới.
 
 > [!NOTE]
-> iPhone/iPad là màn hình phụ của máy chủ AuraMix: máy tính **phải đang mở AuraMix** và cả hai thiết bị dùng **cùng mạng Wi-Fi**. Playlist, yêu thích và lịch sử nghe lưu trên máy chủ AuraMix, tách riêng theo tài khoản.
+> iPhone/iPad là màn hình phụ của máy chủ AuraMix: máy tính **phải đang mở AuraMix** và cả hai thiết bị dùng **cùng mạng Wi-Fi**. Dữ liệu (playlist, yêu thích, lịch sử nghe) được lưu trên máy chủ AuraMix và tách riêng theo tài khoản.
 
-**Bước 1: Mở AuraMix trên máy tính và hiện mã QR điện thoại**
+**Cách 1: Cài file `.ipa` bằng Sideloadly (không cần Safari)**
 
-1. Cài AuraMix trên Windows (tải `AuraMix-Setup-….exe` từ [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest), cài đặt rồi mở ứng dụng).
-2. Nhấn biểu tượng **Điện thoại** trên thanh trên cùng hoặc vào **Cài đặt → Mã QR Điện thoại**.
-3. Cửa sổ hiện ra chứa **mã QR HTTPS** và liên kết máy chủ. Nếu chưa hiện địa chỉ, nhấn **Dò lại mạng** — AuraMix tự nhận diện IP LAN, cổng HTTPS `3443` và ghi tệp `.env` cho máy.
+1. Trên máy tính, tải **`AuraMix-iOS-1.2.3.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
+2. Cắm iPhone/iPad vào máy tính bằng cáp, mở khóa máy rồi bấm **Trust** (Tin cậy).
+3. Mở Sideloadly, kéo file `.ipa` vào cửa sổ, nhập **Apple ID** của bạn rồi bấm **Start**. Chờ Sideloadly ký và cài ứng dụng xong.
+4. Trên iPhone/iPad, vào **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, bấm vào Apple ID của bạn rồi bấm **Tin cậy**.
+5. Nếu ứng dụng đòi **Chế độ nhà phát triển**, bật trong **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**. Máy sẽ khởi động lại một lần.
+6. Trên máy tính, mở AuraMix → nhấn biểu tượng **Điện thoại** (Smartphone) trên thanh trên cùng → bấm **Sao chép** để lấy địa chỉ HTTPS (ví dụ `https://192.168.1.10:3443`). Nếu chưa có địa chỉ, nhấn **Dò lại mạng** — AuraMix tự nhận diện IP LAN, cổng HTTPS `3443` và ghi tệp `.env` cho máy.
+7. Mở ứng dụng **AuraMix** trên iPhone/iPad, dán địa chỉ vừa chép vào ô **Địa chỉ máy chủ AuraMix** rồi bấm **Kết nối**. Ứng dụng tự tin cậy chứng chỉ HTTPS nội bộ của máy bạn — không cần Safari hay cài thêm chứng chỉ.
+8. Đăng nhập bằng **tài khoản AuraMix** của bạn (tài khoản tạo lần đầu trên máy tính sẽ kế thừa thư viện cũ) rồi nghe nhạc. Tải playlist vào **Kho Ngoại tuyến** khi còn mạng để nghe khi mất internet.
 
-**Bước 2: Mở liên kết trên iPhone và cài vào Màn hình chính**
+Với Apple ID miễn phí, ứng dụng hết hạn sau **7 ngày**: ký lại bằng Sideloadly y như trên là dùng tiếp, thư viện và đăng nhập vẫn còn. Khi có bản mới, kéo file `.ipa` mới vào Sideloadly để cập nhật — **đừng xóa ứng dụng trước** vì dữ liệu sẽ mất theo. Nếu máy tính đổi địa chỉ IP (đổi Wi-Fi), trong ứng dụng mở hộp thoại **Điện thoại** → **Đổi địa chỉ máy chủ…**, hoặc bấm **Đổi địa chỉ máy chủ** ở màn hình báo lỗi kết nối.
 
-1. Trên iPhone/iPad, mở **Camera** để quét mã QR (hoặc mở liên kết bằng **Safari**).
-2. Nếu Safari báo về **chứng chỉ nội bộ (LAN HTTPS)**, chọn **"Hiện chi tiết" → "Truy cập trang web này"**. Chứng chỉ này do chính máy tính của bạn tự sinh; để tin cậy lâu dài, nhấn **Tải chứng chỉ CA nội bộ (.crt)**, rồi vào **Cài đặt → Đã tải hồ sơ → Cài đặt** và bật trong **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng chỉ**.
-3. Khi trang AuraMix đã mở, nhấn nút **Chia sẻ** trên Safari → chọn **"Thêm vào Màn hình chính"** → đặt tên **AuraMix** → **Thêm**.
-4. Biểu tượng **AuraMix** xuất hiện trên Màn hình chính. Mở qua biểu tượng này để chạy toàn màn hình như ứng dụng riêng.
+**Cách 2: PWA qua Safari (không cần Apple ID)**
 
-**Bước 3: Đăng nhập và nghe**
+1. Trên máy tính, mở AuraMix → nhấn biểu tượng **Điện thoại** để hiện mã QR HTTPS.
+2. Trên iPhone/iPad, mở **Camera** quét mã QR rồi mở liên kết bằng **Safari**.
+3. Nếu Safari cảnh báo về **chứng chỉ nội bộ (LAN HTTPS)**, chọn **"Hiện chi tiết" → "Truy cập trang web này"**. Chứng chỉ do chính máy tính của bạn tự sinh; để tin cậy lâu dài, nhấn **Tải chứng chỉ CA nội bộ (.crt)** trong hộp thoại điện thoại, rồi vào **Cài đặt → Đã tải hồ sơ → Cài đặt** và bật trong **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng chỉ**.
+4. Trong Safari, nhấn **Chia sẻ** (Share) → **"Thêm vào Màn hình chính"** → đặt tên **AuraMix** → **Thêm**. Mở AuraMix từ biểu tượng trên Màn hình chính để chạy toàn màn hình như ứng dụng riêng.
+5. Đăng nhập tài khoản AuraMix và nghe nhạc như bình thường.
 
-1. Đăng nhập bằng **tài khoản AuraMix** của bạn (tài khoản tạo lần đầu trên máy tính sẽ kế thừa thư viện cũ).
-2. Tải playlist vào **Kho Ngoại tuyến** khi còn mạng để nghe khi mất internet.
-
-Khi máy tính cập nhật AuraMix mới, bản PWA trên điện thoại tự lấy bản mới nhất khi mở lại. Không có giới hạn 7 ngày như ứng dụng tự ký bằng Apple ID.
+Bản PWA tự lấy bản mới mỗi khi máy tính cập nhật AuraMix và không có giới hạn 7 ngày.
 
 </details>
+
 
 ---
 

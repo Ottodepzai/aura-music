@@ -20,3 +20,7 @@ apps/api/.cache/
 /*.cmd
 /scripts/push-github.mjs
 *.tsbuildinfo
+
+# iOS native shell build output
+/apps/ios/build/
+/apps/ios/AuraMix.xcodeproj/
