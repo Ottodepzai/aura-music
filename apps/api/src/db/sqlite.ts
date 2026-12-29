@@ -717,7 +717,7 @@ export function getStreamMapping(trackKey: string): { streamId: string; confiden
 }
 
 export const saveStreamMapping = db.transaction(
-  (trackKey: string, streamId: string, confidence = 100): void => {
+  (trackKey: string, streamId: string, confidence: number = 100): void => {
     const now = new Date().toISOString();
     const baseKey = trackKey.split('#')[0] ?? trackKey;
 
