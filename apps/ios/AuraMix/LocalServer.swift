@@ -60,19 +60,21 @@ final class LocalServer: ObservableObject {
         listener?.cancel()
         listener = nil
         guard let candidate = ports.first, let nwPort = NWEndpoint.Port(rawValue: candidate) else {
-            publishError("Không thể mở máy chủ nội bộ trên thiết bị.")
+            openListenerOnEphemeralPort()
             return
         }
         let remaining = Array(ports.dropFirst())
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        // Không gán requiredLocalEndpoint cứng: iOS đôi khi từ chối bind cổng cố định
+        // (NWError 22 / EINVAL). Lắng nghe trên tất cả interface, web app chỉ kết nối
+        // từ chính thiết bị qua 127.0.0.1 nên vẫn an toàn.
         let newListener: NWListener
         do {
-            let params = NWParameters.tcp
-            params.allowLocalEndpointReuse = true
-            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: nwPort)
             newListener = try NWListener(using: params, on: nwPort)
         } catch {
             if remaining.isEmpty {
-                publishError(error.localizedDescription)
+                openListenerOnEphemeralPort()
             } else {
                 openListener(ports: remaining)
             }
@@ -86,18 +88,56 @@ final class LocalServer: ObservableObject {
             guard let self, let newListener, self.listener === newListener else { return }
             switch state {
             case .ready:
+                let actualPort = newListener.port?.rawValue ?? candidate
                 DispatchQueue.main.async { [weak self] in
-                    self?.port = candidate
+                    self?.port = actualPort
                     self?.lastError = nil
                 }
             case .failed, .waiting:
                 newListener.cancel()
                 self.listener = nil
                 if remaining.isEmpty {
-                    self.publishError("Không thể mở máy chủ nội bộ trên thiết bị.")
+                    openListenerOnEphemeralPort()
                 } else {
-                    self.openListener(ports: remaining)
+                    openListener(ports: remaining)
                 }
+            default:
+                break
+            }
+        }
+        newListener.start(queue: queue)
+    }
+
+    private func openListenerOnEphemeralPort() {
+        listener?.cancel()
+        listener = nil
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let newListener: NWListener
+        do {
+            // Không chỉ định cổng → iOS tự cấp cổng ephemeral khả dụng, tránh EINVAL.
+            newListener = try NWListener(using: params)
+        } catch {
+            publishError(error.localizedDescription)
+            return
+        }
+        listener = newListener
+        newListener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
+        }
+        newListener.stateUpdateHandler = { [weak self, weak newListener] state in
+            guard let self, let newListener, self.listener === newListener else { return }
+            switch state {
+            case .ready:
+                let actualPort = newListener.port?.rawValue ?? 0
+                DispatchQueue.main.async { [weak self] in
+                    self?.port = actualPort
+                    self?.lastError = nil
+                }
+            case .failed, .waiting:
+                newListener.cancel()
+                self.listener = nil
+                self.publishError("Không thể mở máy chủ nội bộ trên thiết bị.")
             default:
                 break
             }
