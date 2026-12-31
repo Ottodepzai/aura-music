@@ -36,6 +36,7 @@ import { tx } from '../utils/i18n';
 import { AURA_THEME_PRESETS, normalizeAuraThemePreset } from '../utils/themeEngine';
 import { formatDuration } from './CamelotPill';
 import { NebulaParticles } from './NebulaParticles';
+import { SpectrumVisualizer } from './SpectrumVisualizer';
 import './NebulaStage.css';
 
 const QUIPS_VI = [
@@ -55,6 +56,12 @@ const QUIPS_EN = [
   'We have been listening together a while — I am your Aura Sprite.',
   'Hover the cover art, it tilts with your hand!',
 ];
+
+const QUALITY_LABELS = [
+  { id: 'low' as const, vi: 'Thấp', en: 'Low' },
+  { id: 'medium' as const, vi: 'Trung bình', en: 'Medium' },
+  { id: 'high' as const, vi: 'Cao', en: 'High' },
+] as const;
 
 const iconBtnClass =
   'w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer';
@@ -119,6 +126,11 @@ export const NebulaStage = React.memo(function NebulaStage() {
     themePreset,
     setThemePreset,
     setReduceMotion,
+    setLyricsOffsetSec,
+    setVisualizerEnabled,
+    setNebulaQuality,
+    visualizerEnabled,
+    nebulaQuality,
     setCommandPaletteOpen,
     activePlaylistContextId,
     language,
@@ -136,6 +148,8 @@ export const NebulaStage = React.memo(function NebulaStage() {
       setNebulaBuddiesOn: s.setNebulaBuddiesOn,
       nebulaEffectsOn: s.nebulaEffectsOn,
       setNebulaEffectsOn: s.setNebulaEffectsOn,
+      nebulaQuality: s.nebulaQuality,
+      setNebulaQuality: s.setNebulaQuality,
       currentTrack: s.currentTrack,
       queue: s.queue,
       isPlaying: s.isPlaying,
@@ -146,6 +160,8 @@ export const NebulaStage = React.memo(function NebulaStage() {
       volume: s.volume,
       isMuted: s.isMuted,
       reduceMotion: s.reduceMotion,
+      visualizerEnabled: s.visualizerEnabled,
+      setVisualizerEnabled: s.setVisualizerEnabled,
       playTrack: s.playTrack,
       togglePlayPause: s.togglePlayPause,
       playNext: s.playNext,
@@ -164,6 +180,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
       themePreset: s.themePreset,
       setThemePreset: s.setThemePreset,
       setReduceMotion: s.setReduceMotion,
+      setLyricsOffsetSec: s.setLyricsOffsetSec,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
       activePlaylistContextId: s.activePlaylistContextId,
       language: s.language,
@@ -725,6 +742,15 @@ export const NebulaStage = React.memo(function NebulaStage() {
       ? t('Ambient', 'Ambient')
       : t('Lyric Focus', 'Lyric Focus');
 
+  const renderSpectrum = (extraClass = '') => {
+    if (!visualizerEnabled || reduceMotion || !nebulaEffectsOn) return null;
+    return (
+      <div className={`nebula-spectrum ${extraClass}`} aria-hidden="true">
+        <SpectrumVisualizer active={isPlaying} bars={22} width={220} height={40} />
+      </div>
+    );
+  };
+
   return (
     <div
       ref={stageRef}
@@ -752,6 +778,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
         active={nebulaStageOpen}
         enabled={nebulaEffectsOn}
         reduceMotion={reduceMotion}
+        quality={nebulaQuality}
         className="z-[1]"
       />
       <div className="nebula-grain" aria-hidden="true" />
@@ -886,10 +913,71 @@ export const NebulaStage = React.memo(function NebulaStage() {
                     onChange={setNebulaEffectsOn}
                   />
                   <NebulaToggle
+                    label={t('Biểu tần âm thanh', 'Audio spectrum')}
+                    checked={visualizerEnabled}
+                    onChange={setVisualizerEnabled}
+                  />
+                  <NebulaToggle
                     label={t('Giảm chuyển động', 'Reduce motion')}
                     checked={reduceMotion}
                     onChange={setReduceMotion}
                   />
+
+                  <div className="pt-1 border-t border-white/10 space-y-0.5">
+                    <span className="px-1 text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
+                      {t('Chất lượng hiệu ứng', 'Effect quality')}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 px-1">
+                    {QUALITY_LABELS.map((q) => {
+                      const active = nebulaQuality === q.id;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => setNebulaQuality(q.id)}
+                          title={t(q.vi, q.en)}
+                          className={`nebula-swatch-btn aspect-square rounded-xl border border-white/25 cursor-pointer text-[10px] font-medium ${
+                            active
+                              ? 'bg-white/20 text-white shadow-[0_0_12px_rgba(var(--nebula-c1),0.55)]'
+                              : 'text-white/60 hover:text-white'
+                          }`}
+                        >
+                          {q.id}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  </div>
+
+                  <div className="pt-1 border-t border-white/10 space-y-0.5">
+                    <span className="px-1 text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
+                      {t('Đồng bộ lời (giây)', 'Lyric sync (sec)')}
+                    </span>
+                    <div className="flex items-center gap-2 px-1">
+                      <button
+                        type="button"
+                        onClick={() => setLyricsOffsetSec(offsetSec - 0.25)}
+                        className="w-6 h-6 rounded-lg bg-white/10 text-white text-xs font-bold flex items-center justify-center hover:bg-white/20 transition cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+                        disabled={offsetSec <= -5}
+                      >
+                        −
+                      </button>
+                      <span className="w-8 text-[10px] font-mono-dsp text-white text-center">
+                        {offsetSec.toFixed(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLyricsOffsetSec(offsetSec + 0.25)}
+                        className="w-6 h-6 rounded-lg bg-white/10 text-white text-xs font-bold flex items-center justify-center hover:bg-white/20 transition cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+                        disabled={offsetSec >= 5}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <p className="px-1 text-[10px] leading-none text-white/45">
+                      {t('Chỉnh độ trễ lời bài hát so với nhạc', 'Shift lyric timing against the music')}
+                    </p>
+                  </div>
                 </div>
               </div>
             )}
@@ -925,6 +1013,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
             {/* Right: lyric spotlight */}
             <div className="flex flex-col justify-center min-w-0 w-full">
               {renderAmbientLyrics()}
+              {renderSpectrum('mt-8 sm:mt-10 self-center')}
             </div>
           </div>
         ) : (
@@ -949,6 +1038,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
                 <p className="text-white/60 text-xs truncate">{currentTrack.artist}</p>
               </div>
               {renderFocusLyrics()}
+              {renderSpectrum('mt-8 sm:mt-10 self-center')}
             </div>
           </div>
         )}

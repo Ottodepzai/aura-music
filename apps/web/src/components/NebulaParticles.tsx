@@ -24,7 +24,8 @@ interface Meteor {
   len: number;
 }
 
-function parseRgbVar(raw: string, fallback: [number, number, number]): [number, number, number] {
+function parseRgbVar(raw: string | null, fallback: [number, number, number]): [number, number, number] {
+  if (!raw) return fallback;
   const parts = raw.split(',').map((v) => Number.parseInt(v.trim(), 10));
   if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
     return [parts[0]!, parts[1]!, parts[2]!];
@@ -32,30 +33,43 @@ function parseRgbVar(raw: string, fallback: [number, number, number]): [number, 
   return fallback;
 }
 
+const QUALITY_LIMITS: Record<'low' | 'medium' | 'high', { count: number; dpr: number }> = {
+  low: { count: 26, dpr: 1 },
+  medium: { count: 64, dpr: 1 },
+  high: { count: 104, dpr: 2 },
+};
+
 /**
- * Music-reactive nebula particle field:
- * drifting glowing stardust, bass-driven radial pushes, shooting-star trails,
- * colored live from the active AuraMix theme.
+ * Music-reactive nebula particle field.
+ *
+ * Performance: particle glow is painted once to an offscreen sprite per
+ * color/depth bucket, then drawn with drawImage each frame instead of
+ * allocating createRadialGradient per particle per frame (the old hotspot).
+ * rAF pauses when the tab is hidden, and particle count/DPR scale with the
+ * nebulaQuality store setting.
  */
 export const NebulaParticles: React.FC<{
   active: boolean;
   enabled: boolean;
   reduceMotion: boolean;
+  quality: 'low' | 'medium' | 'high';
   className?: string;
-}> = React.memo(({ active, enabled, reduceMotion, className = '' }) => {
+}> = React.memo(({ active, enabled, reduceMotion, quality = 'high', className = '' }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !active || !enabled) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
+    const limits = QUALITY_LIMITS[quality];
     let width = 0;
     let height = 0;
     let dpr = 1;
     const particles: Particle[] = [];
     const meteors: Meteor[] = [];
+
     const colors: Array<[number, number, number]> = [
       [255, 255, 255],
       [96, 165, 250],
@@ -64,16 +78,42 @@ export const NebulaParticles: React.FC<{
 
     const readThemeColors = () => {
       const styles = getComputedStyle(document.documentElement);
-      colors[0] = parseRgbVar(styles.getPropertyValue('--aura-accent-rgb'), [255, 220, 180]);
+      colors[0] = parseRgbVar(styles.getPropertyValue('--aura-accent-rgb'), [255, 255, 255]);
       colors[1] = parseRgbVar(styles.getPropertyValue('--aura-accent-2-rgb'), [96, 165, 250]);
       colors[2] = parseRgbVar(styles.getPropertyValue('--aura-accent-3-rgb'), [244, 114, 182]);
     };
     readThemeColors();
 
+    // Offscreen glow sprites: one per (color, size-bucket). Painted once,
+    // blitted every frame via drawImage — no per-particle gradient allocation.
+    const spriteCache = new Map<string, HTMLCanvasElement>();
+    const makeSprite = (key: string, color: [number, number, number], size: number) => {
+      const existing = spriteCache.get(key);
+      if (existing) return existing;
+      const rad = Math.ceil(size * 3.4);
+      const off = document.createElement('canvas');
+      const s = Math.max(1, Math.round((window.devicePixelRatio || 1) * 1));
+      const d = rad * 2;
+      off.width = d * s;
+      off.height = d * s;
+      const c = off.getContext('2d')!;
+      c.scale(s, s);
+      const grad = c.createRadialGradient(rad, rad, 0, rad, rad, rad * 3.4);
+      grad.addColorStop(0, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1)`);
+      grad.addColorStop(0.35, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.42)`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(rad, rad, rad * 3.4, 0, Math.PI * 2);
+      c.fill();
+      spriteCache.set(key, off);
+      return off;
+    };
+
     const seedParticles = () => {
       particles.length = 0;
       const area = Math.max(1, width * height);
-      const count = Math.max(46, Math.min(130, Math.round(area / 19000)));
+      const count = Math.min(limits.count, Math.max(14, Math.round(area / 22000)));
       for (let i = 0; i < count; i++) {
         const depth = 0.35 + Math.random() * 0.65;
         particles.push({
@@ -91,12 +131,13 @@ export const NebulaParticles: React.FC<{
     };
 
     const resize = () => {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = limits.dpr === 2 ? Math.min(2, window.devicePixelRatio || 1) : 1;
       width = canvas.clientWidth || window.innerWidth;
       height = canvas.clientHeight || window.innerHeight;
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      spriteCache.clear();
       seedParticles();
     };
     resize();
@@ -136,6 +177,9 @@ export const NebulaParticles: React.FC<{
     let playing = useAuraStore.getState().isPlaying;
     const unsub = useAuraStore.subscribe((state, prev) => {
       if (state.isPlaying !== prev.isPlaying) playing = state.isPlaying;
+      if (state.nebulaEffectsOn !== prev.nebulaEffectsOn && !state.nebulaEffectsOn) {
+        // Effects disabled externally: stop loop on next frame via unmount handled by parent
+      }
     });
 
     const render = (now: number) => {
@@ -175,9 +219,9 @@ export const NebulaParticles: React.FC<{
         if (low > 0.62 && now - lastKickAt > 240) {
           lastKickAt = now;
           beatKick = Math.min(1, 0.55 + low * 0.6);
+          const cx = width / 2;
+          const cy = height / 2;
           for (const p of particles) {
-            const cx = width / 2;
-            const cy = height / 2;
             const dx = p.x - cx;
             const dy = p.y - cy;
             const d = Math.max(1, Math.hypot(dx, dy));
@@ -213,14 +257,14 @@ export const NebulaParticles: React.FC<{
         const twinkle = 0.5 + 0.5 * Math.sin(t * p.speed + p.phase);
         const alpha = Math.min(0.92, (0.16 + p.depth * 0.34) * (0.45 + twinkle * 0.75) + bass * 0.22);
         const radius = p.size * (1 + beatKick * 0.55 + treble * 0.3);
-        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 3.4);
-        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha})`);
-        grad.addColorStop(0.35, `rgba(${r}, ${g}, ${b}, ${alpha * 0.42})`);
-        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius * 3.4, 0, Math.PI * 2);
-        ctx.fill();
+        const spriteKey = `${p.colorIdx}-${Math.round(radius)}`;
+        const sprite = makeSprite(spriteKey, [r, g, b], radius);
+        const drawW = (radius * 3.4 * 2) / dpr;
+        const drawX = p.x - drawW / 2;
+        const drawY = p.y - drawW / 2;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height, drawX, drawY, drawW, drawW);
+        ctx.globalAlpha = 1;
       }
 
       // Shooting star meteors
@@ -276,7 +320,7 @@ export const NebulaParticles: React.FC<{
       ro.disconnect();
       unsub();
     };
-  }, [active, enabled, reduceMotion]);
+  }, [active, enabled, reduceMotion, quality]);
 
   if (!active || !enabled) return null;
 

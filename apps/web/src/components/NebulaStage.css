@@ -23,10 +23,10 @@
   width: 128%;
   height: 128%;
   object-fit: cover;
-  filter: blur(78px) saturate(1.9) brightness(0.62);
-  transform: scale(1.12) rotate(0deg);
-  animation: nebulaArtDrift 34s ease-in-out infinite alternate;
-  opacity: 0.78;
+  filter: blur(52px) saturate(1.55) brightness(0.55);
+  transform: scale(1.1) rotate(0deg);
+  animation: nebulaArtDrift 40s ease-in-out infinite alternate;
+  opacity: 0.72;
   will-change: transform;
 }
 
@@ -42,7 +42,7 @@
 .nebula-blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(70px);
+  filter: blur(44px);
   will-change: transform;
 }
 
@@ -92,9 +92,9 @@
     rgba(var(--nebula-c2), 0.35),
     rgba(var(--nebula-c1), 0.55)
   );
-  filter: blur(110px);
-  opacity: 0.28;
-  animation: nebulaSpin 52s linear infinite;
+  filter: blur(64px);
+  opacity: 0.34;
+  animation: nebulaSpin 64s linear infinite;
   will-change: transform;
   pointer-events: none;
 }
@@ -119,9 +119,9 @@
 
 /* ---------- Glass surfaces ---------- */
 .nebula-glass {
-  background: linear-gradient(160deg, rgba(18, 16, 34, 0.42) 0%, rgba(10, 10, 20, 0.34) 100%);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: linear-gradient(160deg, rgba(18, 16, 34, 0.44) 0%, rgba(10, 10, 20, 0.36) 100%);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
     0 22px 60px -18px rgba(0, 0, 0, 0.8),
@@ -129,9 +129,9 @@
 }
 
 .nebula-glass-deep {
-  background: linear-gradient(165deg, rgba(14, 12, 28, 0.72) 0%, rgba(8, 8, 16, 0.66) 100%);
-  backdrop-filter: blur(30px) saturate(190%);
-  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  background: linear-gradient(165deg, rgba(14, 12, 28, 0.76) 0%, rgba(8, 8, 16, 0.68) 100%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow:
     0 30px 80px -18px rgba(0, 0, 0, 0.88),
@@ -229,8 +229,8 @@
     rgba(var(--nebula-c2), 0.36) 42%,
     transparent 72%
   );
-  filter: blur(38px);
-  animation: nebulaBreathe 5.5s ease-in-out infinite;
+  filter: blur(26px);
+  animation: nebulaBreathe 6s ease-in-out infinite;
   transform: scale(calc(0.94 + var(--nebula-bass, 0) * 0.16));
   pointer-events: none;
 }
@@ -400,10 +400,10 @@
 
 .nebula-line-active {
   animation: nebulaLineIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-  filter:
-    drop-shadow(0 0 26px rgba(var(--nebula-c1), 0.55))
-    drop-shadow(0 0 60px rgba(var(--nebula-c2), 0.35))
-    drop-shadow(0 6px 22px rgba(0, 0, 0, 0.55));
+  text-shadow:
+    0 0 14px rgba(var(--nebula-c1), 0.7),
+    0 0 30px rgba(var(--nebula-c2), 0.45),
+    0 0 46px rgba(var(--nebula-c3), 0.3);
 }
 
 .nebula-lyric-spotlight {
@@ -436,6 +436,14 @@
 
 .nebula-next-pill {
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+}
+
+/* Audio spectrum container */
+.nebula-spectrum {
+  position: relative;
+  display: inline-block;
+  width: min(220px, 92vw);
+  filter: drop-shadow(0 0 12px rgba(var(--nebula-c1), 0.45));
 }
 
 .nebula-next-pill:hover {
@@ -473,9 +481,9 @@
   position: relative;
   isolation: isolate;
   border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(20, 18, 36, 0.62) 0%, rgba(9, 9, 18, 0.72) 100%);
-  backdrop-filter: blur(30px) saturate(185%);
-  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  background: linear-gradient(180deg, rgba(20, 18, 36, 0.66) 0%, rgba(9, 9, 18, 0.76) 100%);
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
   box-shadow:
     0 30px 80px -12px rgba(0, 0, 0, 0.92),
     0 0 60px -18px rgba(var(--nebula-c1), 0.55),

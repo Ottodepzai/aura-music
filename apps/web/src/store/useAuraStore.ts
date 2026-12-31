@@ -144,6 +144,7 @@ export interface AuraStoreState {
   nebulaBackdropOn: boolean;
   nebulaBuddiesOn: boolean;
   nebulaEffectsOn: boolean;
+  nebulaQuality: 'low' | 'medium' | 'high';
   showDualLangLyrics: boolean;
   dspPopoverOpen: boolean;
   syncModalOpen: boolean;
@@ -281,6 +282,7 @@ export interface AuraStoreState {
   setNebulaBackdropOn: (on: boolean) => void;
   setNebulaBuddiesOn: (on: boolean) => void;
   setNebulaEffectsOn: (on: boolean) => void;
+  setNebulaQuality: (quality: 'low' | 'medium' | 'high') => void;
   setShowDualLangLyrics: (show: boolean) => void;
   setDspPopoverOpen: (open: boolean) => void;
   setSyncModalOpen: (open: boolean) => void;
@@ -616,6 +618,11 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaBuddies') !== 'false',
   nebulaEffectsOn:
     typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaEffects') !== 'false',
+  nebulaQuality:
+    (typeof window !== 'undefined' &&
+      ['low', 'medium', 'high'].includes(profileStorage.getItem('auramix.nebulaQuality') ?? ''))
+      ? (profileStorage.getItem('auramix.nebulaQuality') as 'low' | 'medium' | 'high')
+      : 'high',
   showDualLangLyrics: true,
   dspPopoverOpen: false,
   syncModalOpen: false,
@@ -2238,6 +2245,14 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       // ignore
     }
     set({ nebulaEffectsOn: on });
+  },
+  setNebulaQuality: (quality) => {
+    try {
+      profileStorage.setItem('auramix.nebulaQuality', quality);
+    } catch {
+      // ignore
+    }
+    set({ nebulaQuality: quality });
   },
   setShowDualLangLyrics: (show) => set({ showDualLangLyrics: show }),
   setDspPopoverOpen: (open) => set({ dspPopoverOpen: open }),
