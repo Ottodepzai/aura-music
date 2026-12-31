@@ -59,11 +59,10 @@ final class LocalServer: ObservableObject {
     private func openListener(ports: [UInt16]) {
         listener?.cancel()
         listener = nil
-        guard let candidate = ports.first else {
+        guard let candidate = ports.first, let nwPort = NWEndpoint.Port(rawValue: candidate) else {
             publishError("Không thể mở máy chủ nội bộ trên thiết bị.")
             return
         }
-        let nwPort = NWEndpoint.Port(rawValue: candidate)
         let remaining = Array(ports.dropFirst())
         let newListener: NWListener
         do {
@@ -1007,7 +1006,7 @@ final class AudioStreamTask: NSObject, URLSessionDataDelegate {
     private var connectionClosed = false
     private var lastStatus: Int?
 
-    init(
+    fileprivate init(
         connection: NWConnection,
         videoId: String,
         candidate: LocalServer.ResolvedAudio,
