@@ -24,7 +24,7 @@ fi
 WEB_DIST="$ROOT_DIR/apps/web/dist"
 if [ "${SKIP_WEB_BUILD:-0}" != "1" ]; then
   echo "[AuraMix iOS] Building web app for standalone bundle"
-  (cd "$ROOT_DIR" && npm run build --workspace=@auramix/web)
+  (cd "$ROOT_DIR" && npm run build --workspace=@auramix/shared && npm run build --workspace=@auramix/web)
 fi
 if [ ! -f "$WEB_DIST/index.html" ]; then
   echo "[AuraMix iOS] Web bundle missing at $WEB_DIST/index.html — run npm run build --workspace=@auramix/web" >&2
