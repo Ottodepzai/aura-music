@@ -19,6 +19,11 @@ final class ServerStore: ObservableObject {
         return url
     }
 
+    func clear() {
+        UserDefaults.standard.removeObject(forKey: Self.storageKey)
+        serverURL = nil
+    }
+
     static func isLanHost(_ host: String) -> Bool {
         let h = host.lowercased()
         if h == "localhost" || h == "127.0.0.1" || h == "::1" { return true }

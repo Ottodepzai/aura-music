@@ -47,6 +47,11 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Show Xcode version
         run: xcodebuild -version
       - name: Install XcodeGen

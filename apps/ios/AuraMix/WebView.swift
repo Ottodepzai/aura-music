@@ -10,6 +10,7 @@ enum WebLoadState: Equatable {
 
 struct WebView: UIViewRepresentable {
     let url: URL
+    let standalone: Bool
     let reloadToken: Int
     @Binding var state: WebLoadState
     let onMessage: (String) -> Void
@@ -29,6 +30,14 @@ struct WebView: UIViewRepresentable {
 
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "auramix")
+        let host = url.host?.lowercased() ?? ""
+        if standalone && (host == "127.0.0.1" || host == "localhost") {
+            controller.addUserScript(WKUserScript(
+                source: "window.__AURA_STANDALONE__ = true;",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
         configuration.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -140,6 +149,10 @@ struct WebView: UIViewRepresentable {
             guard message.name == "auramix",
                   let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
+            if type == "nativeFetch" {
+                handleNativeFetch(body)
+                return
+            }
             if type == "saveFile",
                let filename = body["filename"] as? String,
                let base64 = body["base64"] as? String {
@@ -149,6 +162,81 @@ struct WebView: UIViewRepresentable {
             let onMessage = parent.onMessage
             DispatchQueue.main.async {
                 onMessage(type)
+            }
+        }
+
+        // MARK: - Native fetch bridge (standalone mode: InnerTube, lyrics, scrobbling…)
+
+        private lazy var nativeSession: URLSession = {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 25
+            config.timeoutIntervalForResource = 40
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.urlCache = nil
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            return URLSession(configuration: config)
+        }()
+
+        private func handleNativeFetch(_ body: [String: Any]) {
+            guard let rawId = body["id"] as? NSNumber,
+                  let urlString = body["url"] as? String,
+                  let url = URL(string: urlString),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else { return }
+            let id = rawId.intValue
+            let method = (body["method"] as? String ?? "GET").uppercased()
+            var request = URLRequest(url: url)
+            request.httpMethod = method
+            request.timeoutInterval = 25
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            request.setValue("vi-VN,vi;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+            if let headers = body["headers"] as? [String: Any] {
+                for (key, value) in headers where key.lowercased() != "content-length" {
+                    request.setValue("\(value)", forHTTPHeaderField: key)
+                }
+            }
+            if let payload = body["body"] as? String, method != "GET" && method != "HEAD" {
+                request.httpBody = payload.data(using: .utf8)
+            }
+            nativeSession.dataTask(with: request) { [weak self] data, response, error in
+                guard let self else { return }
+                if let error {
+                    self.rejectNative(id: id, message: error.localizedDescription)
+                    return
+                }
+                guard let http = response as? HTTPURLResponse else {
+                    self.rejectNative(id: id, message: "Native request failed")
+                    return
+                }
+                var headers: [String: String] = [:]
+                for (key, value) in http.allHeaderFields {
+                    headers[String(describing: key).lowercased()] = String(describing: value)
+                }
+                let result: [String: Any] = [
+                    "status": http.statusCode,
+                    "headers": headers,
+                    "body": String(data: data ?? Data(), encoding: .utf8) ?? "",
+                ]
+                guard let jsonData = try? JSONSerialization.data(withJSONObject: result),
+                      let json = String(data: jsonData, encoding: .utf8) else {
+                    self.rejectNative(id: id, message: "Unable to encode native response")
+                    return
+                }
+                self.evaluateNative(id: id, function: "__auramixNativeResolve", argumentJson: json)
+            }.resume()
+        }
+
+        private func rejectNative(id: Int, message: String) {
+            guard let data = try? JSONSerialization.data(withJSONObject: message, options: .fragmentsAllowed),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            evaluateNative(id: id, function: "__auramixNativeReject", argumentJson: json)
+        }
+
+        private func evaluateNative(id: Int, function: String, argumentJson: String) {
+            let script = "window.\(function) && window.\(function)(\(id), \(argumentJson));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(script, completionHandler: nil)
             }
         }
 

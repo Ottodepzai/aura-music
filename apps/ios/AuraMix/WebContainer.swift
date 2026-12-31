@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WebContainer: View {
     let url: URL
+    let isStandalone: Bool
     let onEditServer: () -> Void
 
     @State private var state: WebLoadState = .loading
@@ -12,7 +13,7 @@ struct WebContainer: View {
             Color(red: 8 / 255, green: 8 / 255, blue: 10 / 255)
                 .ignoresSafeArea()
 
-            WebView(url: url, reloadToken: reloadToken, state: $state, onMessage: handleMessage)
+            WebView(url: url, standalone: isStandalone, reloadToken: reloadToken, state: $state, onMessage: handleMessage)
                 .ignoresSafeArea()
 
             switch state {
@@ -26,6 +27,7 @@ struct WebContainer: View {
             case .failed(let message):
                 ErrorOverlay(
                     message: message,
+                    isStandalone: isStandalone,
                     onRetry: {
                         state = .loading
                         reloadToken += 1
@@ -48,6 +50,7 @@ struct WebContainer: View {
 
 private struct ErrorOverlay: View {
     let message: String
+    let isStandalone: Bool
     let onRetry: () -> Void
     let onEditServer: () -> Void
 
@@ -58,14 +61,16 @@ private struct ErrorOverlay: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 14) {
-                Image(systemName: "wifi.exclamationmark")
+                Image(systemName: isStandalone ? "exclamationmark.triangle.fill" : "wifi.exclamationmark")
                     .font(.system(size: 34, weight: .semibold))
                     .foregroundStyle(Color(red: 0.97, green: 0.76, blue: 0.33))
-                Text("Không kết nối được tới máy AuraMix")
+                Text(isStandalone ? "Không mở được AuraMix trên thiết bị" : "Không kết nối được tới máy AuraMix")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                Text("Hãy chắc chắn máy tính đang mở AuraMix, cả hai thiết bị dùng chung một mạng Wi-Fi và địa chỉ máy chủ vẫn đúng.")
+                Text(isStandalone
+                    ? "Máy chủ nội bộ trên iPhone chưa phản hồi. Hãy thử lại, hoặc kết nối với máy chủ AuraMix trên máy tính."
+                    : "Hãy chắc chắn máy tính đang mở AuraMix, cả hai thiết bị dùng chung một mạng Wi-Fi và địa chỉ máy chủ vẫn đúng.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color(red: 0.72, green: 0.74, blue: 0.78))
                     .multilineTextAlignment(.center)
@@ -89,7 +94,7 @@ private struct ErrorOverlay: View {
                             )
                     }
                     Button(action: onEditServer) {
-                        Text("Đổi địa chỉ máy chủ")
+                        Text(isStandalone ? "Chọn máy chủ / chế độ khác" : "Đổi địa chỉ máy chủ")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(red: 0.86, green: 0.98, blue: 0.93))
                             .frame(maxWidth: .infinity)

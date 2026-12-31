@@ -4,6 +4,7 @@ struct ConnectView: View {
     let canCancel: Bool
     let onConnect: (String) -> Void
     let onCancel: () -> Void
+    let onUseStandalone: () -> Void
 
     @State private var text: String
     @State private var invalid = false
@@ -18,11 +19,13 @@ struct ConnectView: View {
         initialURL: String,
         canCancel: Bool,
         onCancel: @escaping () -> Void,
-        onConnect: @escaping (String) -> Void
+        onConnect: @escaping (String) -> Void,
+        onUseStandalone: @escaping () -> Void
     ) {
         self.canCancel = canCancel
         self.onCancel = onCancel
         self.onConnect = onConnect
+        self.onUseStandalone = onUseStandalone
         self._text = State(initialValue: initialURL)
     }
 
@@ -58,6 +61,40 @@ struct ConnectView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Color(red: 0.55, green: 0.57, blue: 0.62))
                         .padding(.top, 2)
+
+                    Button {
+                        fieldFocused = false
+                        onUseStandalone()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "iphone")
+                                .font(.system(size: 18, weight: .semibold))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Dùng AuraMix ngay trên iPhone")
+                                    .font(.system(size: 15, weight: .bold))
+                                Text("Chạy độc lập, không cần máy tính hay HTTPS")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .opacity(0.78)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.right.circle.fill")
+                                .font(.system(size: 20))
+                        }
+                        .foregroundStyle(Color(red: 4 / 255, green: 20 / 255, blue: 12 / 255))
+                        .padding(.horizontal, 16)
+                        .frame(height: 62)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [accentStart, accentEnd],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                        )
+                    }
+                    .padding(.top, 26)
 
                     if !discovery.servers.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -174,6 +211,10 @@ struct ConnectView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
+                        hintRow(
+                            icon: "iphone",
+                            text: "Chế độ độc lập: AuraMix tự gọi YouTube / YouTube Music từ iPhone, không cần máy tính và không cần HTTPS."
+                        )
                         hintRow(
                             icon: "wifi",
                             text: "Không cần HTTPS. Chỉ cần nhập IP và cổng, ví dụ 192.168.1.10:3001 — ứng dụng tự thêm http://."

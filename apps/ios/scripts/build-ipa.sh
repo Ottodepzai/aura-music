@@ -20,6 +20,17 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 1
 fi
 
+# Standalone mode serves the web app from inside the IPA via the on-device loopback server.
+WEB_DIST="$ROOT_DIR/apps/web/dist"
+if [ "${SKIP_WEB_BUILD:-0}" != "1" ]; then
+  echo "[AuraMix iOS] Building web app for standalone bundle"
+  (cd "$ROOT_DIR" && npm run build --workspace=@auramix/web)
+fi
+if [ ! -f "$WEB_DIST/index.html" ]; then
+  echo "[AuraMix iOS] Web bundle missing at $WEB_DIST/index.html — run npm run build --workspace=@auramix/web" >&2
+  exit 1
+fi
+
 echo "[AuraMix iOS] Building unsigned IPA v${VERSION} (build ${BUILD_NUMBER})"
 plutil -lint "$IOS_DIR/AuraMix/Info.plist"
 
@@ -49,6 +60,13 @@ xcodebuild \
 APP_PATH="$DERIVED/Build/Products/Release-iphoneos/AuraMix.app"
 if [ ! -d "$APP_PATH" ]; then
   echo "[AuraMix iOS] Build finished without $APP_PATH" >&2
+  exit 1
+fi
+
+rm -rf "$APP_PATH/WebDist"
+cp -R "$WEB_DIST" "$APP_PATH/WebDist"
+if [ ! -f "$APP_PATH/WebDist/index.html" ]; then
+  echo "[AuraMix iOS] Failed to embed WebDist into $APP_PATH" >&2
   exit 1
 fi
 
