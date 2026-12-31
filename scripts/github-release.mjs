@@ -55,10 +55,31 @@ export async function publishRelease(repo, version, directory, names, token, rel
   if (await checkPublishedRelease(repo, version, token)) return;
   const api = `https://api.github.com/repos/${repo}/releases`;
   const headers = githubHeaders(token);
-  async function request(url, options = {}) {
-    const response = await fetch(url, { ...options, headers: { ...headers, ...options.headers } });
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function request(url, options = {}, attempt = 1) {
+    // Streamed asset uploads cannot be replayed; only retry requests with in-memory bodies.
+    const canRetry = !(options.body && typeof options.body.pipe === 'function');
+    const retry = async (label) => {
+      if (!canRetry || attempt >= 4) return false;
+      const delay = 3000 * 2 ** (attempt - 1);
+      console.log(`[AuraMix] ${label} — thử lại sau ${delay / 1000}s (lần ${attempt + 1}/4)`);
+      await sleep(delay);
+      return true;
+    };
+    let response;
+    try {
+      response = await fetch(url, { ...options, headers: { ...headers, ...options.headers } });
+    } catch (error) {
+      if (await retry(`Lỗi mạng GitHub: ${error.message}`)) return request(url, options, attempt + 1);
+      throw error;
+    }
     if (!response.ok) {
-      throw Object.assign(new Error(`GitHub HTTP ${response.status}: ${await response.text()}`), { status: response.status });
+      const text = await response.text();
+      if (response.status >= 500 && response.status < 600 &&
+          await retry(`GitHub HTTP ${response.status}`)) {
+        return request(url, options, attempt + 1);
+      }
+      throw Object.assign(new Error(`GitHub HTTP ${response.status}: ${text}`), { status: response.status });
     }
     return response.status === 204 ? null : response.json();
   }
