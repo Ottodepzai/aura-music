@@ -111,6 +111,7 @@
 - **Scrobbling lên ListenBrainz (mới ở v1.2.5):** Bật trong **Cài đặt → Plugin → ListenBrainz Scrobbling**, dán **User Token** lấy từ listenbrainz.org/settings rồi bấm **Kiểm tra** để xác thực. AuraMix tự gửi trạng thái "now playing" và scrobble khi bạn nghe đủ ngưỡng; bài lỡ khi mất mạng sẽ được xếp hàng gửi bù khi có mạng trở lại.
 - **Ứng dụng iPhone/iPad chạy độc lập (mới ở v1.2.6):** Ứng dụng `.ipa` mang sẵn giao diện web và một máy chủ nội bộ ngay trên thiết bị: phần giao diện và dữ liệu chạy tại `127.0.0.1` trên máy, còn tìm kiếm, lời nhạc, phát nhạc và ảnh bìa gọi thẳng YouTube / YouTube Music qua HTTPS bằng kết nối gốc của iPhone. Không cần laptop, không cần máy chủ AuraMix, không cần HTTPS hay chứng chỉ — playlist, bài yêu thích và lịch sử nghe lưu ngay trên máy.
 - **Nebula mượt hơn & đẹp hơn (mới ở v1.2.7):** Giảm lag hiệu ứng particles bằng sprite nhớ cache, làm mờ nhẹ lớp backdrop và blobs, thêm cài đặt **Chất lượng hiệu ứng** (Thấp / Trung bình / Cao), thêm thanh **biểu tần âm thanh** trực tiếp trong cả hai bố cục Nebula và nút **−/+** để canh chỉnh đồng bộ lời (±5 giây).
+- **Sửa lỗi mở ứng dụng trên iPhone & kiểm tra cập nhật (mới ở v1.2.8):** Ứng dụng `.ipa` không còn báo **Network.NWError 22** khi khởi động — máy chủ nội bộ giờ tự chọn cổng trống trên thiết bị thay vì ép buộc cổng cố định. Nút **Kiểm tra cập nhật** hoạt động cả khi đồng bộ với máy tính qua Wi-Fi: điện thoại được nhận diện là thiết bị di động (**Web / Mobile PWA**) và tải trực tiếp bản `.ipa` mới từ GitHub Releases thay vì bị từ chối.
 - **Song ngữ & Tự động cập nhật:**
   - Hỗ trợ đầy đủ giao diện **Tiếng Việt** và **Tiếng Anh**.
   - Bản Windows từ GitHub kiểm tra cập nhật khi mở ứng dụng và định kỳ **mỗi 30 phút**.
@@ -225,7 +226,7 @@ aura-music/
 
 Có hai cách dùng AuraMix trên iPhone/iPad:
 
-- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.7.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
+- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.8.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
 - **PWA qua Safari (không cần Apple ID hay dây cáp):** quét mã QR trong AuraMix bằng Camera rồi **Thêm vào Màn hình chính** — xem **Cách 2** ở dưới.
 
 > [!NOTE]
@@ -234,7 +235,7 @@ Có hai cách dùng AuraMix trên iPhone/iPad:
 
 ### Cách 1: Cài file `.ipa` bằng Sideloadly (không cần Safari)
 
-1. Trên máy tính, tải **`AuraMix-iOS-1.2.7.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
+1. Trên máy tính, tải **`AuraMix-iOS-1.2.8.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
 2. Cắm iPhone/iPad vào máy tính bằng cáp, mở khóa máy rồi bấm **Trust** (Tin cậy).
 3. Mở Sideloadly, kéo file `.ipa` vào cửa sổ, nhập **Apple ID** của bạn rồi bấm **Start**. Chờ Sideloadly ký và cài ứng dụng xong.
 4. Trên iPhone/iPad, vào **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, bấm vào Apple ID của bạn rồi bấm **Tin cậy**.
@@ -260,7 +261,7 @@ Bản PWA tự lấy bản mới mỗi khi máy chủ cập nhật AuraMix và k
 
 There are two ways to use AuraMix on iPhone/iPad:
 
-- **The `.ipa` app via Sideloadly (recommended — no Safari needed):** download `AuraMix-iOS-1.2.7.ipa` from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install it with [Sideloadly](https://sideloadly.io) using your own Apple ID. Requires **iOS/iPadOS 16 or later**, a Windows PC or Mac, and a cable.
+- **The `.ipa` app via Sideloadly (recommended — no Safari needed):** download `AuraMix-iOS-1.2.8.ipa` from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install it with [Sideloadly](https://sideloadly.io) using your own Apple ID. Requires **iOS/iPadOS 16 or later**, a Windows PC or Mac, and a cable.
 - **PWA in Safari (no Apple ID or cable):** scan the QR code in AuraMix with the Camera app and **Add to Home Screen** — see **Method 2** below.
 
 > [!NOTE]
@@ -269,7 +270,7 @@ There are two ways to use AuraMix on iPhone/iPad:
 
 **Method 1: Install the `.ipa` with Sideloadly (no Safari needed)**
 
-1. On the computer, download **`AuraMix-iOS-1.2.7.ipa`** from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install **[Sideloadly](https://sideloadly.io)**.
+1. On the computer, download **`AuraMix-iOS-1.2.8.ipa`** from the [latest release](https://github.com/Ottodepzai/aura-music/releases/latest) and install **[Sideloadly](https://sideloadly.io)**.
 2. Connect your iPhone/iPad with the cable, unlock it and tap **Trust**.
 3. Open Sideloadly, drag the `.ipa` into the window, enter your **Apple ID** and click **Start**. Wait for Sideloadly to sign and install the app.
 4. On the iPhone/iPad, go to **Settings → General → VPN & Device Management**, tap your Apple ID and tap **Trust**.
@@ -297,7 +298,7 @@ The PWA picks up newer AuraMix builds the next time it opens and has no 7-day li
 
 Có hai cách dùng AuraMix trên iPhone/iPad:
 
-- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.7.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
+- **Ứng dụng `.ipa` qua Sideloadly (khuyến nghị — không cần Safari):** tải `AuraMix-iOS-1.2.8.ipa` trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) rồi cài bằng [Sideloadly](https://sideloadly.io) với Apple ID của bạn. Cần iPhone/iPad chạy **iOS/iPadOS 16 trở lên**, một máy tính Windows/Mac và dây cáp.
 - **PWA qua Safari (không cần Apple ID hay dây cáp):** quét mã QR trong AuraMix bằng Camera rồi **Thêm vào Màn hình chính** — xem **Cách 2** ở dưới.
 
 > [!NOTE]
@@ -306,7 +307,7 @@ Có hai cách dùng AuraMix trên iPhone/iPad:
 
 **Cách 1: Cài file `.ipa` bằng Sideloadly (không cần Safari)**
 
-1. Trên máy tính, tải **`AuraMix-iOS-1.2.7.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
+1. Trên máy tính, tải **`AuraMix-iOS-1.2.8.ipa`** trong [Phát hành mới nhất](https://github.com/Ottodepzai/aura-music/releases/latest) và cài **[Sideloadly](https://sideloadly.io)**.
 2. Cắm iPhone/iPad vào máy tính bằng cáp, mở khóa máy rồi bấm **Trust** (Tin cậy).
 3. Mở Sideloadly, kéo file `.ipa` vào cửa sổ, nhập **Apple ID** của bạn rồi bấm **Start**. Chờ Sideloadly ký và cài ứng dụng xong.
 4. Trên iPhone/iPad, vào **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, bấm vào Apple ID của bạn rồi bấm **Tin cậy**.

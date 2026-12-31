@@ -72,29 +72,32 @@ async function checkWebRelease(): Promise<void> {
   }
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+}
+
 export const updaterRoutes = new Hono();
 updaterRoutes.get('/status', async c => {
-  if (!desktopBridge) return c.json(web);
-  const status = await desktopBridge('status');
-  const hostname = new URL(c.req.url).hostname;
-  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
-  return c.json(isLoopback ? status : { ...status, isDesktop: false });
+  // LAN / mobile clients get the web updater state; the native desktop bridge is loopback-only.
+  if (!desktopBridge || !isLoopbackHost(new URL(c.req.url).hostname)) return c.json(web);
+  return c.json(await desktopBridge('status'));
 });
 
 updaterRoutes.post('/:action', async c => {
   const action = c.req.param('action');
   if (action !== 'config' && action !== 'check' && action !== 'install' && action !== 'download') return c.notFound();
+  const url = new URL(c.req.url);
+  const useDesktopBridge = Boolean(desktopBridge) && isLoopbackHost(url.hostname);
   // The embedded updater controls native installs. Only accept its own UI or a local client.
-  if (desktopBridge) {
-    const url = new URL(c.req.url);
+  if (useDesktopBridge) {
     const origin = c.req.header('Origin');
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || (origin && origin !== url.origin)) {
+    if (origin && origin !== url.origin) {
       return c.json({ error: 'Yêu cầu cập nhật phải đến từ ứng dụng AuraMix.' }, 403);
     }
   }
   try {
     const body: Record<string, unknown> = action === 'config' ? await c.req.json() : {};
-    if (desktopBridge) return c.json(await desktopBridge(action, body));
+    if (useDesktopBridge && desktopBridge) return c.json(await desktopBridge(action, body));
     if (action === 'config') {
       if ('feedProvider' in body || 'feedTarget' in body) {
         if (web.phase === 'checking') throw new Error('Hãy đợi lần kiểm tra hiện tại hoàn tất.');

@@ -266,13 +266,24 @@ export const SettingsUpdateModal: React.FC = () => {
     try {
       // In Web/PWA mode, also trigger ServiceWorker registration check
       if (!updateStatus?.isDesktop && 'serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        for (const r of regs) {
-          await r.update().catch(() => {});
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          for (const r of regs) {
+            await r.update().catch(() => {});
+          }
+        } catch {
+          // ServiceWorker API is unavailable inside embedded WebViews.
         }
       }
       const resp = await fetch('/api/updater/check', { method: 'POST' });
-      if (!resp.ok) throw new Error();
+      if (!resp.ok) {
+        const failure = (await resp.json().catch(() => null)) as { error?: string } | null;
+        if (failure?.error) {
+          showToast(failure.error);
+          return;
+        }
+        throw new Error();
+      }
       const st = (await resp.json()) as AppUpdateStatus;
       setUpdateStatus(st);
       if (st.phase === 'available' || st.phase === 'downloading' || st.phase === 'downloaded') {

@@ -30,9 +30,12 @@ systemRoutes.get('/status', async (c) => {
     getYtDlpVersionInfo(),
     Promise.resolve(getCachedMachineEnvSummary() ?? syncMachineEnvironment()),
   ]);
+  const hostname = new URL(c.req.url).hostname;
+  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
   const payload: SystemStorageStatus = {
     appVersion,
-    isDesktop: process.env.AURAMIX_DESKTOP === '1',
+    // A phone browsing over LAN talks to the desktop server but is not the desktop app itself.
+    isDesktop: process.env.AURAMIX_DESKTOP === '1' && isLoopback,
     dataDir: AURAMIX_DATA_DIR,
     audioCacheDir: AUDIO_CACHE_DIR,
     audioCacheFiles: cache.files,
