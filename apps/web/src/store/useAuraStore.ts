@@ -19,6 +19,7 @@ import {
   type LyricsTranslationLang,
   type PlayHistoryEntry,
   type Playlist,
+  type ReplayMixResponse,
   type ResolvedResource,
   type SponsorSegment,
   type Track,
@@ -28,8 +29,10 @@ import {
 } from '@auramix/shared';
 import { create } from 'zustand';
 import { getSavedAudioBlob, removeTrackFromOfflineVault, saveTrackToOfflineVault } from '../storage/offlineVault';
+import { buildKnownTrackMap, findHistoryTrack } from '../utils/historyTracks';
 import { getInitialLanguage, tx, type AppLanguage } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
+import { addRecentSearch } from '../utils/recentSearches';
 import { normalizeAuraThemePreset } from '../utils/themeEngine';
 
 type SearchViewMode = 'search' | 'lyrics-search';
@@ -144,6 +147,7 @@ export interface AuraStoreState {
   showDualLangLyrics: boolean;
   dspPopoverOpen: boolean;
   syncModalOpen: boolean;
+  pendingSyncUrl: string | null;
   vaultModalOpen: boolean;
   wrappedModalOpen: boolean;
   timersPopoverOpen: boolean;
@@ -222,6 +226,7 @@ export interface AuraStoreState {
   clearQueue: () => void;
   sortQueueHarmonically: () => void;
   saveQueueAsPlaylist: (customName?: string) => Promise<Playlist | null>;
+  createReplayMix: (customName?: string) => Promise<Playlist | null>;
   removeQueueIndex: (idx: number) => void;
   setPlaybackTelemetry: (
     patch: Partial<
@@ -279,6 +284,7 @@ export interface AuraStoreState {
   setShowDualLangLyrics: (show: boolean) => void;
   setDspPopoverOpen: (open: boolean) => void;
   setSyncModalOpen: (open: boolean) => void;
+  setPendingSyncUrl: (url: string | null) => void;
   setVaultModalOpen: (open: boolean) => void;
   setWrappedModalOpen: (open: boolean) => void;
   setTimersPopoverOpen: (open: boolean) => void;
@@ -613,6 +619,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   showDualLangLyrics: true,
   dspPopoverOpen: false,
   syncModalOpen: false,
+  pendingSyncUrl: null,
   vaultModalOpen: false,
   wrappedModalOpen: false,
   timersPopoverOpen: false,
@@ -1275,6 +1282,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       return;
     }
 
+    void addRecentSearch(trimmed);
     const source = sourceOverride ?? get().searchSource;
     const controller = new AbortController();
     pendingSearch = controller;
@@ -1694,6 +1702,92 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
         language,
         `✓ Đã lưu hàng chờ thành playlist "${newPl.name}" (${uniqueTracks.length} bài)`,
         `✓ Saved queue as playlist "${newPl.name}" (${uniqueTracks.length} tracks)`
+      )
+    );
+    return newPl;
+  },
+
+  createReplayMix: async (customName) => {
+    const { playlists, favorites, currentTrack, language } = get();
+    let data: ReplayMixResponse;
+    try {
+      const resp = await fetch('/api/stats/replay?days=30');
+      if (!resp.ok) throw new Error('replay unavailable');
+      data = (await resp.json()) as ReplayMixResponse;
+    } catch {
+      get().showToast(
+        tx(language, 'Không thể tạo Replay Mix — kiểm tra kết nối máy chủ', 'Could not build Replay Mix — check server connection')
+      );
+      return null;
+    }
+    const known = buildKnownTrackMap(playlists, favorites, [currentTrack]);
+    const tracks: Track[] = [];
+    const seen = new Set<string>();
+    for (const entry of data.tracks ?? []) {
+      const track = findHistoryTrack(entry, known);
+      if (!track) continue;
+      const key = track.streamId || track.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      tracks.push(track);
+    }
+    if (tracks.length === 0) {
+      get().showToast(
+        tx(
+          language,
+          'Chưa đủ lịch sử nghe để tạo Replay Mix — hãy nghe thêm vài bài nhé!',
+          'Not enough listening history for a Replay Mix yet — play a few more tracks!'
+        )
+      );
+      return null;
+    }
+    const plId = `pl-replay-${Date.now().toString(36)}`;
+    const dateStamp = new Date().toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US', {
+      day: '2-digit',
+      month: '2-digit',
+    });
+    const name =
+      customName?.trim() ||
+      tx(language, `Replay Mix 30 ngày (${dateStamp})`, `Replay Mix 30 days (${dateStamp})`);
+    const transitions: Record<string, TransitionConfig> = {};
+    for (let i = 0; i < tracks.length - 1; i++) {
+      const a = tracks[i]!;
+      const b = tracks[i + 1]!;
+      transitions[`${a.id}->${b.id}`] = createPresetTransition(plId, a, b, 'Auto');
+    }
+    const newPl: Playlist = {
+      id: plId,
+      name,
+      description: tx(
+        language,
+        `Tạo từ ${data.totalPlays} lượt nghe trong ${data.days} ngày qua • ${tracks.length} bài hay nhất`,
+        `Built from ${data.totalPlays} plays in the last ${data.days} days • Top ${tracks.length} tracks`
+      ),
+      coverUrl: tracks[0]?.coverUrl || `/api/cover/artwork?title=${encodeURIComponent(name)}&artist=AuraMix`,
+      mixMode: true,
+      sourceType: 'user',
+      tracks,
+      transitions,
+    };
+    set((s) => ({
+      playlists: [newPl, ...s.playlists],
+      activePlaylistId: newPl.id,
+      activePlaylistContextId: newPl.id,
+    }));
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newPl),
+      });
+    } catch {
+      // Offline safe
+    }
+    get().showToast(
+      tx(
+        language,
+        `✓ Đã tạo Replay Mix "${newPl.name}" (${tracks.length} bài)`,
+        `✓ Created Replay Mix "${newPl.name}" (${tracks.length} tracks)`
       )
     );
     return newPl;
@@ -2148,6 +2242,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   setShowDualLangLyrics: (show) => set({ showDualLangLyrics: show }),
   setDspPopoverOpen: (open) => set({ dspPopoverOpen: open }),
   setSyncModalOpen: (open) => set({ syncModalOpen: open }),
+  setPendingSyncUrl: (url) => set({ pendingSyncUrl: url }),
   setVaultModalOpen: (open) => set({ vaultModalOpen: open }),
   setWrappedModalOpen: (open) => set({ wrappedModalOpen: open }),
   setTimersPopoverOpen: (open) => set({ timersPopoverOpen: open }),

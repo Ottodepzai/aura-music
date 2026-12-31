@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Globe,
   HardDrive,
+  Headphones,
   Keyboard,
   Loader2,
   Puzzle,
@@ -30,6 +31,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore, type SettingsModalTab } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
+import {
+  flushListenBrainzQueue,
+  getListenBrainzConfig,
+  saveListenBrainzConfig,
+  validateListenBrainzToken,
+} from '../utils/listenbrainz';
 import { isAuraThemePreset } from '../utils/themeEngine';
 
 const ReleaseNotes = React.lazy(() => import('./ReleaseNotes'));
@@ -145,6 +152,10 @@ export const SettingsUpdateModal: React.FC = () => {
   const [customOriginInput, setCustomOriginInput] = useState('');
   const [spotifyIdInput, setSpotifyIdInput] = useState('');
   const [spotifySecretInput, setSpotifySecretInput] = useState('');
+  const [lbConfig, setLbConfig] = useState(() => getListenBrainzConfig());
+  const [lbTokenInput, setLbTokenInput] = useState(() => getListenBrainzConfig().token);
+  const [lbValidating, setLbValidating] = useState(false);
+  const [lbResult, setLbResult] = useState<{ ok: boolean; message: string } | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   const refreshAllStatus = async () => {
@@ -1050,6 +1061,135 @@ export const SettingsUpdateModal: React.FC = () => {
                 checked={loudnessNormalization}
                 onChange={(next) => updateDsp({ loudnessNormalization: next })}
               />
+
+              <div className="p-3.5 rounded-2xl bg-[#14141A] border border-white/[0.06] space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                      <Headphones className="w-4 h-4 text-orange-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-[13px] font-bold text-white flex items-center gap-2">
+                        <span>ListenBrainz Scrobbling</span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-white/[0.07] text-[9.5px] font-mono-dsp text-[var(--aura-accent)]">
+                          Scrobble
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
+                        {tx(
+                          language,
+                          'Tự động ghi lại lịch sử nghe lên ListenBrainz (tương thích MusicBrainz) theo chuẩn "now playing" và scrobble; bài lỡ khi mất mạng sẽ được xếp hàng gửi lại sau.',
+                          'Automatically scrobbles every listen to ListenBrainz (MusicBrainz-powered) with "now playing" updates; listens made offline are queued and sent later.'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={lbConfig.enabled}
+                    onClick={() => {
+                      const next = !lbConfig.enabled;
+                      if (next && !lbTokenInput.trim()) {
+                        showToast(
+                          tx(language, 'Hãy nhập ListenBrainz user token trước', 'Enter your ListenBrainz user token first')
+                        );
+                        return;
+                      }
+                      const saved = saveListenBrainzConfig({ token: lbTokenInput, enabled: next });
+                      setLbConfig(saved);
+                      if (saved.enabled) void flushListenBrainzQueue();
+                      showToast(
+                        saved.enabled
+                          ? tx(language, '✓ Đã bật ListenBrainz scrobbling', '✓ ListenBrainz scrobbling enabled')
+                          : tx(language, 'Đã tắt ListenBrainz', 'ListenBrainz disabled')
+                      );
+                    }}
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                      lbConfig.enabled ? 'bg-white' : 'bg-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full transition-transform ${
+                        lbConfig.enabled ? 'translate-x-5 bg-black' : 'translate-x-0 bg-white'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    value={lbTokenInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setLbTokenInput(next);
+                      setLbResult(null);
+                      if (lbConfig.enabled) setLbConfig(saveListenBrainzConfig({ token: next, enabled: next.trim().length > 0 }));
+                    }}
+                    placeholder={tx(language, 'Dán User Token từ listenbrainz.org…', 'Paste your user token from listenbrainz.org…')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="flex-1 h-9 px-3 rounded-xl bg-[#0D0D11] border border-white/10 text-xs text-white font-mono-dsp focus:outline-none focus:border-white/30"
+                  />
+                  <button
+                    type="button"
+                    disabled={lbValidating}
+                    onClick={() => {
+                      void (async () => {
+                        const token = lbTokenInput.trim();
+                        if (!token) {
+                          setLbResult({ ok: false, message: tx(language, 'Chưa nhập token', 'Token is empty') });
+                          return;
+                        }
+                        setLbValidating(true);
+                        setLbResult(null);
+                        const res = await validateListenBrainzToken(token);
+                        setLbValidating(false);
+                        if (res.valid) {
+                          setLbResult({
+                            ok: true,
+                            message: tx(
+                              language,
+                              `✓ Token hợp lệ — ${res.userName ?? 'ListenBrainz'}`,
+                              `✓ Valid token — ${res.userName ?? 'ListenBrainz'}`
+                            ),
+                          });
+                        } else {
+                          setLbResult({
+                            ok: false,
+                            message: res.message || res.error || tx(language, 'Token không hợp lệ', 'Invalid token'),
+                          });
+                        }
+                      })();
+                    }}
+                    className="h-9 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+                  >
+                    {lbValidating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>{tx(language, 'Kiểm tra', 'Validate')}</span>
+                  </button>
+                </div>
+
+                {lbResult && (
+                  <div
+                    className={`text-[11px] font-semibold ${
+                      lbResult.ok ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {lbResult.message}
+                  </div>
+                )}
+
+                <a
+                  href="https://listenbrainz.org/settings/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--aura-accent)] hover:underline"
+                >
+                  <span>{tx(language, 'Lấy User Token tại listenbrainz.org/settings', 'Get your user token at listenbrainz.org/settings')}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
 
               {isDesktop && (
                 <>

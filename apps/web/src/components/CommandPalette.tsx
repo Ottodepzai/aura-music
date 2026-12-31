@@ -46,6 +46,7 @@ export const CommandPalette: React.FC = () => {
     dsp,
     updateDsp,
     applySmartDjSort,
+    createReplayMix,
     setLyricsOpen,
     setWrappedModalOpen,
     setSyncModalOpen,
@@ -304,6 +305,22 @@ export const CommandPalette: React.FC = () => {
         icon: <BarChart3 className="w-4 h-4 text-[#1DB954]" />,
         run: () => setWrappedModalOpen(true),
       },
+      {
+        id: 'cmd-replay-mix',
+        label: t('Tạo Replay Mix 30 ngày', 'Build 30-Day Replay Mix'),
+        subtitle: t(
+          'Ghép những bài bạn nghe nhiều nhất 30 ngày qua thành playlist DJ Mix',
+          'Turn your most-played tracks from the last 30 days into a DJ-mix playlist'
+        ),
+        keywords: 'replay mix lich su nghe top playlist tao recap',
+        icon: <Wand2 className="w-4 h-4 text-violet-300" />,
+        run: () => {
+          void (async () => {
+            const pl = await createReplayMix();
+            if (pl) selectPlaylist(pl.id);
+          })();
+        },
+      },
     ];
 
     for (const pl of playlists) {
@@ -388,6 +405,7 @@ export const CommandPalette: React.FC = () => {
     sponsorBlockEnabled,
     language,
     applySmartDjSort,
+    createReplayMix,
     updateDsp,
     setLyricsOpen,
     setSyncModalOpen,

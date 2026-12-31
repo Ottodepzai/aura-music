@@ -973,6 +973,35 @@ export function listRecentPlayHistory(limit = 40): PlayHistoryEntry[] {
   }));
 }
 
+export function listPlayHistorySince(sinceIso: string): PlayHistoryEntry[] {
+  const rows = db
+    .prepare('SELECT * FROM play_history WHERE played_at >= ? ORDER BY played_at DESC')
+    .all(sinceIso) as Array<{
+    id: number;
+    track_id: string;
+    title: string;
+    artist: string;
+    album: string;
+    cover_url: string;
+    bpm: number;
+    camelot_key: CamelotKey;
+    seconds_played: number;
+    played_at: string;
+  }>;
+  return rows.map((r) => ({
+    id: r.id,
+    trackId: r.track_id,
+    title: r.title,
+    artist: r.artist,
+    album: r.album,
+    coverUrl: r.cover_url,
+    bpm: r.bpm,
+    camelotKey: r.camelot_key,
+    secondsPlayed: r.seconds_played,
+    playedAt: r.played_at,
+  }));
+}
+
 export function clearPlayHistory(): number {
   return db.prepare('DELETE FROM play_history').run().changes;
 }

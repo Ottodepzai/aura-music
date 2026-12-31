@@ -18,6 +18,11 @@ export default defineConfig({
         background_color: '#05060B',
         display: 'standalone',
         orientation: 'any',
+        share_target: {
+          action: '/',
+          method: 'GET',
+          params: { title: 'title', text: 'text', url: 'url' },
+        },
         icons: [
           {
             src: '/icon-192.png',

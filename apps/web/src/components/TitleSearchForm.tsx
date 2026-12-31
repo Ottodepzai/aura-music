@@ -1,8 +1,14 @@
-import { Link2, Play, Search } from 'lucide-react';
+import { History, Link2, Play, Search, X } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
+import {
+  addRecentSearch,
+  clearRecentSearches,
+  getRecentSearches,
+  removeRecentSearch,
+} from '../utils/recentSearches';
 import { useTrackSuggestions } from '../utils/useTrackSuggestions';
 
 export function TitleSearchForm({ variant }: { variant: 'top' | 'page' }) {
@@ -16,9 +22,11 @@ export function TitleSearchForm({ variant }: { variant: 'top' | 'page' }) {
   })));
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [suggestionIndex, setSuggestionIndex] = useState(-1);
+  const [recent, setRecent] = useState<string[]>(() => getRecentSearches());
   const searchSource = useAuraStore((s) => s.searchSource);
   const suggested = useTrackSuggestions(suggestionsOpen ? searchQuery : '', searchSource);
   const showSuggestions = suggestionsOpen && (suggested.pending || suggested.tracks.length > 0);
+  const showRecent = suggestionsOpen && !showSuggestions && searchQuery.trim().length === 0 && recent.length > 0;
   function playSuggestion(index: number) {
     const track = suggested.tracks[index];
     if (!track) return;
@@ -53,11 +61,11 @@ export function TitleSearchForm({ variant }: { variant: 'top' | 'page' }) {
         role="combobox"
         autoComplete="off"
         aria-label={variant === 'top' ? tx(language, 'Tìm bài hát', 'Search tracks') : tx(language, 'Tên bài hát hoặc ca sĩ', 'Track title or artist')}
-        aria-expanded={showSuggestions}
-        aria-controls={showSuggestions ? listId : undefined}
+        aria-expanded={showSuggestions || showRecent}
+        aria-controls={showSuggestions || showRecent ? listId : undefined}
         aria-activedescendant={showSuggestions && suggested.tracks[suggestionIndex] ? `${listId}-${suggestionIndex}` : undefined}
         value={searchQuery}
-        onFocus={() => setSuggestionsOpen(true)}
+        onFocus={() => { setSuggestionsOpen(true); setRecent(getRecentSearches()); }}
         onBlur={() => { setSuggestionsOpen(false); setSuggestionIndex(-1); }}
         onChange={(e) => { setSearchQuery(e.target.value); setSuggestionIndex(-1); setSuggestionsOpen(true); }}
         onKeyDown={(e) => {
@@ -104,6 +112,55 @@ export function TitleSearchForm({ variant }: { variant: 'top' | 'page' }) {
         <button type="submit" className="absolute right-1.5 top-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-zinc-200">
           {tx(language, 'Tìm', 'Search')}
         </button>
+      )}
+      {showRecent && (
+        <div className="absolute inset-x-0 top-full z-[80] mt-2 overflow-hidden rounded-2xl border border-white/12 bg-[#17171e] p-1.5 shadow-2xl">
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-[11px] font-semibold text-zinc-400">
+              {tx(language, 'Tìm kiếm gần đây', 'Recent searches')}
+            </span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setRecent(clearRecentSearches())}
+              className="text-[10.5px] text-zinc-500 hover:text-rose-400 transition"
+            >
+              {tx(language, 'Xóa hết', 'Clear all')}
+            </button>
+          </div>
+          <div id={listId} role="listbox" aria-label={tx(language, 'Tìm kiếm gần đây', 'Recent searches')} className="max-h-64 overflow-y-auto">
+            {recent.map((q) => (
+              <div
+                key={q}
+                role="option"
+                aria-selected={false}
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setRecent(addRecentSearch(q));
+                  setSuggestionsOpen(false);
+                  void performSearch(q);
+                }}
+                className="group flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/10"
+              >
+                <History size={13} className="shrink-0 text-zinc-500" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-white">{q}</span>
+                <button
+                  type="button"
+                  aria-label={tx(language, `Xóa "${q}" khỏi tìm kiếm gần đây`, `Remove "${q}" from recent searches`)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRecent(removeRecentSearch(q));
+                  }}
+                  className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-white/10 opacity-0 group-hover:opacity-100 transition"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
       {showSuggestions && (
         <div className="absolute inset-x-0 top-full z-[80] mt-2 overflow-hidden rounded-2xl border border-white/12 bg-[#17171e] p-1.5 shadow-2xl">

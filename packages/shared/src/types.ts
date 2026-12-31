@@ -381,6 +381,19 @@ export interface WrappedStats {
   signatureKey: CamelotKey;
 }
 
+export interface ReplayMixTrack extends PlayHistoryEntry {
+  playCount: number;
+  totalSeconds: number;
+  lastPlayedAt: string;
+}
+
+export interface ReplayMixResponse {
+  days: number;
+  generatedAt: string;
+  totalPlays: number;
+  tracks: ReplayMixTrack[];
+}
+
 export interface ResolvedResource {
   kind: 'track' | 'album' | 'playlist';
   platform: 'youtube' | 'ytm' | 'spotify' | 'tiktok';

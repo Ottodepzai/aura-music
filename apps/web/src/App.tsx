@@ -34,7 +34,7 @@ import { SaveTrackToPlaylist } from './components/SaveTrackToPlaylist';
 import { SearchResultsView } from './components/SearchResultsView';
 import { SettingsUpdateModal } from './components/SettingsUpdateModal';
 import { StreamSwapModal } from './components/StreamSwapModal';
-import { SyncImportModal } from './components/SyncImportModal';
+import { SyncImportModal, looksLikeSyncUrl } from './components/SyncImportModal';
 import { TikTokStudioModal } from './components/TikTokStudioModal';
 import { TimersPopover } from './components/TimersPopover';
 import { TopBar } from './components/TopBar';
@@ -48,6 +48,7 @@ import {
 } from './storage/offlineVault';
 import { readSavedLyricsOffset, registerAudioBridge, useAuraStore } from './store/useAuraStore';
 import { tx } from './utils/i18n';
+import { flushListenBrainzQueue, notifyListenBrainzPlayingNow, recordListenBrainzScrobble } from './utils/listenbrainz';
 import { syncAuraThemeVariables } from './utils/themeEngine';
 
 /** Generates a tiny 80x80 static film-grain PNG tile once (0.0ms GPU cost vs live SVG feTurbulence) */
@@ -241,8 +242,35 @@ export const App: React.FC = () => {
     return () => cleanup?.();
   }, []);
 
-  // Living Dynamic Accent Engine: updates CSS custom properties ONCE per track/theme change
-  // (never spams :root style recalculations mid-animation!)
+  // PWA Share Target / shared music link deep-link (?url= / ?text= / ?title=)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = [params.get('url'), params.get('text'), params.get('title')].filter(Boolean).join('\n');
+    if (!raw) return;
+    const candidates = raw.match(/(?:https?:\/\/[^\s<>"']+|spotify:(?:track|album|playlist):[A-Za-z0-9]+)/gi) ?? [];
+    const link = candidates.map((c) => c.replace(/[),.;!?\]]+$/, '')).find((c) => looksLikeSyncUrl(c));
+    if (!link) return;
+    const st = useAuraStore.getState();
+    st.setPendingSyncUrl(link);
+    st.setSyncModalOpen(true);
+    params.delete('url');
+    params.delete('text');
+    params.delete('title');
+    const cleaned = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${cleaned ? `?${cleaned}` : ''}${window.location.hash}`);
+  }, []);
+
+  // Flush offline-queued ListenBrainz scrobbles on load and whenever the network returns
+  useEffect(() => {
+    void flushListenBrainzQueue();
+    const onOnline = () => {
+      void flushListenBrainzQueue();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
+
+  // Living Dynamic Accent Engine: updates CSS custom properties ONCE per track/theme change  // (never spams :root style recalculations mid-animation!)
   useEffect(() => {
     void syncAuraThemeVariables({
       preset: themePreset,
@@ -386,6 +414,7 @@ export const App: React.FC = () => {
             playedAt: new Date().toISOString(),
           }),
         }).catch(() => {});
+        recordListenBrainzScrobble(track, secondsPlayed);
       },
       onSleepTriggered: () => {
         engine.fadeOutAndPause(3.5);
@@ -414,7 +443,9 @@ export const App: React.FC = () => {
           );
       },
       onPlaybackStarted: () => {
-        useAuraStore.getState().recordPlaybackStarted();
+        const st = useAuraStore.getState();
+        st.recordPlaybackStarted();
+        void notifyListenBrainzPlayingNow(st.currentTrack);
       },
       onPlaybackError: (track, message) => {
         useAuraStore.getState().handlePlaybackFailure(track, message);

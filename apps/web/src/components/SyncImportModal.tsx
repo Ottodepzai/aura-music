@@ -57,7 +57,7 @@ function detectTracklistHeaderTitle(rawText: string): string | null {
   return null;
 }
 
-function looksLikeSyncUrl(text: string): boolean {
+export function looksLikeSyncUrl(text: string): boolean {
   return /(?:open\.spotify\.com|spotify\.link|spotify:|music\.youtube\.com|youtube\.com\/(?:playlist|watch)|youtu\.be\/|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)/i.test(
     text.trim()
   );
@@ -70,6 +70,8 @@ export const SyncImportModal: React.FC<{
   const {
     syncModalOpen,
     setSyncModalOpen,
+    pendingSyncUrl,
+    setPendingSyncUrl,
     playlists,
     selectPlaylist,
     setSwapTargetTrack,
@@ -125,10 +127,20 @@ export const SyncImportModal: React.FC<{
     }
   }, [resyncPlaylistId]);
 
+  useEffect(() => {
+    if (!pendingSyncUrl) return;
+    setPendingSyncUrl(null);
+    setMode('url');
+    setSyncModalOpen(true);
+    setUrlInput(pendingSyncUrl);
+    void startSseSync(pendingSyncUrl);
+  }, [pendingSyncUrl]);
+
   const closeModal = () => {
     cancelActiveJob();
     setIsSyncing(false);
     setSyncModalOpen(false);
+    setPendingSyncUrl(null);
     onClearResyncTarget();
     setErrorMsg(null);
   };
@@ -477,7 +489,7 @@ export const SyncImportModal: React.FC<{
   };
 
   useEffect(() => {
-    if (!syncModalOpen || resyncPlaylistId || isSyncing) return;
+    if (!syncModalOpen || resyncPlaylistId || pendingSyncUrl || isSyncing) return;
     if (urlInput.trim()) return;
     let cancelled = false;
     void (async () => {

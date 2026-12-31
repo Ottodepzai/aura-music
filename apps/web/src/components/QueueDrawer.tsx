@@ -40,11 +40,28 @@ export const QueueDrawer: React.FC = () => {
     recentHistory,
     fetchRecentHistory,
     clearRecentHistory,
+    createReplayMix,
+    selectPlaylist,
     language,
   } = useAuraStore();
 
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
   const [savingPlaylist, setSavingPlaylist] = useState(false);
+  const [creatingReplay, setCreatingReplay] = useState(false);
+
+  const handleCreateReplayMix = async () => {
+    if (creatingReplay) return;
+    setCreatingReplay(true);
+    try {
+      const pl = await createReplayMix();
+      if (pl?.tracks[0]) {
+        selectPlaylist(pl.id);
+        playTrack(pl.tracks[0], pl.tracks.slice(1), pl.id);
+      }
+    } finally {
+      setCreatingReplay(false);
+    }
+  };
 
   const knownTracks = useMemo(
     () => buildKnownTrackMap(playlists, favorites, [currentTrack, ...queue]),
@@ -328,19 +345,35 @@ export const QueueDrawer: React.FC = () => {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-3 pb-28 space-y-2">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
               {tx(language, 'Đã phát gần đây', 'Recently Played')} ({recentHistory.length})
             </span>
-            {recentHistory.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => void clearRecentHistory()}
-                className="text-[11px] text-zinc-400 hover:text-rose-400 transition"
+                disabled={creatingReplay}
+                onClick={() => void handleCreateReplayMix()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--aura-accent)]/15 hover:bg-[var(--aura-accent)]/25 text-[11px] font-bold text-[var(--aura-accent)] disabled:opacity-50 transition"
+                title={tx(
+                  language,
+                  'Tạo playlist Replay Mix từ lịch sử nghe 30 ngày qua',
+                  'Create a Replay Mix playlist from your last 30 days of listening'
+                )}
               >
-                {tx(language, 'Xóa lịch sử', 'Clear history')}
+                {creatingReplay ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
+                <span>{tx(language, 'Replay Mix', 'Replay Mix')}</span>
               </button>
-            )}
+              {recentHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void clearRecentHistory()}
+                  className="text-[11px] text-zinc-400 hover:text-rose-400 transition"
+                >
+                  {tx(language, 'Xóa lịch sử', 'Clear history')}
+                </button>
+              )}
+            </div>
           </div>
 
           {recentHistory.length === 0 ? (
