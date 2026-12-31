@@ -1,4 +1,4 @@
-import { normalizeFeedTarget, type AppUpdateStatus } from '@auramix/shared';
+import { normalizeFeedTarget, type AppUpdateAsset, type AppUpdateStatus } from '@auramix/shared';
 import { Hono } from 'hono';
 import { load as parseYaml } from 'js-yaml';
 import { appVersion } from '../appVersion.js';
@@ -11,7 +11,7 @@ export function registerDesktopUpdaterBridge(handler: DesktopUpdaterBridgeHandle
   desktopBridge = handler;
 }
 
-const emptyRelease = { availableVersion: null, releaseDate: null, releaseNotes: null };
+const emptyRelease = { availableVersion: null, releaseDate: null, releaseNotes: null, releaseAssets: null };
 const web: AppUpdateStatus = {
   isDesktop: false, appVersion, phase: 'idle', ...emptyRelease,
   feedProvider: process.env.AURAMIX_UPDATE_URL ? 'generic' : 'github',
@@ -31,23 +31,37 @@ async function checkWebRelease(): Promise<void> {
     const response = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'AuraMix-Updater' } });
     if (!response.ok) throw new Error(`Nguồn cập nhật trả về HTTP ${response.status}. Kiểm tra địa chỉ và bản phát hành công khai.`);
     let version: string, releaseNotes: string | null, releaseDate: string | null;
+    let releaseAssets: AppUpdateAsset[] | null = null;
     if (github) {
-      const release = await response.json() as { tag_name: string; body: string; published_at: string; assets: { name: string }[] };
+      const release = await response.json() as {
+        tag_name: string;
+        body: string;
+        published_at: string;
+        assets: { name: string; browser_download_url?: string; url?: string; size?: number }[];
+      };
       version = release.tag_name.replace(/^v/, '');
       if (!release.assets?.some(asset => asset.name === 'latest.yml')) throw new Error('Bản phát hành thiếu latest.yml.');
       releaseNotes = release.body;
       releaseDate = release.published_at;
+      releaseAssets = release.assets
+        .map(asset => ({
+          name: asset.name,
+          url: asset.browser_download_url ?? asset.url ?? '',
+          size: asset.size,
+        }))
+        .filter(asset => asset.url);
     } else {
       const manifest = parseYaml(await response.text()) as { version?: string; releaseNotes?: string; releaseDate?: string | Date };
       version = manifest?.version ?? '';
       releaseNotes = manifest?.releaseNotes || null;
       releaseDate = manifest?.releaseDate instanceof Date ? manifest.releaseDate.toISOString() : manifest?.releaseDate ?? null;
+      releaseAssets = [{ name: 'latest.yml', url: new URL('latest.yml', target).toString() }];
     }
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Nguồn cập nhật chưa có phiên bản ổn định hợp lệ.');
     const installed = appVersion.split('.').map(Number);
     const firstDifference = version.split('.').map((n, i) => Number(n) - installed[i]!).find(diff => diff !== 0);
     if (firstDifference !== undefined && firstDifference > 0) {
-      Object.assign(web, { phase: 'available', availableVersion: version, releaseNotes, releaseDate });
+      Object.assign(web, { phase: 'available', availableVersion: version, releaseNotes, releaseDate, releaseAssets });
     } else {
       web.phase = 'not-available';
     }

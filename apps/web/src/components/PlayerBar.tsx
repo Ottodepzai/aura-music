@@ -20,6 +20,7 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Sparkles,
   Volume1,
   Volume2,
   VolumeX,
@@ -71,6 +72,8 @@ export const PlayerBar: React.FC<{
     cycleRepeatMode,
     lyricsOpen,
     setLyricsOpen,
+    nebulaStageOpen,
+    setNebulaStageOpen,
     dspPopoverOpen,
     setDspPopoverOpen,
     rightPanel,
@@ -122,6 +125,8 @@ export const PlayerBar: React.FC<{
       cycleRepeatMode: s.cycleRepeatMode,
       lyricsOpen: s.lyricsOpen,
       setLyricsOpen: s.setLyricsOpen,
+      nebulaStageOpen: s.nebulaStageOpen,
+      setNebulaStageOpen: s.setNebulaStageOpen,
       dspPopoverOpen: s.dspPopoverOpen,
       setDspPopoverOpen: s.setDspPopoverOpen,
       rightPanel: s.rightPanel,
@@ -157,7 +162,7 @@ export const PlayerBar: React.FC<{
 
   // 120fps Direct-DOM Scrubber & Hairline Glide (zero layout thrash, zero React re-renders!)
   useEffect(() => {
-    if (lyricsOpen || !currentTrack) return;
+    if (lyricsOpen || nebulaStageOpen || !currentTrack) return;
     let raf = 0;
     let lastSec = -1;
 
@@ -189,10 +194,10 @@ export const PlayerBar: React.FC<{
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [lyricsOpen, currentTrack?.id, currentTrack?.duration]);
+  }, [lyricsOpen, nebulaStageOpen, currentTrack?.id, currentTrack?.duration]);
 
-  // Full-Screen Stage renders its own harmonized floating pill console when a track is active
-  if (lyricsOpen && currentTrack) return null;
+  // Full-Screen Stage / Aura Nebula render their own harmonized floating pill console when a track is active
+  if ((lyricsOpen || nebulaStageOpen) && currentTrack) return null;
 
   const effectiveDuration = Math.max(1, duration || currentTrack?.duration || 1);
   const progressPct = Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100));
@@ -653,6 +658,19 @@ export const PlayerBar: React.FC<{
             }`}
           >
             <ListMusic className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => setNebulaStageOpen(true)}
+            title={tx(
+              language,
+              'Aura Nebula Stage — Sân khấu vũ trụ đầy màu sắc',
+              'Aura Nebula Stage — Colorful cosmic stage'
+            )}
+            data-testid="dock-nebula-btn"
+            className="p-1.5 sm:p-2 rounded-xl bg-gradient-to-br from-[var(--aura-accent)]/25 via-transparent to-[var(--aura-accent-2)]/25 text-white hover:from-[var(--aura-accent)]/40 hover:to-[var(--aura-accent-2)]/40 border border-white/15 transition"
+          >
+            <Sparkles className="w-4 h-4 text-[var(--aura-accent)]" />
           </button>
 
           <button

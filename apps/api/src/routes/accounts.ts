@@ -56,6 +56,31 @@ export function isLocalAccountRequest(c: Context<AccountEnv>): boolean {
     ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(c.req.url).hostname);
 }
 
+// Private LAN addresses and local hostnames are treated as trusted like loopback:
+// a phone on the same Wi-Fi must be able to sign in over plain http:// without TLS.
+export function isPrivateLanHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')) return true;
+  if (host.includes(':')) return false;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (octets) {
+    const [a, b] = [Number(octets[1]), Number(octets[2])];
+    if (octets.slice(1).some((o) => Number(o) > 255)) return false;
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host);
+}
+
+function isPrivateLanRequest(c: Context<AccountEnv>): boolean {
+  try {
+    return isPrivateLanHost(new URL(c.req.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function getPublicOrigin(): URL | null {
   try {
     const url = new URL(process.env.AURAMIX_PUBLIC_ORIGIN ?? '');
@@ -85,11 +110,17 @@ function sameOrigin(c: Context<AccountEnv>): boolean {
   return !origin || origin === url.origin;
 }
 
+function canAuthenticateRequest(c: Context<AccountEnv>): boolean {
+  return isLocalAccountRequest(c) || secureOrigin(c) || (isPrivateLanRequest(c) && sameOrigin(c));
+}
+
 export const requireAccount: MiddlewareHandler<AccountEnv> = async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
   const session = getAccount(c);
   if (!session) return c.json({ error: 'sign_in_required' }, 401);
-  if (!isLocalAccountRequest(c) && !secureOrigin(c)) return c.json({ error: 'https_required' }, 403);
+  if (!isLocalAccountRequest(c) && !secureOrigin(c) && !isPrivateLanRequest(c)) {
+    return c.json({ error: 'https_required' }, 403);
+  }
   if (!sameOrigin(c)) return c.json({ error: 'invalid_origin' }, 403);
   const expected = c.req.header('X-AuraMix-Account');
   if (expected && expected !== session.id) return c.json({ error: 'account_changed' }, 409);
@@ -105,7 +136,7 @@ accountRoutes.use('*', async (c, next) => {
 
 accountRoutes.get('/session', (c) => c.json({
   account: getAccount(c) ?? null,
-  canAuthenticate: isLocalAccountRequest(c) || secureOrigin(c),
+  canAuthenticate: canAuthenticateRequest(c),
 }));
 
 accountRoutes.use('/:action', bodyLimit({ maxSize: 4096 }));
@@ -124,7 +155,9 @@ accountRoutes.post('/:action', async (c) => {
   if (action !== 'register' && action !== 'login') return c.notFound();
   const local = isLocalAccountRequest(c);
   const secure = secureOrigin(c);
-  if (!local && !secure) return c.json({ error: 'https_required' }, 403);
+  if (!local && !secure && !(isPrivateLanRequest(c) && sameOrigin(c))) {
+    return c.json({ error: 'https_required' }, 403);
+  }
   if (getAccount(c)) return c.json({ error: 'already_signed_in' }, 409);
   const body = await c.req.json().catch(() => null);
   const username = typeof body?.username === 'string' ? body.username.trim().toLowerCase() : '';

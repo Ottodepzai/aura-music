@@ -30,7 +30,16 @@
     <true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>AuraMix cần truy cập mạng Wi-Fi nội bộ để kết nối tới máy tính đang chạy AuraMix.</string>
+  <string>AuraMix cần truy cập mạng Wi-Fi nội bộ để kết nối tới máy chủ đang chạy AuraMix.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_auramix._tcp</string>
+    <string>_services._dns-sd._udp</string>
+  </array>
+  <key>UIFileSharingEnabled</key>
+  <true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
   <key>UIApplicationSupportsIndirectInputEvents</key>
   <true/>
   <key>UIBackgroundModes</key>

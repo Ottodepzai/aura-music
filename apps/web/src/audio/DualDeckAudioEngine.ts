@@ -2802,14 +2802,70 @@ export class DualDeckAudioEngine {
     return sum / (bins * 255);
   }
 
+  // Lock screens (especially iOS) only render real raster images at their true URL/MIME type.
+  // The in-app /api/cover proxy may return SVG, so unwrap it and use the upstream JPEG/PNG directly.
+  private buildMediaSessionArtwork(coverUrl?: string | null): MediaImage[] {
+    if (!coverUrl) return [];
+    let raw = coverUrl.trim();
+    if (!raw) return [];
+    try {
+      const parsed = new URL(raw, window.location.href);
+      if (parsed.pathname === '/api/cover' || parsed.pathname === '/api/cover/') {
+        const inner = parsed.searchParams.get('url');
+        if (!inner) return [];
+        raw = inner;
+      } else if (parsed.pathname.startsWith('/api/cover/')) {
+        return [];
+      }
+    } catch {
+      return [];
+    }
+    if (raw.startsWith('data:') || raw.startsWith('blob:') || /\.svg(\?|$)/i.test(raw)) return [];
+    let absolute: string;
+    try {
+      absolute = new URL(raw, window.location.href).href;
+    } catch {
+      return [];
+    }
+    if (!/^https?:/i.test(absolute)) return [];
+    const yt =
+      /^https?:\/\/i\d*\.ytimg\.com\/vi(?:_webp)?\/([^/]+)\//i.exec(absolute) ||
+      /^https?:\/\/img\.youtube\.com\/vi\/([^/]+)\//i.exec(absolute) ||
+      /^https?:\/\/i\d*\.ytimg\.com\/vi\/([^/]+)\//i.exec(absolute);
+    if (yt) {
+      const id = yt[1];
+      return [
+        { src: `https://i.ytimg.com/vi/${id}/hq720.jpg`, sizes: '1280x720', type: 'image/jpeg' },
+        { src: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
+        { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, sizes: '320x180', type: 'image/jpeg' },
+      ];
+    }
+    const type = /\.png(\?|$)/i.test(absolute)
+      ? 'image/png'
+      : /\.webp(\?|$)/i.test(absolute)
+        ? 'image/webp'
+        : 'image/jpeg';
+    const size = /\/600x600bb\./i.test(absolute)
+      ? '600x600'
+      : /ab67616d0000b273/i.test(absolute)
+        ? '640x640'
+        : /ab67616d00001e02/i.test(absolute)
+          ? '300x300'
+          : /ab67616d00004851/i.test(absolute)
+            ? '64x64'
+            : '';
+    return [size ? { src: absolute, sizes: size, type } : { src: absolute, type }];
+  }
+
   private updateMediaSession(track: Track): void {
     if (!('mediaSession' in navigator)) return;
     try {
+      const artwork = this.buildMediaSessionArtwork(track.coverUrl);
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title,
         artist: track.artist,
         album: track.album,
-        artwork: [{ src: track.coverUrl, sizes: '512x512', type: 'image/png' }],
+        artwork,
       });
     } catch {
       // ignore

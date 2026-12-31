@@ -60,64 +60,63 @@ syncRoutes.get('/stream', (c) => {
         }),
       });
 
-      const newTracks: Track[] = [];
+      type SpotifyMatchResult = { skipped: boolean; title: string; track?: Track };
+      const results: Array<SpotifyMatchResult | undefined> = new Array(total);
       let skippedCount = 0;
       let completed = 0;
+      let writeChain: Promise<void> = Promise.resolve();
+      const emit = (event: string, data: unknown) => {
+        writeChain = writeChain
+          .then(() => stream.writeSSE({ event, data: JSON.stringify(data) }))
+          .catch(() => {});
+        return writeChain;
+      };
 
-      const concurrency = 3;
-      for (let i = 0; i < total; i += concurrency) {
-        const batch = entity.tracks.slice(i, i + concurrency);
-        const batchResults = await Promise.all(
-          batch.map(async (meta) => {
-            const fullId = `sp:${meta.spotifyId}`;
-            if (existingSet.has(fullId)) {
-              return { skipped: true as const, meta };
+      // Worker pool (not batch barriers): slow tracks no longer stall the rest of the list.
+      const concurrency = Math.min(6, Math.max(1, total));
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < total) {
+          const idx = cursor++;
+          const meta = entity.tracks[idx]!;
+          const fullId = `sp:${meta.spotifyId}`;
+          let res: SpotifyMatchResult;
+          if (existingSet.has(fullId)) {
+            res = { skipped: true, title: meta.title };
+          } else {
+            try {
+              const matched = await matchSpotifyTrackToStream(meta);
+              res = { skipped: false, title: meta.title, track: matched.track.streamId ? matched.track : undefined };
+            } catch {
+              res = { skipped: false, title: meta.title };
             }
-            const matched = await matchSpotifyTrackToStream(meta);
-            return { skipped: false as const, track: matched.track };
-          })
-        );
-
-        for (const res of batchResults) {
+          }
+          results[idx] = res;
           completed++;
-          if (res.skipped) {
+          if (res.skipped || !res.track) {
             skippedCount++;
-            await stream.writeSSE({
-              event: 'progress',
-              data: JSON.stringify({
-                completed,
-                total,
-                skipped: true,
-                title: res.meta.title,
-              }),
-            });
-          } else if (res.track.streamId) {
-            newTracks.push(res.track);
-            await stream.writeSSE({
-              event: 'progress',
-              data: JSON.stringify({
-                completed,
-                total,
-                skipped: false,
-                track: res.track,
-              }),
-            });
+            await emit('progress', { completed, total, skipped: true, title: res.title });
+          } else {
+            await emit('progress', { completed, total, skipped: false, track: res.track });
           }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-      await stream.writeSSE({
-        event: 'done',
-        data: JSON.stringify({
-          title: entity.title,
-          subtitle: entity.subtitle,
-          coverUrl: entity.coverUrl,
-          platform: 'spotify',
-          addedCount: newTracks.length,
-          skippedCount,
-          tracks: newTracks,
-        }),
+      const newTracks = results
+        .filter((r): r is SpotifyMatchResult => Boolean(r && !r.skipped && r.track))
+        .map((r) => r.track!);
+
+      await emit('done', {
+        title: entity.title,
+        subtitle: entity.subtitle,
+        coverUrl: entity.coverUrl,
+        platform: 'spotify',
+        addedCount: newTracks.length,
+        skippedCount,
+        tracks: newTracks,
       });
+      await writeChain;
       return;
     }
 

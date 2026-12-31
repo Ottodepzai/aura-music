@@ -53,7 +53,11 @@ systemRoutes.get('/mobile-connect', async (c) => {
       (c.env as { incoming?: { socket?: { encrypted?: boolean } } } | undefined)?.incoming?.socket
     )?.encrypted
   );
+  const preferredHttp = machineEnv.originSource === 'auto-lan-https'
+    ? machineEnv.endpoints.find((e) => e.url.startsWith('http://'))?.url ?? null
+    : null;
   const primaryUrl =
+    preferredHttp ??
     machineEnv.publicOrigin ??
     publicOrigin?.origin ??
     (requestUrl.protocol === 'https:' || encryptedSocket ? requestUrl.origin : null);

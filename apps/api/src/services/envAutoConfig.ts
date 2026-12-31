@@ -578,6 +578,18 @@ export async function syncMachineEnvironment(opts?: {
       preferred: endpoints.length === 0,
     });
   }
+  // Phones on the same Wi-Fi should use plain http:// to avoid self-signed TLS prompts
+  if (httpPort && originSource !== 'custom-env') {
+    for (const iface of interfaces) {
+      endpoints.push({
+        name: iface.name,
+        ip: iface.ip,
+        url: `http://${iface.ip}:${httpPort}`,
+        kind: iface.kind,
+        preferred: endpoints.length === 0,
+      });
+    }
+  }
   if (httpsPort) {
     for (const iface of interfaces) {
       const url = `https://${iface.ip}:${httpsPort}`;

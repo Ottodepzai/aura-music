@@ -22,6 +22,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 preloadMachineEnvironment(AURAMIX_DATA_DIR);
 
 import { accountRoutes, getAccount, isLocalAccountRequest, requireAccount, type AccountEnv } from './routes/accounts.js';
+import { startLanDiscovery, stopLanDiscovery } from './services/discovery.js';
 import { updaterRoutes } from './routes/updater.js';
 export { registerDesktopUpdaterBridge, type DesktopUpdaterBridgeHandler } from './routes/updater.js';
 import { analyzeRoutes } from './routes/analyze.js';
@@ -232,12 +233,13 @@ app.get('*', async (c) => {
     return c.notFound();
   }
 
-  // Automatically upgrade non-local LAN HTTP browser visits to the built-in HTTPS server
+  // Plain http:// works on LAN by default; only opt in to the HTTPS upgrade with AURAMIX_FORCE_HTTPS=1
   const encryptedSocket = Boolean(
     (c.env?.incoming?.socket as { encrypted?: boolean } | undefined)?.encrypted
   );
   const activeHttpsPort = Number.parseInt(process.env.AURAMIX_HTTPS_PORT || '', 10);
   if (
+    process.env.AURAMIX_FORCE_HTTPS === '1' &&
     !isLocalAccountRequest(c) &&
     !encryptedSocket &&
     reqUrl.protocol === 'http:' &&
@@ -421,12 +423,14 @@ export async function startApiServer(
     );
   }
 
+  startLanDiscovery(httpBound.port);
   void runPlaylistMetadataBackfill();
 
   return {
     port: httpBound.port,
     httpsPort: httpsBound?.port ?? null,
     close: () => {
+      stopLanDiscovery();
       try {
         httpBound.server.close();
       } catch {

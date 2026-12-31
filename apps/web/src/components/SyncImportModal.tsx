@@ -57,6 +57,12 @@ function detectTracklistHeaderTitle(rawText: string): string | null {
   return null;
 }
 
+function looksLikeSyncUrl(text: string): boolean {
+  return /(?:open\.spotify\.com|spotify\.link|spotify:|music\.youtube\.com|youtube\.com\/(?:playlist|watch)|youtu\.be\/|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)/i.test(
+    text.trim()
+  );
+}
+
 export const SyncImportModal: React.FC<{
   resyncPlaylistId: string | null;
   onClearResyncTarget: () => void;
@@ -446,6 +452,49 @@ export const SyncImportModal: React.FC<{
     );
   };
 
+  const handlePasteUrlClipboard = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        showToast(tx(language, 'Bộ nhớ tạm đang trống', 'Clipboard is empty'));
+        return;
+      }
+      setUrlInput(text);
+      if (looksLikeSyncUrl(text)) {
+        void startSseSync(text);
+      } else {
+        showToast(tx(language, 'Đã dán liên kết vào ô', 'Link pasted into the box'));
+      }
+    } catch {
+      showToast(
+        tx(
+          language,
+          'Hãy dán trực tiếp liên kết vào khung bên dưới',
+          'Please paste the link directly into the box below'
+        )
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!syncModalOpen || resyncPlaylistId || isSyncing) return;
+    if (urlInput.trim()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (cancelled || !text || !looksLikeSyncUrl(text)) return;
+        setUrlInput(text);
+        void startSseSync(text);
+      } catch {
+        // Clipboard read needs a user gesture on some browsers — the Paste button covers it.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncModalOpen]);
+
   useEffect(() => {
     if (!syncModalOpen) return;
     const onEsc = (e: KeyboardEvent) => {
@@ -563,6 +612,17 @@ export const SyncImportModal: React.FC<{
                   className="w-full h-10 pl-10 pr-3 rounded-xl bg-[#242424] border border-white/10 text-xs text-white placeholder-zinc-400 outline-none focus:border-[#1DB954]"
                 />
               </div>
+              <button
+                type="button"
+                data-testid="sync-paste-url-btn"
+                disabled={isSyncing}
+                onClick={() => void handlePasteUrlClipboard()}
+                title={tx(language, 'Dán liên kết vừa copy và nhập ngay', 'Paste your copied link and import right away')}
+                className="px-3 h-10 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-zinc-100 inline-flex items-center gap-1.5 transition shrink-0"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 text-[#1DB954]" />
+                <span>{tx(language, 'Dán', 'Paste')}</span>
+              </button>
               <button
                 type="submit"
                 disabled={isSyncing || !urlInput.trim()}

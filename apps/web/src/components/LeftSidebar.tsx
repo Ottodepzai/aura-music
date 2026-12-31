@@ -512,7 +512,7 @@ export const LeftSidebar: React.FC<{
                     e.stopPropagation();
                     setDeleteTargetPlaylist(pl);
                   }}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition shrink-0"
+                  className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

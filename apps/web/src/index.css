@@ -12,11 +12,14 @@
     --aura-accent-rgb: 234, 189, 108;
     --aura-accent-2: #60A5FA;
     --aura-accent-2-rgb: 96, 165, 250;
+    --aura-accent-3: #A78BFA;
+    --aura-accent-3-rgb: 167, 139, 250;
     --aura-next-accent: #60A5FA;
     --aura-next-accent-rgb: 96, 165, 250;
     --aura-on-accent: #08080A;
     --aura-glow-1: rgba(234, 189, 108, 0.12);
     --aura-glow-2: rgba(96, 165, 250, 0.08);
+    --aura-glow-3: rgba(167, 139, 250, 0.07);
   }
 
   *,

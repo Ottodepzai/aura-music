@@ -56,11 +56,12 @@ struct WebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
         var parent: WebView
         weak var webView: WKWebView?
         var loadedURL: URL?
         var lastReloadToken: Int
+        private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
         init(_ parent: WebView) {
             self.parent = parent
@@ -139,10 +140,142 @@ struct WebView: UIViewRepresentable {
             guard message.name == "auramix",
                   let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
+            if type == "saveFile",
+               let filename = body["filename"] as? String,
+               let base64 = body["base64"] as? String {
+                saveBase64File(filename: filename, base64: base64)
+                return
+            }
             let onMessage = parent.onMessage
             DispatchQueue.main.async {
                 onMessage(type)
             }
+        }
+
+        // MARK: - Downloads (offline/blob files sent from the web app)
+
+        private func downloadsDirectory() -> URL {
+            let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let dir = base.appendingPathComponent("Downloads", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
+
+        private func uniqueDestination(filename: String) -> URL {
+            let dir = downloadsDirectory()
+            let clean = filename.isEmpty ? "AuraMix-Track" : filename
+            var candidate = dir.appendingPathComponent(clean)
+            let ext = (clean as NSString).pathExtension
+            let stem = (clean as NSString).deletingPathExtension
+            var index = 1
+            while FileManager.default.fileExists(atPath: candidate.path) {
+                let next = ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)"
+                candidate = dir.appendingPathComponent(next)
+                index += 1
+            }
+            return candidate
+        }
+
+        private func notifyDownload(ok: Bool, filename: String, path: URL?) {
+            let payload: [String: Any] = ["ok": ok, "filename": filename, "state": ok ? "completed" : "interrupted"]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let script = "window.dispatchEvent(new CustomEvent('auramix:desktop-command', { detail: { action: 'download-finished', payload: \(json) } }));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(script, completionHandler: nil)
+                if ok, let path { self?.presentShareSheet(for: path) }
+            }
+        }
+
+        private func presentShareSheet(for fileURL: URL) {
+            guard let root = webView?.window?.rootViewController else { return }
+            let top = topViewController(from: root)
+            let sheet = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = top.view
+            top.present(sheet, animated: true)
+        }
+
+        private func topViewController(from root: UIViewController) -> UIViewController {
+            var current = root
+            while let presented = current.presentedViewController {
+                current = presented
+            }
+            return current
+        }
+
+        private func saveBase64File(filename: String, base64: String) {
+            let clean = filename.replacingOccurrences(of: "/", with: "_")
+            guard let data = Data(base64Encoded: base64) else {
+                notifyDownload(ok: false, filename: clean, path: nil)
+                return
+            }
+            let destination = uniqueDestination(filename: clean)
+            do {
+                try data.write(to: destination, options: .atomic)
+                notifyDownload(ok: true, filename: destination.lastPathComponent, path: destination)
+            } catch {
+                notifyDownload(ok: false, filename: clean, path: nil)
+            }
+        }
+
+        // MARK: - WKDownloadDelegate
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if navigationAction.shouldPerformDownload {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            let disposition = (navigationResponse.response as? HTTPURLResponse)?
+                .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+            if disposition.contains("attachment") || !navigationResponse.canShowMIMEType {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func download(
+            _ download: WKDownload,
+            decideDestinationUsing response: URLResponse,
+            suggestedFilename: String,
+            completionHandler: @escaping (URL?) -> Void
+        ) {
+            let clean = suggestedFilename.isEmpty ? "AuraMix-Track" : suggestedFilename
+            let destination = uniqueDestination(filename: clean)
+            downloadDestinations[ObjectIdentifier(download)] = destination
+            completionHandler(destination)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            let destination = downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
+            let name = destination?.lastPathComponent ?? "AuraMix-Track"
+            notifyDownload(ok: true, filename: name, path: destination)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            let destination = downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
+            let name = destination?.lastPathComponent ?? "AuraMix-Track"
+            notifyDownload(ok: false, filename: name, path: nil)
         }
     }
 }

@@ -78,7 +78,20 @@ export type AuraThemePreset =
   | 'aether_prism'
   | 'obsidian_gold'
   | 'celestial_kyoto'
-  | 'pure_monolith';
+  | 'pure_monolith'
+  | 'neon_ember'
+  | 'abyss_ocean'
+  | 'neon_forest'
+  | 'violet_nebula'
+  | 'crimson_velvet'
+  | 'solar_gold'
+  | 'blue_hour'
+  | 'holo_prism'
+  | 'graffiti_pop'
+  | 'iris_dream'
+  | 'rose_quartz'
+  | 'copper_sunset'
+  | 'spatial_aurora';
 
 export type ClickMixStyle =
   | 'auto'
@@ -401,6 +414,12 @@ export type AppUpdatePhase =
   | 'downloaded'
   | 'error';
 
+export interface AppUpdateAsset {
+  name: string;
+  url: string;
+  size?: number;
+}
+
 export interface AppUpdateStatus {
   isDesktop: boolean;
   storeManaged?: boolean;
@@ -409,6 +428,7 @@ export interface AppUpdateStatus {
   availableVersion?: string | null;
   releaseNotes?: string | null;
   releaseDate?: string | null;
+  releaseAssets?: AppUpdateAsset[] | null;
   downloadPercent?: number;
   bytesPerSecond?: number;
   transferredBytes?: number;

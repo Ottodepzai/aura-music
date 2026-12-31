@@ -38,6 +38,7 @@ export type SettingsModalTab = 'updater' | 'plugins' | 'backup' | 'shortcuts';
 export type LibraryFilter = 'all' | 'downloaded' | 'playlists' | 'local';
 export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam' | 'nowPlaying';
 export type LyricsVisualStyle = 'fluid' | 'vinyl' | 'minimal';
+export type NebulaLayout = 'ambient' | 'lyric_focus';
 
 export const EQ_PRESETS: Record<EqPresetName, number[]> = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -134,6 +135,12 @@ export interface AuraStoreState {
   commandPaletteOpen: boolean;
   lyricsOpen: boolean;
   lyricsVisualStyle: LyricsVisualStyle;
+  nebulaStageOpen: boolean;
+  nebulaLayout: NebulaLayout;
+  nebulaShowClock: boolean;
+  nebulaBackdropOn: boolean;
+  nebulaBuddiesOn: boolean;
+  nebulaEffectsOn: boolean;
   showDualLangLyrics: boolean;
   dspPopoverOpen: boolean;
   syncModalOpen: boolean;
@@ -263,6 +270,12 @@ export interface AuraStoreState {
   setCommandPaletteOpen: (open: boolean) => void;
   setLyricsOpen: (open: boolean) => void;
   setLyricsVisualStyle: (style: LyricsVisualStyle) => void;
+  setNebulaStageOpen: (open: boolean) => void;
+  setNebulaLayout: (layout: NebulaLayout) => void;
+  setNebulaShowClock: (show: boolean) => void;
+  setNebulaBackdropOn: (on: boolean) => void;
+  setNebulaBuddiesOn: (on: boolean) => void;
+  setNebulaEffectsOn: (on: boolean) => void;
   setShowDualLangLyrics: (show: boolean) => void;
   setDspPopoverOpen: (open: boolean) => void;
   setSyncModalOpen: (open: boolean) => void;
@@ -583,6 +596,20 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
   commandPaletteOpen: false,
   lyricsOpen: false,
   lyricsVisualStyle: 'fluid',
+  nebulaStageOpen: false,
+  nebulaLayout:
+    (typeof window !== 'undefined' &&
+      profileStorage.getItem('auramix.nebulaLayout') === 'lyric_focus')
+      ? 'lyric_focus'
+      : 'ambient',
+  nebulaShowClock:
+    typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaShowClock') !== 'false',
+  nebulaBackdropOn:
+    typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaBackdrop') !== 'false',
+  nebulaBuddiesOn:
+    typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaBuddies') !== 'false',
+  nebulaEffectsOn:
+    typeof window === 'undefined' || profileStorage.getItem('auramix.nebulaEffects') !== 'false',
   showDualLangLyrics: true,
   dspPopoverOpen: false,
   syncModalOpen: false,
@@ -801,6 +828,9 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       for (const t of o.tracks) usedElsewhere.add(t.id);
     }
     let uniqueIds = (target?.tracks ?? []).filter((t) => !usedElsewhere.has(t.id)).map((t) => t.id);
+    const previousPlaylists = get().playlists;
+    const previousActiveId = get().activePlaylistId;
+    const previousContextId = get().activePlaylistContextId;
 
     set((s) => {
       const remaining = s.playlists.filter((p) => p.id !== id);
@@ -821,6 +851,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       };
     });
 
+    let deleteFailed = false;
     try {
       const resp = await fetch(`/api/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (resp.ok) {
@@ -840,10 +871,50 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
                 : (json.playlists![0]?.id ?? null),
           }));
         }
+      } else if (resp.status !== 404) {
+        deleteFailed = true;
+        const lang = get().language;
+        set((s) => ({
+          playlists: previousPlaylists,
+          activePlaylistId:
+            previousActiveId && previousPlaylists.some((p) => p.id === previousActiveId)
+              ? previousActiveId
+              : previousPlaylists[0]?.id ?? null,
+          activePlaylistContextId: previousContextId,
+          deleteTargetPlaylist: null,
+        }));
+        get().showToast(
+          resp.status === 401 || resp.status === 403
+            ? tx(
+                lang,
+                `Không xóa được "${targetName}": phiên đăng nhập hết hạn hoặc bị chặn. Hãy tải lại và đăng nhập lại.`,
+                `Could not delete "${targetName}": session expired or blocked. Reload and sign in again.`
+              )
+            : tx(
+                lang,
+                `Không xóa được "${targetName}" (lỗi ${resp.status}). Danh sách đã được khôi phục.`,
+                `Could not delete "${targetName}" (error ${resp.status}). Restored the list.`
+              )
+        );
       }
     } catch {
-      // Offline mode still cleanly removes in state
+      deleteFailed = true;
+      const lang = get().language;
+      set({
+        playlists: previousPlaylists,
+        activePlaylistId: previousActiveId,
+        activePlaylistContextId: previousContextId,
+        deleteTargetPlaylist: null,
+      });
+      get().showToast(
+        tx(
+          lang,
+          `Không thể kết nối máy chủ để xóa "${targetName}". Danh sách đã được khôi phục.`,
+          `Could not reach the server to delete "${targetName}". Restored the list.`
+        )
+      );
     }
+    if (deleteFailed) return;
 
     let purgedCount = 0;
     if (purgeOffline && uniqueIds.length > 0) {
@@ -1990,6 +2061,7 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
           queue: activePl ? activePl.tracks.slice(1) : get().queue,
           activePlaylistContextId: activePl?.id ?? get().activePlaylistContextId,
           lyricsOpen: true,
+          nebulaStageOpen: false,
         });
         return;
       }
@@ -2002,9 +2074,77 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
       );
       return;
     }
-    set({ lyricsOpen: open });
+    set(open ? { lyricsOpen: true, nebulaStageOpen: false } : { lyricsOpen: false });
   },
   setLyricsVisualStyle: (style) => set({ lyricsVisualStyle: style }),
+  setNebulaStageOpen: (open) => {
+    if (open && !get().currentTrack) {
+      const activePl =
+        get().playlists.find((p) => p.id === get().activePlaylistId && p.tracks.length > 0) ??
+        get().playlists.find((p) => p.tracks.length > 0);
+      const fallback = activePl?.tracks[0] ?? get().favorites[0] ?? null;
+      if (fallback) {
+        set({
+          currentTrack: fallback,
+          duration: fallback.duration || 0,
+          queue: activePl ? activePl.tracks.slice(1) : get().queue,
+          activePlaylistContextId: activePl?.id ?? get().activePlaylistContextId,
+          nebulaStageOpen: true,
+          lyricsOpen: false,
+        });
+        return;
+      }
+      get().showToast(
+        tx(
+          get().language,
+          'Hãy chọn hoặc phát một bài hát trước khi mở Aura Nebula',
+          'Select or play a song first to launch Aura Nebula'
+        )
+      );
+      return;
+    }
+    set(open ? { nebulaStageOpen: true, lyricsOpen: false } : { nebulaStageOpen: false });
+  },
+  setNebulaLayout: (layout) => {
+    try {
+      profileStorage.setItem('auramix.nebulaLayout', layout);
+    } catch {
+      // ignore
+    }
+    set({ nebulaLayout: layout });
+  },
+  setNebulaShowClock: (show) => {
+    try {
+      profileStorage.setItem('auramix.nebulaShowClock', String(show));
+    } catch {
+      // ignore
+    }
+    set({ nebulaShowClock: show });
+  },
+  setNebulaBackdropOn: (on) => {
+    try {
+      profileStorage.setItem('auramix.nebulaBackdrop', String(on));
+    } catch {
+      // ignore
+    }
+    set({ nebulaBackdropOn: on });
+  },
+  setNebulaBuddiesOn: (on) => {
+    try {
+      profileStorage.setItem('auramix.nebulaBuddies', String(on));
+    } catch {
+      // ignore
+    }
+    set({ nebulaBuddiesOn: on });
+  },
+  setNebulaEffectsOn: (on) => {
+    try {
+      profileStorage.setItem('auramix.nebulaEffects', String(on));
+    } catch {
+      // ignore
+    }
+    set({ nebulaEffectsOn: on });
+  },
   setShowDualLangLyrics: (show) => set({ showDualLangLyrics: show }),
   setDspPopoverOpen: (open) => set({ dspPopoverOpen: open }),
   setSyncModalOpen: (open) => set({ syncModalOpen: open }),
@@ -2513,6 +2653,41 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     a.href = localUrl ?? url;
     const ext = offline?.type.includes('webm') ? 'webm' : offline?.type.includes('mpeg') ? 'mp3'
       : offline?.type.includes('wav') ? 'wav' : offline?.type.includes('ogg') ? 'ogg' : 'm4a';
+    const iosBridge = (
+      window as unknown as {
+        webkit?: { messageHandlers?: { auramix?: { postMessage?: (msg: Record<string, unknown>) => void } } };
+      }
+    ).webkit?.messageHandlers?.auramix;
+    if (localUrl && typeof iosBridge?.postMessage === 'function') {
+      const blobUrl = localUrl;
+      void fetch(blobUrl)
+        .then((r) => r.blob())
+        .then(
+          (blob) =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const dataUrl = String(reader.result || '');
+                resolve(dataUrl.slice(dataUrl.indexOf(',') + 1));
+              };
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            })
+        )
+        .then((base64) => {
+          iosBridge!.postMessage!({ type: 'saveFile', filename: `${safeName}.${ext}`, base64 });
+        })
+        .catch(() => {
+          get().showToast(
+            tx(lang, 'Không thể lưu tệp nhạc. Vui lòng thử lại.', 'Could not save the audio file. Please try again.')
+          );
+        });
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      get().showToast(
+        tx(lang, `⏳ Đang lưu "${track.title}" vào Tệp...`, `⏳ Saving "${track.title}" to Files...`)
+      );
+      return;
+    }
     a.download = `${safeName}.${ext}`;
     if (localUrl) setTimeout(() => URL.revokeObjectURL(localUrl), 60_000);
     document.body.appendChild(a);

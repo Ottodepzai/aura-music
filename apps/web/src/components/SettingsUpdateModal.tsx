@@ -30,6 +30,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuraStore, type SettingsModalTab } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
+import { isAuraThemePreset } from '../utils/themeEngine';
 
 const ReleaseNotes = React.lazy(() => import('./ReleaseNotes'));
 
@@ -302,6 +303,17 @@ export const SettingsUpdateModal: React.FC = () => {
     try {
       if (!isDesktop) {
         if (updateStatus && updateStatus.feedProvider !== 'pwa') {
+          if (isIosDevice && iosIpaAsset?.url) {
+            showToast(
+              tx(
+                language,
+                `Đang tải ${iosIpaAsset.name}. Sau khi xong, mở Tệp → chia sẻ tới Sideloadly để cài v${updateStatus.availableVersion}.`,
+                `Downloading ${iosIpaAsset.name}. When done, open Files → share to Sideloadly to install v${updateStatus.availableVersion}.`
+              )
+            );
+            window.location.href = iosIpaAsset.url;
+            return;
+          }
           window.open(getReleasePage(updateStatus.feedProvider, updateStatus.feedTarget), '_blank', 'noopener,noreferrer');
         }
         return;
@@ -444,12 +456,7 @@ export const SettingsUpdateModal: React.FC = () => {
         if (s.dsp && typeof s.dsp === 'object') {
           st.updateDsp(s.dsp as Partial<typeof st.dsp>);
         }
-        if (
-          s.themePreset === 'aether_prism' ||
-          s.themePreset === 'obsidian_gold' ||
-          s.themePreset === 'celestial_kyoto' ||
-          s.themePreset === 'pure_monolith'
-        ) {
+        if (isAuraThemePreset(s.themePreset)) {
           st.setThemePreset(s.themePreset);
         }
         if (typeof s.reduceMotion === 'boolean') st.setReduceMotion(s.reduceMotion);
@@ -515,6 +522,10 @@ export const SettingsUpdateModal: React.FC = () => {
 
   const appVer = updateStatus?.appVersion || storageStatus?.appVersion;
   const isDesktop = Boolean(updateStatus?.isDesktop || storageStatus?.isDesktop);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIosDevice = /AuraMixIOS|iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  const iosIpaAsset = updateStatus?.releaseAssets?.find((a) => /^AuraMix-iOS-.*\.ipa$/i.test(a.name)) ?? null;
   const phase = updateStatus?.phase ?? 'idle';
   const checking = checkingUpdate || phase === 'checking';
   const titles = {
@@ -765,7 +776,9 @@ export const SettingsUpdateModal: React.FC = () => {
                         <span>
                           {isDesktop
                             ? tx(language, 'Tải bản cập nhật', 'Download Update')
-                            : tx(language, 'Mở trang tải bản Windows', 'Open Windows Release')}
+                            : isIosDevice && iosIpaAsset
+                              ? tx(language, 'Tải bản iOS (.ipa)', 'Download iOS (.ipa)')
+                              : tx(language, 'Mở trang tải bản Windows', 'Open Windows Release')}
                         </span>
                       </button>
                     ) : (
@@ -1335,6 +1348,7 @@ export const SettingsUpdateModal: React.FC = () => {
                 ['L', tx(language, 'Thả tim / Bỏ thích bài đang phát', 'Like / Unlike current song')],
                 ['N / P', tx(language, 'Chuyển bài kế (Live Mix) / Bài trước', 'Next (Live Mix) / Previous')],
                 ['F', tx(language, 'Bật / Tắt sân khấu Full-Screen', 'Toggle Full-Screen Stage')],
+                ['V', tx(language, 'Bật / Tắt Aura Nebula Stage', 'Toggle Aura Nebula Stage')],
                 ['8', tx(language, 'Bật / Tắt âm thanh xoay 8D Audio', 'Toggle 8D Spatial Audio')],
                 ['T', tx(language, 'Mở TikTok Studio (Nghe & Tải TikTok)', 'Open TikTok Studio')],
                 ['E', tx(language, 'Mở Equalizer, Reverb, Delay & Discord', 'Open EQ, Reverb, Delay & Discord')],

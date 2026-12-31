@@ -22,6 +22,7 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { LyricsOverlay } from './components/LyricsOverlay';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileConnectModal } from './components/MobileConnectModal';
+import { NebulaStage } from './components/NebulaStage';
 import { OfflineVaultModal } from './components/OfflineVaultModal';
 import { PipMiniPlayer } from './components/PipMiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
@@ -757,6 +758,10 @@ export const App: React.FC = () => {
         case 'F':
           st.setLyricsOpen(!st.lyricsOpen);
           break;
+        case 'v':
+        case 'V':
+          st.setNebulaStageOpen(!st.nebulaStageOpen);
+          break;
         case '8':
           st.updateDsp({ spatial8D: !st.dsp.spatial8D });
           break;
@@ -945,6 +950,7 @@ export const App: React.FC = () => {
       <MobileConnectModal />
 
       <LyricsOverlay />
+      <NebulaStage />
       <PipMiniPlayer
         pipWindow={pipWindow}
         fallbackFloating={fallbackFloatingPip}

@@ -40,7 +40,6 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
-let needsQuitInstall = false;
 let apiCloseFn: (() => void) | null = null;
 
 function loadBundledDefaultFeed(): FeedConfig {
@@ -242,8 +241,6 @@ function wireAutoUpdaterEvents(): void {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    // electron-updater only registers its quit handler if the option is on at download time.
-    needsQuitInstall = !autoUpdater.autoInstallOnAppQuit;
     updateState = {
       ...updateState,
       phase: 'downloaded',
@@ -263,7 +260,7 @@ function wireAutoUpdaterEvents(): void {
       });
       n.on('click', () => {
         isQuitting = true;
-        setImmediate(() => autoUpdater.quitAndInstall(false, true));
+        setImmediate(() => autoUpdater.quitAndInstall(true, true));
       });
       n.show();
     }
@@ -295,7 +292,7 @@ function refreshTrayMenu(): void {
             label: `🎉 Cập nhật ngay lên v${updateState.availableVersion}`,
             click: () => {
               isQuitting = true;
-              setImmediate(() => autoUpdater.quitAndInstall(false, true));
+              setImmediate(() => autoUpdater.quitAndInstall(true, true));
             },
           },
         ]
@@ -401,11 +398,6 @@ if (!gotSingleInstanceLock) {
     globalShortcut.unregisterAll();
     apiCloseFn?.();
   });
-  app.on('quit', (_event, code) => {
-    if (code === 0 && needsQuitInstall && updateState.phase === 'downloaded' && desktopCfg.autoInstallOnQuit) {
-      autoUpdater.quitAndInstall(true, false);
-    }
-  });
 
   void app.whenReady().then(async () => {
     if (!storeManaged) app.setAppUserModelId('com.auramix.ultimate');
@@ -472,7 +464,7 @@ if (!gotSingleInstanceLock) {
       if (action === 'install') {
         if (updateState.phase === 'downloaded') {
           isQuitting = true;
-          setImmediate(() => autoUpdater.quitAndInstall(false, true));
+          setImmediate(() => autoUpdater.quitAndInstall(true, true));
         }
         return updateState;
       }
@@ -545,7 +537,7 @@ if (!gotSingleInstanceLock) {
       if (act === 'check') return triggerUpdateCheck(true);
       if (act === 'install' && updateState.phase === 'downloaded') {
         isQuitting = true;
-        setImmediate(() => autoUpdater.quitAndInstall(false, true));
+        setImmediate(() => autoUpdater.quitAndInstall(true, true));
       }
       return updateState;
     });

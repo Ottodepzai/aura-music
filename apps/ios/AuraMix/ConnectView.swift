@@ -7,6 +7,8 @@ struct ConnectView: View {
 
     @State private var text: String
     @State private var invalid = false
+    @State private var autoConnected = false
+    @StateObject private var discovery = ServerDiscovery()
     @FocusState private var fieldFocused: Bool
 
     private let accentStart = Color(red: 29 / 255, green: 185 / 255, blue: 84 / 255)
@@ -47,22 +49,63 @@ struct ConnectView: View {
                         .foregroundStyle(.white)
                         .padding(.top, 18)
 
-                    Text("Kết nối với máy tính đang chạy AuraMix")
+                    Text("Kết nối với máy chủ AuraMix")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color(red: 0.78, green: 0.8, blue: 0.84))
                         .padding(.top, 6)
 
-                    Text("Connect to the computer running AuraMix")
+                    Text("Connect to your AuraMix server")
                         .font(.system(size: 12))
                         .foregroundStyle(Color(red: 0.55, green: 0.57, blue: 0.62))
                         .padding(.top, 2)
+
+                    if !discovery.servers.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Tìm thấy trên mạng Wi-Fi")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.72, green: 0.9, blue: 0.84))
+                            ForEach(discovery.servers) { server in
+                                Button {
+                                    fieldFocused = false
+                                    onConnect(server.url.absoluteString)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "desktopcomputer")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(server.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                            Text(server.url.absoluteString)
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(Color(red: 0.62, green: 0.65, blue: 0.7))
+                                        }
+                                        Spacer()
+                                        Image(systemName: "arrow.right.circle.fill")
+                                            .font(.system(size: 20))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 56)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(Color.white.opacity(0.06))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                                    )
+                                }
+                            }
+                        }
+                        .padding(.top, 26)
+                    }
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Địa chỉ máy chủ AuraMix")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Color(red: 0.72, green: 0.9, blue: 0.84))
 
-                        TextField("https://192.168.1.10:3443", text: $text)
+                        TextField("192.168.1.10:3001", text: $text)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled(true)
@@ -92,7 +135,7 @@ struct ConnectView: View {
                                 invalid = false
                             }
                     }
-                    .padding(.top, 32)
+                    .padding(.top, 26)
 
                     Button(action: submit) {
                         Text("Kết nối")
@@ -116,7 +159,7 @@ struct ConnectView: View {
                     .padding(.top, 14)
 
                     if invalid {
-                        Text("Địa chỉ chưa đúng. Ví dụ: https://192.168.1.10:3443")
+                        Text("Địa chỉ chưa đúng. Ví dụ: 192.168.1.10:3001")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Color(red: 0.97, green: 0.5, blue: 0.5))
                             .multilineTextAlignment(.center)
@@ -132,16 +175,16 @@ struct ConnectView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         hintRow(
-                            icon: "desktopcomputer",
-                            text: "Trên máy tính: mở AuraMix → nhấn biểu tượng Điện thoại → Sao chép địa chỉ."
-                        )
-                        hintRow(
                             icon: "wifi",
-                            text: "Dán địa chỉ vào ô trên. Cả hai thiết bị cần dùng chung mạng Wi-Fi."
+                            text: "Không cần HTTPS. Chỉ cần nhập IP và cổng, ví dụ 192.168.1.10:3001 — ứng dụng tự thêm http://."
                         )
                         hintRow(
-                            icon: "lock.shield",
-                            text: "Ứng dụng tự tin cậy chứng chỉ HTTPS nội bộ do máy tính của bạn tự sinh."
+                            icon: "desktopcomputer",
+                            text: "Máy chạy AuraMix trên cùng Wi-Fi sẽ tự hiện ở mục \"Tìm thấy trên mạng Wi-Fi\". Trên máy tính: nhấn biểu tượng Điện thoại để xem địa chỉ."
+                        )
+                        hintRow(
+                            icon: "globe",
+                            text: "Máy chủ đặt ở nơi khác (VPS, Render…)? Nhập địa chỉ http:// hoặc https:// của máy chủ đó."
                         )
                     }
                     .padding(16)
@@ -163,6 +206,22 @@ struct ConnectView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+        }
+        .onAppear {
+            if canCancel {
+                // Editing an existing server: don't auto-jump to a discovered one.
+                autoConnected = true
+            }
+            discovery.start()
+        }
+        .onDisappear {
+            discovery.stop()
+        }
+        .onChange(of: discovery.servers) { servers in
+            guard !autoConnected, trimmedText.isEmpty, let first = servers.first else { return }
+            autoConnected = true
+            text = first.url.absoluteString
+            onConnect(first.url.absoluteString)
         }
     }
 
