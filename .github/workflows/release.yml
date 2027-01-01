@@ -71,7 +71,7 @@ jobs:
           test -f "$WEB_DIST/index.html"
           ZIP="$PWD/apps/ios/build/AuraMix-WebDist-${VERSION}.zip"
           rm -f "$ZIP"
-          (cd "$WEB_DIST" && COPYFILE_DISABLE=1 zip -qry "$ZIP" . -x '*.DS_Store')
+          (cd "$WEB_DIST" && COPYFILE_DISABLE=1 zip -qr0y "$ZIP" . -x '*.DS_Store' -x '__MACOSX/*')
           unzip -l "$ZIP" | head -n 15
           ls -lh "$ZIP"
       - name: Upload IPA + WebDist to GitHub Release

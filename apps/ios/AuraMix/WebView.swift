@@ -505,7 +505,7 @@ private final class WebUpdateDownloader: NSObject, URLSessionDownloadDelegate {
             let zipURL = tmpRoot.appendingPathComponent("update.zip")
             try fm.moveItem(at: location, to: zipURL)
             let staging = tmpRoot.appendingPathComponent("staging", isDirectory: true)
-            try fm.unzipItem(at: zipURL, to: staging)
+            try ZipExtractor.extract(zipURL, to: staging)
             let root = try Self.resolveIndexRoot(in: staging)
             try version.write(to: root.appendingPathComponent("web-version.txt"), atomically: true, encoding: .utf8)
             guard let dest = LocalServer.updatedWebRoot else {
