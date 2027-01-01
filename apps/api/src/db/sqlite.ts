@@ -828,8 +828,9 @@ export function recordPlayHistory(entry: PlayHistoryEntry): void {
   });
 }
 
-export function computeWrappedStats(): WrappedStats {
-  const rows = db.prepare('SELECT * FROM play_history ORDER BY played_at DESC').all() as Array<{
+export function computeWrappedStats(days?: number): WrappedStats {
+  const cutoff = days && days > 0 ? Date.now() - days * 86_400_000 : null;
+  const allRows = db.prepare('SELECT * FROM play_history ORDER BY played_at DESC').all() as Array<{
     track_id: string;
     title: string;
     artist: string;
@@ -840,6 +841,12 @@ export function computeWrappedStats(): WrappedStats {
     seconds_played: number;
     played_at: string;
   }>;
+  const rows = cutoff
+    ? allRows.filter((r) => {
+        const ms = Date.parse(r.played_at);
+        return Number.isFinite(ms) && ms >= cutoff;
+      })
+    : allRows;
 
   let totalSeconds = 0;
   let bpmSum = 0;

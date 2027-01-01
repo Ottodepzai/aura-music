@@ -1505,6 +1505,10 @@ export const SettingsUpdateModal: React.FC = () => {
                 ['E', tx(language, 'Mở Equalizer, Reverb, Delay & Discord', 'Open EQ, Reverb, Delay & Discord')],
                 ['Q', tx(language, 'Mở Hàng chờ & Lịch sử phát', 'Open Queue & History')],
                 ['B', tx(language, 'Đặt điểm lặp đoạn A–B Loop', 'Cycle A–B Segment Loop')],
+                ['S', tx(language, 'Bật / Tắt phát ngẫu nhiên (Shuffle)', 'Toggle Shuffle')],
+                ['R', tx(language, 'Đổi chế độ lặp: Tắt → Tất cả → Một bài', 'Cycle Repeat: Off → All → One')],
+                ['[ / ]', tx(language, 'Giảm / Tăng tốc độ phát 0.05×', 'Decrease / Increase playback speed 0.05×')],
+                ['0', tx(language, 'Đặt tốc độ phát về 1.00× (chuẩn)', 'Reset playback speed to 1.00× (normal)')],
                 ['Ctrl + K', tx(language, 'Mở bảng lệnh nhanh Command Palette', 'Open Command Palette')],
                 ['Media Keys', tx(language, 'Phím cứng Play/Next/Prev toàn hệ thống', 'Global OS Media Keys')],
               ].map(([keyLabel, desc]) => (

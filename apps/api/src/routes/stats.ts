@@ -20,7 +20,10 @@ statsRoutes.post('/play', async (c) => {
 });
 
 statsRoutes.get('/wrapped', (c) => {
-  const stats = computeWrappedStats();
+  const rawDays = c.req.query('days');
+  const parsed = rawDays ? Number.parseInt(rawDays, 10) : NaN;
+  const days = Number.isFinite(parsed) && parsed > 0 ? Math.min(3650, parsed) : undefined;
+  const stats = computeWrappedStats(days);
   return c.json(stats);
 });
 

@@ -1095,7 +1095,12 @@ export async function handleStandaloneApi(input: string, init: RequestInit = {})
         recordPlayHistory(body as unknown as PlayHistoryEntry);
         return json({ ok: true });
       }
-      if (s1 === 'wrapped' && method === 'GET') return json(computeWrappedStats());
+      if (s1 === 'wrapped' && method === 'GET') {
+        const rawDays = params.get('days');
+        const parsed = rawDays ? Number.parseInt(rawDays, 10) : NaN;
+        const days = Number.isFinite(parsed) && parsed > 0 ? Math.min(3650, parsed) : undefined;
+        return json(computeWrappedStats(days));
+      }
       if (s1 === 'replay' && method === 'GET') return json(buildReplayMix(params.get('days')));
       if (s1 === 'recent') {
         if (method === 'GET') {

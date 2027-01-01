@@ -42,6 +42,17 @@ export type LibraryFilter = 'all' | 'downloaded' | 'playlists' | 'local';
 export type RightPanelMode = 'none' | 'transition' | 'queue' | 'jam' | 'nowPlaying';
 export type LyricsVisualStyle = 'fluid' | 'vinyl' | 'minimal';
 export type NebulaLayout = 'ambient' | 'lyric_focus';
+export type PlaylistSortMode =
+  | 'title_asc'
+  | 'title_desc'
+  | 'artist_asc'
+  | 'bpm_asc'
+  | 'bpm_desc'
+  | 'duration_asc'
+  | 'duration_desc'
+  | 'camelot'
+  | 'date_added_desc'
+  | 'reverse';
 
 export const EQ_PRESETS: Record<EqPresetName, number[]> = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -75,6 +86,56 @@ function buildFavSet(items: readonly Track[]): Set<string> {
     if (t.streamId) keys.add(t.streamId);
   }
   return keys;
+}
+
+function camelotSortValue(key: string | undefined): number {
+  const m = /^(\d{1,2})([AB])$/i.exec(key ?? '');
+  if (!m) return 999;
+  return Number(m[1]) * 2 + (m[2]!.toUpperCase() === 'B' ? 1 : 0);
+}
+
+function sortPlaylistTrackList(tracks: Track[], mode: PlaylistSortMode): Track[] {
+  const copy = [...tracks];
+  const byTitle = (a: Track, b: Track) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' });
+  switch (mode) {
+    case 'title_asc':
+      return copy.sort(byTitle);
+    case 'title_desc':
+      return copy.sort((a, b) => byTitle(b, a));
+    case 'artist_asc':
+      return copy.sort(
+        (a, b) => a.artist.localeCompare(b.artist, 'vi', { sensitivity: 'base' }) || byTitle(a, b)
+      );
+    case 'bpm_asc':
+      return copy.sort((a, b) => (a.bpm || 120) - (b.bpm || 120) || byTitle(a, b));
+    case 'bpm_desc':
+      return copy.sort((a, b) => (b.bpm || 120) - (a.bpm || 120) || byTitle(a, b));
+    case 'duration_asc':
+      return copy.sort((a, b) => (a.duration || 0) - (b.duration || 0) || byTitle(a, b));
+    case 'duration_desc':
+      return copy.sort((a, b) => (b.duration || 0) - (a.duration || 0) || byTitle(a, b));
+    case 'camelot':
+      return copy.sort((a, b) => camelotSortValue(a.camelotKey) - camelotSortValue(b.camelotKey) || byTitle(a, b));
+    case 'date_added_desc':
+      return copy.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+    case 'reverse':
+      return copy.reverse();
+  }
+}
+
+function rebuildPlaylistTransitions(
+  playlistId: string,
+  tracks: Track[],
+  existing: Record<string, TransitionConfig> | undefined
+): Record<string, TransitionConfig> {
+  const next: Record<string, TransitionConfig> = {};
+  for (let i = 1; i < tracks.length; i += 1) {
+    const prev = tracks[i - 1]!;
+    const cur = tracks[i]!;
+    const key = `${prev.id}->${cur.id}`;
+    next[key] = existing?.[key] ?? createPresetTransition(playlistId, prev, cur, 'Auto');
+  }
+  return next;
 }
 
 export interface AuraStoreState {
@@ -191,6 +252,9 @@ export interface AuraStoreState {
   renamePlaylist: (id: string, name: string, description?: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, track: Track, options?: { newName?: string; duplicateId?: string }) => Promise<{ playlist: Playlist; added: boolean }>;
+  reorderPlaylistTracks: (playlistId: string, fromIndex: number, toIndex: number) => void;
+  sortPlaylistTracks: (playlistId: string, mode: PlaylistSortMode) => void;
+  removeTracksFromPlaylist: (playlistId: string, trackIds: string[]) => Promise<void>;
   togglePlaylistMixMode: (playlistId: string) => Promise<void>;
   deduplicatePlaylist: (playlistId: string) => Promise<number>;
   duplicatePlaylist: (playlistId: string) => Promise<Playlist | null>;
@@ -222,6 +286,7 @@ export interface AuraStoreState {
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
   enqueueTrack: (track: Track) => void;
+  enqueueTracks: (tracks: Track[]) => void;
   playTrackNext: (track: Track) => void;
   moveQueueTrack: (fromIdx: number, toIdx: number) => void;
   clearQueue: () => void;
@@ -1032,6 +1097,111 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     }
   },
 
+  reorderPlaylistTracks: (playlistId, fromIndex, toIndex) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl) return;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= pl.tracks.length ||
+      toIndex >= pl.tracks.length
+    ) {
+      return;
+    }
+    const nextTracks = [...pl.tracks];
+    const [moved] = nextTracks.splice(fromIndex, 1);
+    if (!moved) return;
+    nextTracks.splice(toIndex, 0, moved);
+    const updated: Playlist = {
+      ...pl,
+      tracks: nextTracks,
+      transitions: rebuildPlaylistTransitions(playlistId, nextTracks, pl.transitions),
+    };
+    set((s) => ({
+      playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)),
+    }));
+    void fetch('/api/playlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    }).catch(() => {
+      // Offline safe
+    });
+  },
+
+  sortPlaylistTracks: (playlistId, mode) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl || pl.tracks.length < 2) return;
+    const nextTracks = sortPlaylistTrackList(pl.tracks, mode);
+    const updated: Playlist = {
+      ...pl,
+      tracks: nextTracks,
+      transitions: rebuildPlaylistTransitions(playlistId, nextTracks, pl.transitions),
+    };
+    set((s) => ({
+      playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)),
+      queue:
+        s.activePlaylistContextId === playlistId && s.currentTrack
+          ? nextTracks.slice(
+              Math.max(0, nextTracks.findIndex((t) => t.id === s.currentTrack?.id) + 1)
+            )
+          : s.queue,
+    }));
+    void fetch('/api/playlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    }).catch(() => {
+      // Offline safe
+    });
+    get().showToast(
+      tx(
+        get().language,
+        `✓ Đã sắp xếp lại "${pl.name}"`,
+        `✓ Reordered "${pl.name}"`
+      )
+    );
+  },
+
+  removeTracksFromPlaylist: async (playlistId, trackIds) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl) return;
+    const removeSet = new Set(trackIds);
+    if (removeSet.size === 0) return;
+    const nextTracks = pl.tracks.filter((t) => !removeSet.has(t.id));
+    if (nextTracks.length === pl.tracks.length) return;
+    const removedCount = pl.tracks.length - nextTracks.length;
+    const updated: Playlist = {
+      ...pl,
+      tracks: nextTracks,
+      transitions: rebuildPlaylistTransitions(playlistId, nextTracks, pl.transitions),
+    };
+    set((s) => ({
+      playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)),
+      queue:
+        s.activePlaylistContextId === playlistId
+          ? s.queue.filter((t) => !removeSet.has(t.id))
+          : s.queue,
+    }));
+    try {
+      await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+    } catch {
+      // Offline safe
+    }
+    get().showToast(
+      tx(
+        get().language,
+        `Đã xóa ${removedCount} bài khỏi "${pl.name}"`,
+        `Removed ${removedCount} track${removedCount > 1 ? 's' : ''} from "${pl.name}"`
+      )
+    );
+  },
+
   addTrackToPlaylist: async (playlistId, track, options) => {
     if (track.source === 'local') {
       const mediaId = track.originalTrackId || track.id;
@@ -1591,6 +1761,18 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
         get().language,
         `Đã thêm "${track.title}" vào cuối hàng chờ`,
         `Queued "${track.title}"`
+      )
+    );
+  },
+
+  enqueueTracks: (tracks) => {
+    if (tracks.length === 0) return;
+    set((s) => ({ queue: [...s.queue, ...tracks] }));
+    get().showToast(
+      tx(
+        get().language,
+        `Đã thêm ${tracks.length} bài vào cuối hàng chờ`,
+        `Queued ${tracks.length} track${tracks.length > 1 ? 's' : ''}`
       )
     );
   },

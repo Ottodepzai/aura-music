@@ -8,6 +8,7 @@ import {
   Play,
   Radio,
   RefreshCw,
+  Search,
   Sparkles,
   Trash2,
   Wand2,
@@ -48,6 +49,16 @@ export const QueueDrawer: React.FC = () => {
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
   const [savingPlaylist, setSavingPlaylist] = useState(false);
   const [creatingReplay, setCreatingReplay] = useState(false);
+  const [queueFilter, setQueueFilter] = useState('');
+
+  const queueQuery = queueFilter.trim().toLowerCase();
+  const filteredQueue = useMemo(() => {
+    const indexed = queue.map((track, idx) => ({ track, idx }));
+    if (!queueQuery) return indexed;
+    return indexed.filter(({ track }) =>
+      `${track.title} ${track.artist} ${track.album} ${track.camelotKey}`.toLowerCase().includes(queueQuery)
+    );
+  }, [queue, queueQuery]);
 
   const handleCreateReplayMix = async () => {
     if (creatingReplay) return;
@@ -255,6 +266,30 @@ export const QueueDrawer: React.FC = () => {
               )}
             </div>
 
+            {queue.length > 1 && (
+              <div className="relative mb-2 px-1">
+                <Search className="w-3 h-3 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  data-testid="queue-filter-input"
+                  value={queueFilter}
+                  onChange={(e) => setQueueFilter(e.target.value)}
+                  placeholder={tx(language, 'Tìm bài trong hàng chờ…', 'Filter queue…')}
+                  className="w-full h-7 pl-7 pr-7 rounded-lg bg-white/[0.04] focus:bg-[#17171E] border border-white/[0.08] focus:border-[var(--aura-accent)]/50 text-[11px] text-white placeholder-zinc-500 outline-none transition"
+                />
+                {queueQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setQueueFilter('')}
+                    aria-label={tx(language, 'Xóa bộ lọc hàng chờ', 'Clear queue filter')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {queue.length === 0 ? (
               <div className="text-xs text-zinc-500 px-2 py-8 text-center space-y-2">
                 <p>{tx(language, 'Hàng chờ đang trống.', 'Your queue is currently empty.')}</p>
@@ -271,9 +306,17 @@ export const QueueDrawer: React.FC = () => {
                   </button>
                 )}
               </div>
+            ) : filteredQueue.length === 0 ? (
+              <div className="text-xs text-zinc-500 px-2 py-8 text-center">
+                {tx(
+                  language,
+                  `Không có bài nào trong hàng chờ khớp “${queueFilter.trim()}”.`,
+                  `No queued tracks match “${queueFilter.trim()}”.`
+                )}
+              </div>
             ) : (
               <div className="space-y-1">
-                {queue.map((track, idx) => (
+                {filteredQueue.map(({ track, idx }) => (
                   <div
                     key={`${track.id}-${idx}`}
                     className="group p-2 rounded-xl hover:bg-white/[0.06] flex items-center gap-2 transition"

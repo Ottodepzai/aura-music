@@ -254,8 +254,15 @@ export function clearPlayHistory(): number {
   return count;
 }
 
-export function computeWrappedStats(): WrappedStats {
-  const rows = [...readHistory()].sort((a, b) => b.playedAt.localeCompare(a.playedAt));
+export function computeWrappedStats(days?: number): WrappedStats {
+  const cutoff = days && days > 0 ? Date.now() - days * 86_400_000 : null;
+  const rows = [...readHistory()]
+    .filter((r) => {
+      if (!cutoff) return true;
+      const ms = Date.parse(r.playedAt);
+      return Number.isFinite(ms) && ms >= cutoff;
+    })
+    .sort((a, b) => b.playedAt.localeCompare(a.playedAt));
   let totalSeconds = 0;
   let bpmSum = 0;
   const artistSet = new Set<string>();

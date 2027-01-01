@@ -1,4 +1,4 @@
-import { ALCHEMY_RECIPE_META, transitionGuardFloor } from '@auramix/shared';
+import { ALCHEMY_RECIPE_META, transitionGuardFloor, type Track } from '@auramix/shared';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Repeat,
   Repeat1,
+  Share2,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -30,11 +31,76 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
 import { useAuraStore } from '../store/useAuraStore';
-import { tx } from '../utils/i18n';
+import { tx, type AppLanguage } from '../utils/i18n';
 import { formatDuration } from './CamelotPill';
 import { DualCoverFusionStage } from './DualCoverFusionStage';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
 import { SpectrumVisualizer } from './SpectrumVisualizer';
+
+function buildTrackShareUrl(track: Track): string {
+  const raw = (track.streamId || track.id || '').replace(/^(ytm:|yt:|sp:|local:|demo:)/, '');
+  if (track.source === 'spotify') {
+    return raw
+      ? `https://open.spotify.com/track/${raw}`
+      : `https://open.spotify.com/search/${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+  }
+  if (track.source === 'local') return '';
+  return raw && /^[\w-]{11}$/.test(raw)
+    ? `https://www.youtube.com/watch?v=${raw}`
+    : `https://music.youtube.com/search?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+}
+
+async function shareOrCopyTrack(
+  track: Track,
+  language: AppLanguage,
+  showToast: (msg: string) => void
+) {
+  const url = buildTrackShareUrl(track);
+  const heading = `${track.title} — ${track.artist}`;
+  const text = tx(
+    language,
+    `Nghe "${track.title}" của ${track.artist} trên AuraMix`,
+    `Listen to "${track.title}" by ${track.artist} on AuraMix`
+  );
+  if (url && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: heading, text, url });
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+  }
+  const payload = url ? `${heading}\n${text}\n${url}` : `${heading}\n${text}`;
+  let copied = false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(payload);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied && typeof document !== 'undefined') {
+    const ta = document.createElement('textarea');
+    ta.value = payload;
+    ta.setAttribute('readonly', 'true');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+  }
+  showToast(
+    copied
+      ? tx(language, `✓ Đã chép liên kết "${track.title}"`, `✓ Link copied for "${track.title}"`)
+      : tx(language, 'Không thể chia sẻ bài hát lúc này', 'Could not share this track right now')
+  );
+}
 
 export const PlayerBar: React.FC<{
   onTogglePip: () => void;
@@ -90,6 +156,7 @@ export const PlayerBar: React.FC<{
     visualizerEnabled,
     downloadTrackToComputer,
     language,
+    showToast,
   } = useAuraStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
@@ -146,6 +213,7 @@ export const PlayerBar: React.FC<{
       visualizerEnabled: s.visualizerEnabled,
       downloadTrackToComputer: s.downloadTrackToComputer,
       language: s.language,
+      showToast: s.showToast,
     }))
   );
 
@@ -479,6 +547,17 @@ export const PlayerBar: React.FC<{
                       }`}
                     >
                       <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="dock-share-btn"
+                      onClick={() => void shareOrCopyTrack(currentTrack, language, showToast)}
+                      title={tx(language, 'Chia sẻ bài hát', 'Share track')}
+                      aria-label={tx(language, 'Chia sẻ bài hát', 'Share track')}
+                      className="p-1 rounded-full transition shrink-0 text-zinc-500 hover:text-sky-300 hover:bg-white/[0.06]"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
                     </button>
 
                     {visualizerEnabled && !reduceMotion && (

@@ -6,6 +6,13 @@ import { buildKnownTrackMap, findHistoryTrack } from '../utils/historyTracks';
 import { tx } from '../utils/i18n';
 import { CamelotPill } from './CamelotPill';
 
+const WRAPPED_PERIODS: { days: number | null; vi: string; en: string }[] = [
+  { days: 7, vi: '7 ngày', en: '7 days' },
+  { days: 30, vi: '30 ngày', en: '30 days' },
+  { days: 365, vi: '1 năm', en: '1 year' },
+  { days: null, vi: 'Tất cả', en: 'All time' },
+];
+
 export const WrappedModal: React.FC = () => {
   const {
     wrappedModalOpen,
@@ -22,15 +29,26 @@ export const WrappedModal: React.FC = () => {
   } = useAuraStore();
   const [stats, setStats] = useState<WrappedStats | null>(null);
   const [savingMix, setSavingMix] = useState(false);
+  const [days, setDays] = useState<number | null>(null);
 
   useEffect(() => {
     if (!wrappedModalOpen) return;
-    void fetch('/api/stats/wrapped')
+    let cancelled = false;
+    setStats(null);
+    const url = days ? `/api/stats/wrapped?days=${days}` : '/api/stats/wrapped';
+    void fetch(url)
       .then((r) => (r.ok ? (r.json() as Promise<WrappedStats>) : null))
       .then((data) => {
-        if (data) setStats(data);
+        if (!cancelled && data) setStats(data);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [wrappedModalOpen, days]);
+
+  useEffect(() => {
+    if (!wrappedModalOpen) return;
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setWrappedModalOpen(false);
     };
@@ -150,6 +168,23 @@ export const WrappedModal: React.FC = () => {
             <h2 className="text-2xl font-black text-white mt-0.5">
               {tx(language, 'Thống Kê AuraMix Wrapped', 'Your AuraMix Wrapped')}
             </h2>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+              {WRAPPED_PERIODS.map((p) => (
+                <button
+                  key={String(p.days)}
+                  type="button"
+                  data-testid={`wrapped-period-${p.days ?? 'all'}`}
+                  onClick={() => setDays(p.days)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                    days === p.days
+                      ? 'bg-[#1DB954] text-black border-transparent'
+                      : 'bg-black/30 hover:bg-black/50 text-zinc-200 border-white/15'
+                  }`}
+                >
+                  {tx(language, p.vi, p.en)}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {playableTopTracks.length >= 2 && (
@@ -297,6 +332,9 @@ export const WrappedModal: React.FC = () => {
               <div className="p-4 rounded-2xl bg-[#18181b] border border-white/8">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">
                   {tx(language, 'Top Nghệ Sĩ Yêu Thích', 'Top Artists')}
+                  <span className="ml-2 normal-case font-mono text-[10px] text-zinc-500">
+                    {stats.uniqueArtists} {tx(language, 'nghệ sĩ', 'artists')}
+                  </span>
                 </h3>
                 <div className="space-y-2.5">
                   {stats.topArtists.slice(0, 5).map((a, i) => (

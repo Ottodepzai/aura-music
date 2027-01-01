@@ -812,6 +812,53 @@ export const App: React.FC = () => {
         case 'T':
           st.setTiktokModalOpen(!st.tiktokModalOpen);
           break;
+        case 's':
+        case 'S': {
+          const next = !st.shuffle;
+          st.toggleShuffle();
+          st.showToast(
+            tx(
+              st.language,
+              next ? '🔀 Đã bật phát ngẫu nhiên' : '➡️ Đã tắt phát ngẫu nhiên',
+              next ? '🔀 Shuffle on' : '➡️ Shuffle off'
+            )
+          );
+          break;
+        }
+        case 'r':
+        case 'R': {
+          const next = st.repeatMode === 'off' ? 'all' : st.repeatMode === 'all' ? 'one' : 'off';
+          st.cycleRepeatMode();
+          st.showToast(
+            tx(
+              st.language,
+              next === 'all'
+                ? '🔁 Lặp toàn bộ hàng chờ'
+                : next === 'one'
+                  ? '🔂 Lặp lại một bài'
+                  : 'Lặp: Tắt',
+              next === 'all' ? '🔁 Repeat all' : next === 'one' ? '🔂 Repeat one' : 'Repeat: Off'
+            )
+          );
+          break;
+        }
+        case '[':
+        case ']': {
+          const delta = e.key === ']' ? 0.05 : -0.05;
+          const rate = Number(Math.max(0.75, Math.min(1.5, (st.dsp.playbackRate || 1) + delta)).toFixed(2));
+          st.updateDsp({ playbackRate: rate });
+          st.showToast(
+            tx(st.language, `Tốc độ phát: ${rate.toFixed(2)}×`, `Playback speed: ${rate.toFixed(2)}×`)
+          );
+          break;
+        }
+        case '0': {
+          st.updateDsp({ playbackRate: 1.0 });
+          st.showToast(
+            tx(st.language, 'Tốc độ phát: 1.00× (chuẩn)', 'Playback speed: 1.00× (normal)')
+          );
+          break;
+        }
         case '?':
           st.setSettingsModalOpen(true, 'shortcuts');
           break;

@@ -13,7 +13,9 @@ import {
   type TransitionConfig,
 } from '@auramix/shared';
 import {
+  ArrowDown,
   ArrowDownCircle,
+  ArrowUp,
   ArrowUpDown,
   AudioWaveform,
   Check,
@@ -24,8 +26,11 @@ import {
   Download,
   FastForward,
   FileDown,
+  GripVertical,
   Heart,
   Import,
+  ListChecks,
+  ListPlus,
   Loader2,
   Pause,
   Pencil,
@@ -44,11 +49,24 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
-import { useAuraStore } from '../store/useAuraStore';
+import { useAuraStore, type PlaylistSortMode } from '../store/useAuraStore';
 import { tx } from '../utils/i18n';
 import { prefetchTrackStreams } from '../utils/prefetch';
 import { CamelotPill, formatDuration, SourceBadge } from './CamelotPill';
 import { SaveTrackButton } from './SaveTrackToPlaylist';
+
+const PLAYLIST_SORT_OPTIONS: { mode: PlaylistSortMode; vi: string; en: string }[] = [
+  { mode: 'title_asc', vi: 'Tên bài A → Z', en: 'Title A → Z' },
+  { mode: 'title_desc', vi: 'Tên bài Z → A', en: 'Title Z → A' },
+  { mode: 'artist_asc', vi: 'Ca sĩ A → Z', en: 'Artist A → Z' },
+  { mode: 'bpm_asc', vi: 'BPM thấp → cao', en: 'BPM low → high' },
+  { mode: 'bpm_desc', vi: 'BPM cao → thấp', en: 'BPM high → low' },
+  { mode: 'duration_asc', vi: 'Thời lượng ngắn → dài', en: 'Duration short → long' },
+  { mode: 'duration_desc', vi: 'Thời lượng dài → ngắn', en: 'Duration long → short' },
+  { mode: 'camelot', vi: 'Khóa Camelot (1A → 12B)', en: 'Camelot key (1A → 12B)' },
+  { mode: 'date_added_desc', vi: 'Mới thêm gần đây', en: 'Recently added' },
+  { mode: 'reverse', vi: 'Đảo ngược thứ tự', en: 'Reverse order' },
+];
 
 function resolveRowTransition(
   playlistId: string,
@@ -202,6 +220,10 @@ export const PlaylistMixView: React.FC<{
     setDeleteTargetPlaylist,
     renamePlaylist,
     removeTrackFromPlaylist,
+    reorderPlaylistTracks,
+    sortPlaylistTracks,
+    removeTracksFromPlaylist,
+    enqueueTracks,
     deduplicatePlaylist,
     duplicatePlaylist,
     createPlaylist,
@@ -240,6 +262,10 @@ export const PlaylistMixView: React.FC<{
       setDeleteTargetPlaylist: s.setDeleteTargetPlaylist,
       renamePlaylist: s.renamePlaylist,
       removeTrackFromPlaylist: s.removeTrackFromPlaylist,
+      reorderPlaylistTracks: s.reorderPlaylistTracks,
+      sortPlaylistTracks: s.sortPlaylistTracks,
+      removeTracksFromPlaylist: s.removeTracksFromPlaylist,
+      enqueueTracks: s.enqueueTracks,
       deduplicatePlaylist: s.deduplicatePlaylist,
       duplicatePlaylist: s.duplicatePlaylist,
       createPlaylist: s.createPlaylist,
@@ -259,7 +285,13 @@ export const PlaylistMixView: React.FC<{
   const [draftName, setDraftName] = useState('');
   const [playlistFilter, setPlaylistFilter] = useState('');
   const [setlistCopied, setSetlistCopied] = useState(false);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedRows, setSelectedRows] = useState<Set<number>>(() => new Set());
+  const [dragRowIndex, setDragRowIndex] = useState<number | null>(null);
+  const [dragOverRowIndex, setDragOverRowIndex] = useState<number | null>(null);
   const craftMenuRef = useRef<HTMLDivElement>(null);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const playlist = playlists.find((p) => p.id === activePlaylistId) ?? playlists[0];
@@ -350,7 +382,21 @@ export const PlaylistMixView: React.FC<{
 
   useEffect(() => {
     setPlaylistFilter('');
+    setSelectMode(false);
+    setSelectedRows(new Set());
+    setSortMenuOpen(false);
   }, [playlist?.id]);
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [sortMenuOpen]);
 
   const indexedRows = useMemo(() => {
     if (!playlist) return [];
@@ -399,6 +445,73 @@ export const PlaylistMixView: React.FC<{
       clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
+  };
+
+  const selectedIndices = useMemo(() => {
+    const total = playlist?.tracks.length ?? 0;
+    return [...selectedRows].filter((i) => i >= 0 && i < total).sort((a, b) => a - b);
+  }, [selectedRows, playlist?.tracks.length]);
+
+  const toggleRowSelection = (idx: number) => {
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  };
+
+  const toggleSelectMode = () => {
+    setSelectMode((v) => !v);
+    setSelectedRows(new Set());
+  };
+
+  const handleMoveSelected = (dir: -1 | 1) => {
+    if (!playlist || selectedIndices.length !== 1) return;
+    const idx = selectedIndices[0]!;
+    const target = idx + dir;
+    if (target < 0 || target >= playlist.tracks.length) return;
+    reorderPlaylistTracks(playlist.id, idx, target);
+    setSelectedRows(new Set([target]));
+  };
+
+  const handleBulkRemove = () => {
+    if (!playlist || selectedIndices.length === 0) return;
+    const ids = [
+      ...new Set(
+        selectedIndices
+          .map((i) => playlist.tracks[i]?.id)
+          .filter((id): id is string => Boolean(id))
+      ),
+    ];
+    void removeTracksFromPlaylist(playlist.id, ids);
+    setSelectedRows(new Set());
+  };
+
+  const handleBulkQueue = () => {
+    if (!playlist || selectedIndices.length === 0) return;
+    const tracks = selectedIndices
+      .map((i) => playlist.tracks[i])
+      .filter((t): t is Track => Boolean(t));
+    enqueueTracks(tracks);
+    setSelectedRows(new Set());
+  };
+
+  const handleBulkOffline = () => {
+    if (!playlist || selectedIndices.length === 0) return;
+    selectedIndices
+      .map((i) => playlist.tracks[i])
+      .filter((t): t is Track => t !== undefined && t.source !== 'local')
+      .forEach((t) => onSaveTrackOffline(t));
+  };
+
+  const handleRowDrop = (targetIdx: number) => {
+    if (playlist && dragRowIndex !== null && dragRowIndex !== targetIdx) {
+      reorderPlaylistTracks(playlist.id, dragRowIndex, targetIdx);
+      if (selectMode) setSelectedRows(new Set([targetIdx]));
+    }
+    setDragRowIndex(null);
+    setDragOverRowIndex(null);
   };
 
   // Stylish Empty Library State when all playlists have been deleted
@@ -894,6 +1007,147 @@ export const PlaylistMixView: React.FC<{
                 )}
               </span>
             )}
+            <div className="flex items-center gap-1.5">
+              <div ref={sortMenuRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="playlist-sort-btn"
+                  onClick={() => setSortMenuOpen((v) => !v)}
+                  title={tx(language, 'Sắp xếp lại thứ tự bài hát', 'Sort playlist tracks')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-zinc-200 transition"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[var(--aura-accent-2)]" />
+                  <span>{tx(language, 'Sắp xếp', 'Sort')}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                </button>
+                {sortMenuOpen && (
+                  <div className="absolute right-0 top-9 w-56 aura-glass-strong rounded-2xl p-2 z-40 space-y-0.5">
+                    <div className="px-2 py-1 text-[10px] font-mono-dsp uppercase tracking-wider text-zinc-400">
+                      {tx(language, 'Sắp xếp thứ tự bài hát', 'Reorder tracks')}
+                    </div>
+                    {PLAYLIST_SORT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        data-testid={`playlist-sort-${opt.mode}`}
+                        onClick={() => {
+                          setSortMenuOpen(false);
+                          sortPlaylistTracks(playlist.id, opt.mode);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left text-xs text-zinc-200 hover:text-white transition"
+                      >
+                        {tx(language, opt.vi, opt.en)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="playlist-select-mode-btn"
+                onClick={toggleSelectMode}
+                title={tx(language, 'Chọn nhiều bài để xóa / thêm hàng chờ / lưu ngoại tuyến', 'Select multiple tracks to remove, queue, or save offline')}
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-semibold transition ${
+                  selectMode
+                    ? 'aura-accent-btn border-transparent'
+                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
+                }`}
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                <span>
+                  {selectMode ? tx(language, 'Xong', 'Done') : tx(language, 'Chọn nhiều', 'Select')}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {playlist.tracks.length > 0 && selectMode && (
+          <div
+            data-testid="playlist-bulk-bar"
+            className="mt-1.5 mb-1 px-3 py-2 rounded-2xl bg-white/[0.05] border border-[var(--aura-accent)]/30 flex flex-wrap items-center gap-2 text-xs"
+          >
+            <span className="font-semibold text-white px-1">
+              {tx(
+                language,
+                `Đã chọn ${selectedIndices.length} bài`,
+                `${selectedIndices.length} selected`
+              )}
+            </span>
+            <button
+              type="button"
+              data-testid="playlist-bulk-select-all-btn"
+              onClick={() => setSelectedRows(new Set(visibleRows.map((r) => r.idx)))}
+              className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 transition"
+            >
+              {tx(language, 'Chọn tất cả', 'Select all')}
+            </button>
+            {selectedIndices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedRows(new Set())}
+                className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 transition"
+              >
+                {tx(language, 'Bỏ chọn', 'Clear')}
+              </button>
+            )}
+            <div className="flex-1" />
+            {selectedIndices.length === 1 && (
+              <>
+                <button
+                  type="button"
+                  data-testid="playlist-move-up-btn"
+                  onClick={() => handleMoveSelected(-1)}
+                  disabled={selectedIndices[0] === 0}
+                  title={tx(language, 'Đưa bài lên trên', 'Move up')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] disabled:opacity-35 disabled:cursor-not-allowed text-zinc-200 transition"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  {tx(language, 'Lên', 'Up')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="playlist-move-down-btn"
+                  onClick={() => handleMoveSelected(1)}
+                  disabled={selectedIndices[0] === playlist.tracks.length - 1}
+                  title={tx(language, 'Đưa bài xuống dưới', 'Move down')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] disabled:opacity-35 disabled:cursor-not-allowed text-zinc-200 transition"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                  {tx(language, 'Xuống', 'Down')}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              data-testid="playlist-bulk-queue-btn"
+              disabled={selectedIndices.length === 0}
+              onClick={handleBulkQueue}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] disabled:opacity-35 disabled:cursor-not-allowed text-zinc-200 transition"
+            >
+              <ListPlus className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
+              {tx(language, 'Thêm vào hàng chờ', 'Queue')}
+            </button>
+            <button
+              type="button"
+              data-testid="playlist-bulk-offline-btn"
+              disabled={selectedIndices.length === 0}
+              onClick={handleBulkOffline}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] disabled:opacity-35 disabled:cursor-not-allowed text-zinc-200 transition"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--aura-accent-2)]" />
+              {tx(language, 'Lưu ngoại tuyến', 'Save offline')}
+            </button>
+            <button
+              type="button"
+              data-testid="playlist-bulk-remove-btn"
+              disabled={selectedIndices.length === 0}
+              onClick={handleBulkRemove}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/12 hover:bg-rose-500/22 disabled:opacity-35 disabled:cursor-not-allowed border border-rose-400/30 text-rose-200 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {tx(language, 'Xóa khỏi bộ mix', 'Remove')}
+            </button>
           </div>
         )}
 
@@ -986,6 +1240,9 @@ export const PlaylistMixView: React.FC<{
                     day: 'numeric',
                   })
                 : 'Today';
+              const isSelected = selectMode && selectedRows.has(idx);
+              const isDragOver =
+                dragOverRowIndex === idx && dragRowIndex !== null && dragRowIndex !== idx;
 
               return (
                 <div key={uniqueRowKey} className="min-w-0 aura-track-virtual">
@@ -999,20 +1256,39 @@ export const PlaylistMixView: React.FC<{
                     }}
                     onMouseLeave={clearHoverPrefetch}
                     onClick={() => {
+                      if (selectMode) {
+                        toggleRowSelection(idx);
+                        return;
+                      }
                       if (!isActive) {
                         playTrack(track, playlist.tracks.slice(idx + 1), playlist.id);
                       }
+                    }}
+                    onDragOver={(e) => {
+                      if (dragRowIndex === null) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverRowIndex !== idx) setDragOverRowIndex(idx);
+                    }}
+                    onDrop={(e) => {
+                      if (dragRowIndex === null) return;
+                      e.preventDefault();
+                      handleRowDrop(idx);
                     }}
                     className={`aura-row-spotlight relative group grid ${
                       rightPanel !== 'none'
                         ? 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px]'
                         : 'grid-cols-[28px_minmax(0,1fr)_44px_48px_52px] sm:grid-cols-[32px_minmax(0,1fr)_50px_54px_138px] xl:grid-cols-[34px_minmax(0,2.3fr)_52px_56px_minmax(0,0.9fr)_142px] 2xl:grid-cols-[36px_minmax(0,2.4fr)_56px_60px_minmax(0,1fr)_80px_144px]'
                     } gap-2 sm:gap-2.5 items-center px-2.5 sm:px-3 py-2.5 rounded-xl transition cursor-pointer min-w-0 ${
-                      isMixingIn
-                        ? 'bg-sky-500/12 border border-sky-400/45 shadow-md'
-                        : isActive
-                          ? 'bg-white/[0.085] border border-[var(--aura-accent)]/35'
-                          : 'border border-transparent hover:border-white/[0.07]'
+                      isSelected
+                        ? 'bg-[var(--aura-accent)]/12 border border-[var(--aura-accent)]/55'
+                        : isMixingIn
+                          ? 'bg-sky-500/12 border border-sky-400/45 shadow-md'
+                          : isActive
+                            ? 'bg-white/[0.085] border border-[var(--aura-accent)]/35'
+                            : 'border border-transparent hover:border-white/[0.07]'
+                    } ${dragRowIndex === idx ? 'opacity-45' : ''} ${
+                      isDragOver ? 'ring-2 ring-[var(--aura-accent)]/60' : ''
                     }`}
                   >
                     {/* Signature Animation #3a: Active Row Micro-FFT Bioluminescent Left-Edge Ribbon */}
@@ -1020,41 +1296,81 @@ export const PlaylistMixView: React.FC<{
                       <ActiveRowFftRibbon isPlaying={isPlaying} reduceMotion={reduceMotion} />
                     )}
 
-                    {/* # / Play Icon */}
+                    {/* # / Play Icon / Bulk-select Checkbox */}
                     <div className="flex items-center justify-center text-xs font-mono-dsp text-zinc-400">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (isActive) togglePlayPause();
-                          else playTrack(track, playlist.tracks.slice(idx + 1), playlist.id);
-                        }}
-                        className="w-6 h-6 flex items-center justify-center"
-                      >
-                        {isActive && isBuffering ? (
-                          <Loader2 className="w-3.5 h-3.5 text-[var(--aura-accent)] animate-spin" />
-                        ) : isActive && isPlaying ? (
-                          <span className="inline-flex items-end gap-[2px] h-3">
-                            <span className="w-[2.5px] h-3 bg-[var(--aura-accent)] animate-pulse" />
-                            <span className="w-[2.5px] h-2 bg-[var(--aura-accent-2)] animate-bounce" />
-                            <span className="w-[2.5px] h-3 bg-[var(--aura-accent)] animate-pulse" />
-                          </span>
-                        ) : (
-                          <>
-                            <span
-                              className={`group-hover:hidden ${
-                                isActive ? 'text-[var(--aura-accent)] font-bold' : ''
-                              }`}
-                            >
-                              {idx + 1}
+                      {selectMode ? (
+                        <button
+                          type="button"
+                          data-testid={`playlist-row-checkbox-${idx}`}
+                          aria-pressed={isSelected}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRowSelection(idx);
+                          }}
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center transition ${
+                            isSelected
+                              ? 'bg-[var(--aura-accent)] border-[var(--aura-accent)] text-black'
+                              : 'border-white/25 bg-white/[0.04] hover:border-white/50'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (isActive) togglePlayPause();
+                            else playTrack(track, playlist.tracks.slice(idx + 1), playlist.id);
+                          }}
+                          className="w-6 h-6 flex items-center justify-center"
+                        >
+                          {isActive && isBuffering ? (
+                            <Loader2 className="w-3.5 h-3.5 text-[var(--aura-accent)] animate-spin" />
+                          ) : isActive && isPlaying ? (
+                            <span className="inline-flex items-end gap-[2px] h-3">
+                              <span className="w-[2.5px] h-3 bg-[var(--aura-accent)] animate-pulse" />
+                              <span className="w-[2.5px] h-2 bg-[var(--aura-accent-2)] animate-bounce" />
+                              <span className="w-[2.5px] h-3 bg-[var(--aura-accent)] animate-pulse" />
                             </span>
-                            <Play className="w-3.5 h-3.5 text-white fill-white hidden group-hover:block" />
-                          </>
-                        )}
-                      </button>
+                          ) : (
+                            <>
+                              <span
+                                className={`group-hover:hidden ${
+                                  isActive ? 'text-[var(--aura-accent)] font-bold' : ''
+                                }`}
+                              >
+                                {idx + 1}
+                              </span>
+                              <Play className="w-3.5 h-3.5 text-white fill-white hidden group-hover:block" />
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
 
                     {/* Title + Crisp 1:1 Square Song Avatar + Artist + Source Badge */}
                     <div className="flex items-center gap-3 min-w-0 overflow-hidden">
+                      {!isFiltering && (
+                        <span
+                          draggable
+                          data-testid={`playlist-row-drag-${idx}`}
+                          onClick={(e) => e.stopPropagation()}
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(idx));
+                            setDragRowIndex(idx);
+                          }}
+                          onDragEnd={() => {
+                            setDragRowIndex(null);
+                            setDragOverRowIndex(null);
+                          }}
+                          title={tx(language, 'Kéo để đổi thứ tự bài', 'Drag to reorder')}
+                          className="hidden sm:inline-flex items-center justify-center w-4 h-8 -ml-1 shrink-0 text-zinc-500 hover:text-[var(--aura-accent)] cursor-grab active:cursor-grabbing"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      )}
                       <div
                         className={`relative w-11 h-11 aspect-square rounded-xl overflow-hidden bg-zinc-950 shrink-0 border border-white/15 shadow-md ${
                           isActive && isBuffering ? 'ring-2 ring-[var(--aura-accent)]' : ''
