@@ -20,14 +20,18 @@ final class LocalServer: ObservableObject {
     private let upstream: URLSession
     private let coverCache = NSCache<NSString, CoverPayload>()
     private var listener: NWListener?
-    // Touched only on `queue`.
+    // Touch only on `queue`.
     private var audioCache: [String: ResolvedAudio] = [:]
+    private var visitorData: String?
 
     init() {
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.urlCache = nil
-        config.httpCookieAcceptPolicy = .never
+        // Keep the short-lived YouTube cookies (VISITOR_INFO1_LIVE, YSC, ...) in memory so
+        // InnerTube player calls look like a normal app session and avoid bot checks.
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
         config.httpMaximumConnectionsPerHost = 6
@@ -671,9 +675,39 @@ final class LocalServer: ObservableObject {
                 "gl": "VN",
                 "utcOffsetMinutes": 420,
             ],
-            userAgent: "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220605.009.A1) gzip",
+            userAgent: "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             clientNameHeader: "28",
             clientVersion: "1.62.27"
+        ),
+        AudioClientSpec(
+            label: "youtubei-ios-alt",
+            client: [
+                "clientName": "IOS",
+                "clientVersion": "21.03.1",
+                "deviceMake": "Apple",
+                "deviceModel": "iPhone16,2",
+                "osName": "iPhone",
+                "osVersion": "18.5.0.22F76",
+                "hl": "vi",
+                "gl": "VN",
+                "utcOffsetMinutes": 420,
+            ],
+            userAgent: "com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_5_0 like Mac OS X;)",
+            clientNameHeader: "5",
+            clientVersion: "21.03.1"
+        ),
+        AudioClientSpec(
+            label: "youtubei-tv",
+            client: [
+                "clientName": "TVHTML5",
+                "clientVersion": "7.20250101.10.00",
+                "hl": "vi",
+                "gl": "VN",
+                "utcOffsetMinutes": 420,
+            ],
+            userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+            clientNameHeader: "7",
+            clientVersion: "7.20250101.10.00"
         ),
     ]
 
@@ -683,7 +717,15 @@ final class LocalServer: ObservableObject {
         value.count == 11 && value.unicodeScalars.allSatisfy { videoIdCharacters.contains($0) }
     }
 
-    private func resolveVideoId(rawId: String, title: String, artist: String, completion: @escaping (String?) -> Void) {
+    private static let videoIdRegex = try? NSRegularExpression(pattern: "\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+
+    /// Resolves a bare 11-char YouTube id, or an ordered candidate list from YouTube Music search.
+    private func resolveVideoIds(
+        rawId: String,
+        title: String,
+        artist: String,
+        completion: @escaping ([String], Bool) -> Void
+    ) {
         var stripped = rawId
         if stripped.hasPrefix("sp:") {
             stripped = ""
@@ -694,32 +736,66 @@ final class LocalServer: ObservableObject {
             }
         }
         if LocalServer.isValidVideoId(stripped) {
-            completion(stripped)
+            completion([stripped], false)
             return
         }
         let combined = [title, artist].filter { !$0.isEmpty }.joined(separator: " ")
         let query = combined.isEmpty ? rawId : combined
-        searchYouTubeMusicVideoId(query: query, completion: completion)
+        searchYouTubeMusicVideoIds(query: query) { [weak self] ids in
+            if !ids.isEmpty {
+                completion(ids, true)
+                return
+            }
+            self?.searchYouTubeVideoIds(query: query) { fallback in
+                completion(fallback, true)
+            }
+        }
     }
 
-    private func searchYouTubeMusicVideoId(query: String, completion: @escaping (String?) -> Void) {
-        guard let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else {
-            completion(nil)
+    private func searchYouTubeMusicVideoIds(query: String, completion: @escaping ([String]) -> Void) {
+        fetchVideoIdList(
+            host: "music.youtube.com",
+            client: [
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20250101.01.00",
+                "hl": "vi",
+                "gl": "VN",
+            ],
+            query: query,
+            completion: completion
+        )
+    }
+
+    private func searchYouTubeVideoIds(query: String, completion: @escaping ([String]) -> Void) {
+        fetchVideoIdList(
+            host: "www.youtube.com",
+            client: [
+                "clientName": "WEB",
+                "clientVersion": "2.20250101.01.00",
+                "hl": "vi",
+                "gl": "VN",
+            ],
+            query: query,
+            completion: completion
+        )
+    }
+
+    private func fetchVideoIdList(
+        host: String,
+        client: [String: Any],
+        query: String,
+        completion: @escaping ([String]) -> Void
+    ) {
+        guard let url = URL(string: "https://\(host)/youtubei/v1/search?prettyPrint=false") else {
+            completion([])
             return
         }
         let body: [String: Any] = [
-            "context": [
-                "client": [
-                    "clientName": "WEB_REMIX",
-                    "clientVersion": "1.20250101.01.00",
-                    "hl": "vi",
-                    "gl": "VN",
-                ],
-            ],
+            "context": ["client": client],
             "query": query,
         ]
         guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else {
-            completion(nil)
+            completion([])
             return
         }
         var request = URLRequest(url: url)
@@ -731,30 +807,122 @@ final class LocalServer: ObservableObject {
         request.setValue("vi-VN,vi;q=0.9", forHTTPHeaderField: "Accept-Language")
         request.setValue("2", forHTTPHeaderField: "X-Goog-Api-Format-Version")
         upstream.dataTask(with: request) { data, _, _ in
-            guard let data, let text = String(data: data, encoding: .utf8) else {
-                completion(nil)
+            guard let data,
+                  let text = String(data: data, encoding: .utf8),
+                  let regex = LocalServer.videoIdRegex else {
+                completion([])
                 return
             }
-            guard let regex = try? NSRegularExpression(pattern: "\"videoId\":\"([A-Za-z0-9_-]{11})\""),
-                  let match = regex.firstMatch(in: text, options: [], range: NSRange(text.startIndex..<text.endIndex, in: text)),
-                  match.numberOfRanges > 1,
-                  let range = Range(match.range(at: 1), in: text) else {
-                completion(nil)
-                return
+            var seen = Set<String>()
+            var ids: [String] = []
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            regex.enumerateMatches(in: text, options: [], range: range) { match, _, stop in
+                guard let match, match.numberOfRanges > 1, let matchRange = Range(match.range(at: 1), in: text) else {
+                    return
+                }
+                let id = String(text[matchRange])
+                if seen.insert(id).inserted {
+                    ids.append(id)
+                }
+                if ids.count >= 8 {
+                    stop.pointee = true
+                }
             }
-            let id = String(text[range])
-            completion(LocalServer.isValidVideoId(id) ? id : nil)
+            completion(ids)
         }.resume()
     }
 
-    private func resolveAudio(videoId: String, clientIndex: Int, completion: @escaping (ResolvedAudio?) -> Void) {
+    /// Fetches a fresh visitor id + in-memory cookies so player calls pass YouTube's bot checks.
+    private func ensureVisitorData(forceRefresh: Bool, completion: @escaping (String?) -> Void) {
+        queue.async { [weak self] in
+            guard let self else {
+                completion(nil)
+                return
+            }
+            if !forceRefresh, let cached = self.visitorData, !cached.isEmpty {
+                completion(cached)
+                return
+            }
+            self.fetchVisitorData { [weak self] value in
+                if let value, !value.isEmpty, let self {
+                    self.queue.async { self.visitorData = value }
+                }
+                completion(value)
+            }
+        }
+    }
+
+    private func fetchVisitorData(_ completion: @escaping (String?) -> Void) {
+        let webUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        let warmRequest: URLRequest? = URL(string: "https://www.youtube.com/sw.js_data").map { url in
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 10
+            request.setValue(webUA, forHTTPHeaderField: "User-Agent")
+            request.setValue("vi-VN,vi;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+            return request
+        }
+        let fetchVisitor: () -> Void = { [weak self] in
+            guard let self, let url = URL(string: "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false") else {
+                completion(nil)
+                return
+            }
+            let body: [String: Any] = [
+                "context": [
+                    "client": [
+                        "clientName": "WEB",
+                        "clientVersion": "2.20250101.01.00",
+                        "hl": "vi",
+                        "gl": "VN",
+                    ],
+                ],
+            ]
+            guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else {
+                completion(nil)
+                return
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.httpBody = bodyData
+            request.timeoutInterval = 10
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(webUA, forHTTPHeaderField: "User-Agent")
+            request.setValue("vi-VN,vi;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+            self.upstream.dataTask(with: request) { data, _, _ in
+                guard let data,
+                      let object = try? JSONSerialization.jsonObject(with: data),
+                      let json = object as? [String: Any],
+                      let responseContext = json["responseContext"] as? [String: Any],
+                      let raw = responseContext["visitorData"] as? String,
+                      !raw.isEmpty else {
+                    completion(nil)
+                    return
+                }
+                completion(raw.removingPercentEncoding ?? raw)
+            }.resume()
+        }
+        if let warmRequest {
+            upstream.dataTask(with: warmRequest) { _, _, _ in
+                fetchVisitor()
+            }.resume()
+        } else {
+            fetchVisitor()
+        }
+    }
+
+    private func resolveAudio(
+        videoId: String,
+        clientIndex: Int,
+        forceRefresh: Bool = false,
+        completion: @escaping (ResolvedAudio?) -> Void
+    ) {
         queue.async { [weak self] in
             guard let self else {
                 completion(nil)
                 return
             }
             let key = "\(clientIndex):\(videoId)"
-            if let cached = self.audioCache[key], cached.expiresAt > Date().timeIntervalSince1970 {
+            if !forceRefresh, let cached = self.audioCache[key], cached.expiresAt > Date().timeIntervalSince1970 {
                 completion(cached)
                 return
             }
@@ -771,18 +939,75 @@ final class LocalServer: ObservableObject {
         }
     }
 
-    private func fetchPlayerAudio(videoId: String, clientIndex: Int, completion: @escaping (ResolvedAudio?) -> Void) {
+    private func fetchPlayerAudio(
+        videoId: String,
+        clientIndex: Int,
+        attempt: Int = 0,
+        forceVisitor: Bool = false,
+        completion: @escaping (ResolvedAudio?) -> Void
+    ) {
         guard clientIndex >= 0, clientIndex < LocalServer.audioClients.count else {
             completion(nil)
             return
         }
         let spec = LocalServer.audioClients[clientIndex]
+        ensureVisitorData(forceRefresh: forceVisitor) { [weak self] visitorData in
+            guard let self else {
+                completion(nil)
+                return
+            }
+            self.requestPlayerAudio(videoId: videoId, spec: spec, visitorData: visitorData) { [weak self] json in
+                guard let self else {
+                    completion(nil)
+                    return
+                }
+                if let json, let resolved = LocalServer.pickAudioFormat(json: json, spec: spec) {
+                    completion(resolved)
+                    return
+                }
+                let playability = json?["playabilityStatus"] as? [String: Any]
+                let status = (playability?["status"] as? String) ?? ""
+                let reason = (playability?["reason"] as? String) ?? ""
+                let botCheck = status == "LOGIN_REQUIRED"
+                    || reason.range(of: "robot", options: .caseInsensitive) != nil
+                    || reason.range(of: "sign in", options: .caseInsensitive) != nil
+                let networkFailure = json == nil
+                // Bot checks are per-request; retrying with a fresh visitor session usually clears them.
+                let shouldRetry = attempt < 2 && (botCheck || (networkFailure && attempt == 0))
+                if shouldRetry {
+                    let delay: TimeInterval = botCheck ? 0.55 : 0.3
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) {
+                        self.fetchPlayerAudio(
+                            videoId: videoId,
+                            clientIndex: clientIndex,
+                            attempt: attempt + 1,
+                            forceVisitor: botCheck,
+                            completion: completion
+                        )
+                    }
+                    return
+                }
+                completion(nil)
+            }
+        }
+    }
+
+    private func requestPlayerAudio(
+        videoId: String,
+        spec: AudioClientSpec,
+        visitorData: String?,
+        completion: @escaping ([String: Any]?) -> Void
+    ) {
         guard let url = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false") else {
             completion(nil)
             return
         }
+        var client = spec.client
+        if let visitorData, !visitorData.isEmpty {
+            client["visitorData"] = visitorData
+        }
         let body: [String: Any] = [
-            "context": ["client": spec.client],
+            "context": ["client": client],
             "videoId": videoId,
             "contentCheckOk": true,
             "racyCheckOk": true,
@@ -799,8 +1024,12 @@ final class LocalServer: ObservableObject {
         request.setValue(spec.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(spec.clientNameHeader, forHTTPHeaderField: "X-Youtube-Client-Name")
         request.setValue(spec.clientVersion, forHTTPHeaderField: "X-Youtube-Client-Version")
+        request.setValue("vi-VN,vi;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
         request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
         request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        if let visitorData, !visitorData.isEmpty {
+            request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
+        }
         upstream.dataTask(with: request) { data, _, _ in
             guard let data,
                   let object = try? JSONSerialization.jsonObject(with: data),
@@ -808,7 +1037,7 @@ final class LocalServer: ObservableObject {
                 completion(nil)
                 return
             }
-            completion(LocalServer.pickAudioFormat(json: json, spec: spec))
+            completion(json)
         }.resume()
     }
 
@@ -912,12 +1141,12 @@ final class LocalServer: ObservableObject {
         let artist = request.query["artist"] ?? ""
         let wantFull = request.query["full"] == "1"
         let clientRange = wantFull ? nil : request.header("range")
-        resolveVideoId(rawId: key, title: title, artist: artist) { [weak self] videoId in
+        resolveVideoIds(rawId: key, title: title, artist: artist) { [weak self] videoIds, fromSearch in
             guard let self else {
                 connection.cancel()
                 return
             }
-            guard let videoId else {
+            guard let videoId = videoIds.first else {
                 let label = title.isEmpty ? key : title
                 self.sendJSON(connection, status: 404, payload: ["error": "Could not resolve a YouTube videoId for \"\(label)\""])
                 return
@@ -925,11 +1154,14 @@ final class LocalServer: ObservableObject {
             self.proxyAudio(
                 connection: connection,
                 videoId: videoId,
+                remainingVideoIds: Array(videoIds.dropFirst()),
                 clientRange: clientRange,
                 mode: .stream,
                 title: title,
                 artist: artist,
-                clientIndex: 0
+                clientIndex: 0,
+                refreshedClient: false,
+                searchedFallback: fromSearch
             )
         }
     }
@@ -941,23 +1173,26 @@ final class LocalServer: ObservableObject {
         }
         let title = request.query["title"] ?? ""
         let artist = request.query["artist"] ?? ""
-        resolveVideoId(rawId: key, title: title, artist: artist) { [weak self] videoId in
+        resolveVideoIds(rawId: key, title: title, artist: artist) { [weak self] videoIds, fromSearch in
             guard let self else {
                 connection.cancel()
                 return
             }
-            guard let videoId else {
+            guard let videoId = videoIds.first else {
                 self.sendJSON(connection, status: 404, payload: ["error": "Could not resolve a downloadable audio track"])
                 return
             }
             self.proxyAudio(
                 connection: connection,
                 videoId: videoId,
+                remainingVideoIds: Array(videoIds.dropFirst()),
                 clientRange: nil,
                 mode: .download,
                 title: title,
                 artist: artist,
-                clientIndex: 0
+                clientIndex: 0,
+                refreshedClient: false,
+                searchedFallback: fromSearch
             )
         }
     }
@@ -965,13 +1200,16 @@ final class LocalServer: ObservableObject {
     private func proxyAudio(
         connection: NWConnection,
         videoId: String,
+        remainingVideoIds: [String],
         clientRange: String?,
         mode: AudioProxyMode,
         title: String,
         artist: String,
-        clientIndex: Int
+        clientIndex: Int,
+        refreshedClient: Bool,
+        searchedFallback: Bool
     ) {
-        resolveAudio(videoId: videoId, clientIndex: clientIndex) { [weak self] resolved in
+        resolveAudio(videoId: videoId, clientIndex: clientIndex, forceRefresh: refreshedClient) { [weak self] resolved in
             guard let self else {
                 connection.cancel()
                 return
@@ -980,11 +1218,14 @@ final class LocalServer: ObservableObject {
                 self.retryAudioProxyOrFail(
                     connection: connection,
                     videoId: videoId,
+                    remainingVideoIds: remainingVideoIds,
                     clientRange: clientRange,
                     mode: mode,
                     title: title,
                     artist: artist,
                     clientIndex: clientIndex,
+                    refreshedClient: refreshedClient,
+                    searchedFallback: searchedFallback,
                     upstreamStatus: nil
                 )
                 return
@@ -1001,11 +1242,14 @@ final class LocalServer: ObservableObject {
                 self?.retryAudioProxyOrFail(
                     connection: connection,
                     videoId: videoId,
+                    remainingVideoIds: remainingVideoIds,
                     clientRange: clientRange,
                     mode: mode,
                     title: title,
                     artist: artist,
                     clientIndex: clientIndex,
+                    refreshedClient: refreshedClient,
+                    searchedFallback: searchedFallback,
                     upstreamStatus: upstreamStatus
                 )
             }
@@ -1016,28 +1260,100 @@ final class LocalServer: ObservableObject {
     private func retryAudioProxyOrFail(
         connection: NWConnection,
         videoId: String,
+        remainingVideoIds: [String],
         clientRange: String?,
         mode: AudioProxyMode,
         title: String,
         artist: String,
         clientIndex: Int,
+        refreshedClient: Bool,
+        searchedFallback: Bool,
         upstreamStatus: Int?
     ) {
         queue.async { [weak self] in
             self?.audioCache.removeValue(forKey: "\(clientIndex):\(videoId)")
         }
-        if clientIndex + 1 < LocalServer.audioClients.count {
+        // A 403/401/410 from googlevideo usually means the cached URL expired: re-resolve the
+        // same video with the same client before burning through the fallback chain.
+        let expiredURL = upstreamStatus == 403 || upstreamStatus == 401 || upstreamStatus == 410
+        if expiredURL, !refreshedClient {
             proxyAudio(
                 connection: connection,
                 videoId: videoId,
+                remainingVideoIds: remainingVideoIds,
                 clientRange: clientRange,
                 mode: mode,
                 title: title,
                 artist: artist,
-                clientIndex: clientIndex + 1
+                clientIndex: clientIndex,
+                refreshedClient: true,
+                searchedFallback: searchedFallback
             )
             return
         }
+        if clientIndex + 1 < LocalServer.audioClients.count {
+            proxyAudio(
+                connection: connection,
+                videoId: videoId,
+                remainingVideoIds: remainingVideoIds,
+                clientRange: clientRange,
+                mode: mode,
+                title: title,
+                artist: artist,
+                clientIndex: clientIndex + 1,
+                refreshedClient: false,
+                searchedFallback: searchedFallback
+            )
+            return
+        }
+        if let nextVideoId = remainingVideoIds.first {
+            proxyAudio(
+                connection: connection,
+                videoId: nextVideoId,
+                remainingVideoIds: Array(remainingVideoIds.dropFirst()),
+                clientRange: clientRange,
+                mode: mode,
+                title: title,
+                artist: artist,
+                clientIndex: 0,
+                refreshedClient: false,
+                searchedFallback: searchedFallback
+            )
+            return
+        }
+        // The mapped video may be region-locked, removed or wrong: search for the same song
+        // by its metadata and try the other uploads of it (still the same song, no manual swap).
+        let query = [title, artist].filter { !$0.isEmpty }.joined(separator: " ")
+        if !searchedFallback, !query.isEmpty {
+            searchYouTubeMusicVideoIds(query: query) { [weak self] ids in
+                guard let self else {
+                    connection.cancel()
+                    return
+                }
+                let alternatives = ids.filter { $0 != videoId }
+                guard let nextVideoId = alternatives.first else {
+                    self.failAudioProxy(connection: connection, videoId: videoId, mode: mode, upstreamStatus: upstreamStatus)
+                    return
+                }
+                self.proxyAudio(
+                    connection: connection,
+                    videoId: nextVideoId,
+                    remainingVideoIds: Array(alternatives.dropFirst()),
+                    clientRange: clientRange,
+                    mode: mode,
+                    title: title,
+                    artist: artist,
+                    clientIndex: 0,
+                    refreshedClient: false,
+                    searchedFallback: true
+                )
+            }
+            return
+        }
+        failAudioProxy(connection: connection, videoId: videoId, mode: mode, upstreamStatus: upstreamStatus)
+    }
+
+    private func failAudioProxy(connection: NWConnection, videoId: String, mode: AudioProxyMode, upstreamStatus: Int?) {
         let message: String
         if mode == .download {
             message = "Could not download audio stream for this track"

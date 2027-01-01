@@ -740,10 +740,17 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
         '--lyrics-primary': coverRgbA.join(' '),
         '--lyrics-secondary': coverRgbB.join(' '),
       } as React.CSSProperties : undefined}
-      className="fixed inset-0 z-50 bg-[#0A0A0E] text-white flex flex-col justify-between overflow-hidden select-none pt-[max(4px,env(safe-area-inset-top))] pb-[max(6px,env(safe-area-inset-bottom))]"
+      className="lyrics-stage-root fixed inset-0 z-50 bg-[#0A0A0E] text-white flex flex-col justify-between overflow-hidden select-none pt-[max(4px,env(safe-area-inset-top))] pb-[max(6px,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
       {stageMode === 'full_lyrics' ? (
-        <div className="lyrics-stage-backdrop" aria-hidden="true" />
+        <div className="lyrics-stage-backdrop" aria-hidden="true">
+          {currentTrack.coverUrl && (
+            <div
+              className="lyrics-stage-backdrop-art"
+              style={{ backgroundImage: `url("${currentTrack.coverUrl}")` }}
+            />
+          )}
+        </div>
       ) : (
         <div
           className="absolute inset-0 pointer-events-none transition-[background] duration-1000"
@@ -775,8 +782,8 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
       />
 
       {/* Top Subtle Floating Controls Strip */}
-      <div className="relative z-30 px-4 sm:px-7 pt-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+      <div className="relative z-30 px-3 sm:px-7 pt-2.5 sm:pt-3.5 flex flex-nowrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
           <div className="inline-flex items-center gap-1 p-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/12">
             <button
               type="button"
@@ -878,7 +885,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
         </div>
 
         {/* Right Controls: Fullscreen Test Mix + Romanize + Karaoke + Share + Exit */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {queue.length > 0 && !isTransitioning && (
             <button
               type="button"
@@ -889,7 +896,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
                 `Nghe thử chuyển bài sang "${queue[0]?.title ?? 'bài kế'}"`,
                 `Preview Full-Screen Dual-Avatar Transition into "${queue[0]?.title ?? 'next track'}"`
               )}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-100 text-xs font-bold shadow-lg transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-100 text-xs font-bold shadow-lg transition"
             >
               <FastForward className="w-3.5 h-3.5" />
               <span>{tx(language, 'Thử Mix', 'Test Mix')}</span>
@@ -953,12 +960,12 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
           {stageMode === 'full_lyrics' && (
             <>
               <button type="button" onClick={() => setStudioTrack(currentTrack.id)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1.5 text-xs font-semibold hover:bg-black/55">
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1.5 text-xs font-semibold hover:bg-black/55">
                 <PencilLine size={14} /> {tx(language, 'Chỉnh lời', 'Edit lyrics')}
               </button>
               <div
                 title={tx(language, 'Dấu + hiển thị lời sớm hơn, dấu − hiển thị muộn hơn', '+ shows lyrics earlier, − shows them later')}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/12 text-[10.5px] font-mono-dsp"
+                className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/12 text-[10.5px] font-mono-dsp"
               >
                 <button
                   type="button"
@@ -1120,7 +1127,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
 
       {/* CENTER STAGE */}
       {stageMode === 'cover_flow' ? (
-        <div className="relative z-20 flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-2">
+        <div className="stage-coverflow-center relative z-20 flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-2">
           {/* Monumental Retro-Editorial Digital Clock (Image 1 "17:38" centerpiece!) */}
           <div className="text-center">
             <div className="text-xs sm:text-[13px] font-semibold text-white/75 tracking-wide">
@@ -1134,7 +1141,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
                   0.35
                 )}`,
               }}
-              className="font-clock text-[54px] sm:text-[74px] xl:text-[94px] 2xl:text-[106px] leading-[0.95] font-black text-[#F9EFCB] select-none mt-1"
+              className="stage-monumental-clock font-clock text-[54px] sm:text-[74px] xl:text-[94px] 2xl:text-[106px] leading-[0.95] font-black text-[#F9EFCB] select-none mt-1"
             >
               {clockHHMM}
             </div>
@@ -1167,7 +1174,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
           </button>
 
           {/* HERO VISUAL: Co-Located Simultaneous Layered Morph Between Dual-Avatar Vinyl Stage & 3D 5-Card Cover-Flow */}
-          <div className="relative w-full max-w-5xl min-h-[235px] sm:min-h-[295px] xl:min-h-[332px] flex items-center justify-center">
+          <div className="stage-coverflow-hero relative w-full max-w-5xl min-h-[235px] sm:min-h-[295px] xl:min-h-[332px] flex items-center justify-center">
             {/* Layer A: Dual-Avatar Vinyl Stage (stays mounted so AnimatePresence exit + center-hero glide run smoothly!) */}
             <div className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none">
               <DualCoverFusionStage
@@ -1520,17 +1527,17 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
       )}
 
       {/* BOTTOM FLOATING GLASS PILL DOCK (Image 1 bottom capsule!) */}
-      <div className="relative z-30 pb-3.5 px-3 flex justify-center">
-        <div className="w-[min(860px,calc(100vw-24px))] h-[62px] px-3.5 rounded-full bg-[#18181F]/76 backdrop-blur-2xl border border-white/15 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
+      <div className="relative z-30 pb-2.5 sm:pb-3.5 px-2 sm:px-3 flex justify-center">
+        <div className="w-[min(860px,calc(100vw-16px))] h-[58px] sm:h-[62px] px-2.5 sm:px-3.5 rounded-full bg-[#18181F]/76 backdrop-blur-2xl border border-white/15 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.85)] flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Active Song Avatar + Title/Artist */}
-          <div className="flex items-center gap-2.5 min-w-0 max-w-[230px] sm:max-w-[250px]">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-[40vw] sm:max-w-[250px]">
             <span className="w-5 h-5 rounded-full bg-emerald-400/20 border border-emerald-400/40 hidden sm:flex items-center justify-center shrink-0">
               <Disc3
                 className={`w-3 h-3 text-emerald-300 ${isPlaying && !reduceMotion ? 'animate-spin' : ''}`}
                 style={{ animationDuration: '5s' }}
               />
             </span>
-            <div className="relative w-10 h-10 shrink-0 overflow-hidden rounded-xl border border-white/15 shadow">
+            <div className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0 overflow-hidden rounded-xl border border-white/15 shadow">
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.img
                   key={currentTrack.coverUrl || currentTrack.id}
@@ -1665,7 +1672,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
                 type="button"
                 onClick={() => downloadTrackToComputer(currentTrack)}
                 title={tx(language, 'Tải tệp nhạc (.m4a)', 'Download Audio (.m4a)')}
-                className="p-1.5 rounded-full text-white/70 hover:text-emerald-300 hover:bg-white/10 transition"
+                className="hidden sm:inline-flex p-1.5 rounded-full text-white/70 hover:text-emerald-300 hover:bg-white/10 transition"
               >
                 <ArrowDownToLine className="w-3.5 h-3.5" />
               </button>
@@ -1723,7 +1730,7 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
               type="button"
               onClick={() => setLyricsOpen(false)}
               title="Minimize to Studio Noir Desktop"
-              className="p-1.5 rounded-full text-white/75 hover:text-white hover:bg-white/10 transition"
+              className="hidden sm:inline-flex p-1.5 rounded-full text-white/75 hover:text-white hover:bg-white/10 transition"
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
