@@ -41,7 +41,7 @@ struct WebContainer: View {
     private func handleMessage(_ type: String) {
         if type == "changeServer" {
             onEditServer()
-        } else if type == "reload" {
+        } else if type == "reload" || type == "webUpdateInstalled" {
             state = .loading
             reloadToken += 1
         }

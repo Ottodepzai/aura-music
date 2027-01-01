@@ -5,10 +5,10 @@ import {
 } from '@auramix/shared';
 import {
   ChevronLeft,
-  ChevronRight,
   Heart,
   ListMusic,
   Loader2,
+  MoreVertical,
   Music2,
   Palette,
   Pause,
@@ -16,6 +16,7 @@ import {
   Repeat,
   Repeat1,
   Search,
+  Share2,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -29,6 +30,7 @@ import {
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getGlobalAudioEngine } from '../audio/engineSingleton';
+import { hasNativeBridge } from '../standalone/bridge';
 import { getOfflineLyricsIfSaved } from '../storage/offlineVault';
 import { profileStorage } from '../storage/profile';
 import { useAuraStore } from '../store/useAuraStore';
@@ -63,8 +65,62 @@ const QUALITY_LABELS = [
   { id: 'high' as const, vi: 'Cao', en: 'High' },
 ] as const;
 
-const iconBtnClass =
-  'w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer';
+/**
+ * Pre-blurs the cover art once on a tiny canvas (downscale → upscale) and returns a small data URL.
+ * Rendering a static background image is dramatically cheaper than animating CSS `filter: blur()`
+ * over a full-screen layer every frame.
+ */
+function usePreblurredBackdrop(url: string | undefined, enabled: boolean): string | null {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled || !url) {
+      setDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const w = img.naturalWidth || 0;
+        const h = img.naturalHeight || 0;
+        if (!w || !h) return;
+        const small = document.createElement('canvas');
+        small.width = 20;
+        small.height = 20;
+        const sctx = small.getContext('2d');
+        if (!sctx) return;
+        const side = Math.min(w, h);
+        const sx = (w - side) / 2;
+        const sy = (h - side) / 2;
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(img, sx, sy, side, side, 0, 0, 20, 20);
+        const big = document.createElement('canvas');
+        big.width = 160;
+        big.height = 160;
+        const bctx = big.getContext('2d');
+        if (!bctx) return;
+        bctx.imageSmoothingEnabled = true;
+        bctx.imageSmoothingQuality = 'high';
+        bctx.drawImage(small, 0, 0, 160, 160);
+        setDataUrl(big.toDataURL('image/jpeg', 0.82));
+      } catch {
+        // Cross-origin cover tainted the canvas — fall back to the CSS backdrop.
+        setDataUrl(null);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setDataUrl(null);
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [url, enabled]);
+  return dataUrl;
+}
 
 function NebulaToggle({
   label,
@@ -86,6 +142,45 @@ function NebulaToggle({
       />
     </label>
   );
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth || !current) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = word;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines;
+}
+
+function loadCanvasImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      // Retry without CORS mode (same-origin proxies can still draw; tainted canvas handled by caller).
+      const retry = new Image();
+      retry.onload = () => resolve(retry);
+      retry.onerror = () => resolve(null);
+      retry.src = url;
+    };
+    img.src = url;
+  });
 }
 
 export const NebulaStage = React.memo(function NebulaStage() {
@@ -126,7 +221,6 @@ export const NebulaStage = React.memo(function NebulaStage() {
     themePreset,
     setThemePreset,
     setReduceMotion,
-    setLyricsOffsetSec,
     setVisualizerEnabled,
     setNebulaQuality,
     visualizerEnabled,
@@ -134,6 +228,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
     setCommandPaletteOpen,
     activePlaylistContextId,
     language,
+    showToast,
   } = useAuraStore(
     useShallow((s) => ({
       nebulaStageOpen: s.nebulaStageOpen,
@@ -180,31 +275,28 @@ export const NebulaStage = React.memo(function NebulaStage() {
       themePreset: s.themePreset,
       setThemePreset: s.setThemePreset,
       setReduceMotion: s.setReduceMotion,
-      setLyricsOffsetSec: s.setLyricsOffsetSec,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
       activePlaylistContextId: s.activePlaylistContextId,
       language: s.language,
+      showToast: s.showToast,
     }))
   );
 
-  const t = useCallback(
-    (vi: string, en: string) => tx(language, vi, en),
-    [language]
-  );
+  const t = useCallback((vi: string, en: string) => tx(language, vi, en), [language]);
 
   const [clockDate, setClockDate] = useState(() => new Date());
   const [loadedLyrics, setLyrics] = useState<LyricsPayload | null>(null);
   const [activeLineIdx, setActiveLineIdx] = useState(-1);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1280
-  );
+  const [panelTab, setPanelTab] = useState<'lyrics' | 'queue'>('lyrics');
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [orbQuip, setOrbQuip] = useState<string | null>(null);
   const [orbKey, setOrbKey] = useState(0);
+  const [liteMode, setLiteMode] = useState(false);
+  const [offsetSec, setOffsetSecLocal] = useState(0);
 
-  const stageRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLDivElement>(null);
+  const heroPulseRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const dockBarRef = useRef<HTMLDivElement>(null);
   const dockFillRef = useRef<HTMLDivElement>(null);
@@ -233,6 +325,9 @@ export const NebulaStage = React.memo(function NebulaStage() {
   const presetList = useMemo(() => Object.values(AURA_THEME_PRESETS), []);
   const normalizedTheme = normalizeAuraThemePreset(themePreset);
   const currentPresetMeta = AURA_THEME_PRESETS[normalizedTheme];
+
+  const backdropDataUrl = usePreblurredBackdrop(currentTrack?.coverUrl, nebulaBackdropOn && nebulaStageOpen);
+  const effectsActive = nebulaEffectsOn && !reduceMotion && !liteMode;
 
   // Close on Escape
   useEffect(() => {
@@ -276,6 +371,11 @@ export const NebulaStage = React.memo(function NebulaStage() {
     []
   );
 
+  // Reset adaptive performance flag whenever the user explicitly changes quality
+  useEffect(() => {
+    setLiteMode(false);
+  }, [nebulaQuality]);
+
   // Load synced lyrics for the active track
   useEffect(() => {
     if (!nebulaStageOpen || !currentTrack) return;
@@ -285,11 +385,11 @@ export const NebulaStage = React.memo(function NebulaStage() {
     setLyrics(null);
     const rawOffset = profileStorage.getItem(`auramix.lyricsOffset.${lyricsId}`);
     const parsedOffset = rawOffset !== null ? Number(rawOffset) : 0;
-    useAuraStore.setState({
-      lyricsOffsetSec: Number.isFinite(parsedOffset)
-        ? Math.max(-5, Math.min(5, Math.round(parsedOffset * 4) / 4))
-        : 0,
-    });
+    const clamped = Number.isFinite(parsedOffset)
+      ? Math.max(-5, Math.min(5, Math.round(parsedOffset * 4) / 4))
+      : 0;
+    setOffsetSecLocal(clamped);
+    useAuraStore.setState({ lyricsOffsetSec: clamped });
     const loadLyrics = async () => {
       try {
         const query = new URLSearchParams({
@@ -324,13 +424,16 @@ export const NebulaStage = React.memo(function NebulaStage() {
     return () => controller.abort();
   }, [nebulaStageOpen, lyricsId, currentTrack?.title, currentTrack?.duration]);
 
-  // Live rAF loop: karaoke word fill, dock progress/time, lyric sync, audio-reactive CSS vars
+  // Throttled (~30fps) progress / lyric sync loop. Writes straight to DOM refs and only touches
+  // React state when the active lyric line changes — no per-frame root restyles.
   useEffect(() => {
     if (!nebulaStageOpen || !currentTrack) return;
     const playbackTrackId = currentTrack.id;
     const trackDuration = currentTrack.duration;
     const lines = timedLines;
+    const reactive = effectsActive && nebulaQuality !== 'low';
     let frame = 0;
+    let lastTick = 0;
     let lastLyricTime: number | undefined;
     let lastLine = -2;
     let lastRatio = -1;
@@ -338,16 +441,32 @@ export const NebulaStage = React.memo(function NebulaStage() {
     let lastDuration = -1;
     let lastWordKey = '';
     let lastWordProgress: number[] = [];
+    let lastPulse = -1;
     let bass = 0;
-    let energy = 0;
+    let slowTicks = 0;
+    let downgraded = false;
 
     const schedule = () => {
-      if (!frame && !document.hidden) frame = requestAnimationFrame(update);
+      if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
     };
 
-    function update() {
+    function tick(now: number) {
       frame = 0;
       if (document.hidden) return;
+      const elapsed = now - lastTick;
+      if (elapsed < 30) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      lastTick = now;
+
+      if (elapsed > 46) slowTicks += 1;
+      else if (slowTicks > 0) slowTicks -= 1;
+      if (slowTicks > 36 && !downgraded) {
+        downgraded = true;
+        setLiteMode(true);
+      }
+
       const state = useAuraStore.getState();
       const engine = getGlobalAudioEngine();
       const liveTime = engine?.getActiveCurrentTime() ?? state.currentTime;
@@ -405,26 +524,23 @@ export const NebulaStage = React.memo(function NebulaStage() {
         }
       }
 
-      const stage = stageRef.current;
-      if (stage) {
-        if (engine && state.isPlaying) {
-          const freq = engine.getFrequencyData();
-          let low = 0;
-          let mid = 0;
-          const lowN = Math.min(6, freq.length);
-          for (let i = 0; i < lowN; i++) low += freq[i] ?? 0;
-          low = lowN ? low / lowN / 255 : 0;
-          const midEnd = Math.min(28, freq.length);
-          for (let i = lowN; i < midEnd; i++) mid += freq[i] ?? 0;
-          mid = midEnd > lowN ? mid / (midEnd - lowN) / 255 : 0;
-          bass += (low - bass) * (low > bass ? 0.45 : 0.08);
-          energy += (low * 0.65 + mid * 0.6 - energy) * 0.12;
-        } else {
-          bass *= 0.92;
-          energy *= 0.92;
+      if (reactive && state.isPlaying && engine) {
+        const freq = engine.getFrequencyData();
+        let low = 0;
+        const lowN = Math.min(6, freq.length);
+        for (let i = 0; i < lowN; i++) low += freq[i] ?? 0;
+        low = lowN ? low / lowN / 255 : 0;
+        bass += (low - bass) * (low > bass ? 0.4 : 0.08);
+        const pulse = Math.round(bass * 100) / 100;
+        if (pulse !== lastPulse) {
+          lastPulse = pulse;
+          if (heroPulseRef.current) {
+            heroPulseRef.current.style.transform = `scale(${(1 + bass * 0.018).toFixed(3)})`;
+          }
         }
-        stage.style.setProperty('--nebula-bass', bass.toFixed(3));
-        stage.style.setProperty('--nebula-energy', Math.max(0, Math.min(1, energy)).toFixed(3));
+      } else if (lastPulse !== 0) {
+        lastPulse = 0;
+        if (heroPulseRef.current) heroPulseRef.current.style.transform = '';
       }
 
       if (state.isPlaying) schedule();
@@ -437,6 +553,7 @@ export const NebulaStage = React.memo(function NebulaStage() {
         state.duration !== prev.duration ||
         state.lyricsOffsetSec !== prev.lyricsOffsetSec
       ) {
+        if (state.isPlaying !== prev.isPlaying) lastTick = 0;
         schedule();
       }
     });
@@ -447,18 +564,24 @@ export const NebulaStage = React.memo(function NebulaStage() {
       unsubscribe();
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [nebulaStageOpen, activeLyrics, currentTrack?.id, currentTrack?.duration, timedLines]);
+  }, [
+    nebulaStageOpen,
+    activeLyrics,
+    currentTrack?.id,
+    currentTrack?.duration,
+    timedLines,
+    effectsActive,
+    nebulaQuality,
+  ]);
 
   if (!nebulaStageOpen || !currentTrack) return null;
 
   const effectiveDuration = Math.max(1, duration || currentTrack.duration || 1);
   const activeLine = activeLineIdx >= 0 ? timedLines[activeLineIdx] : undefined;
   const prevLine = activeLineIdx > 0 ? timedLines[activeLineIdx - 1] : undefined;
-  const nextLine =
-    activeLineIdx >= 0 ? timedLines[activeLineIdx + 1] : timedLines[0];
+  const nextLine = activeLineIdx >= 0 ? timedLines[activeLineIdx + 1] : timedLines[0];
   const nextNext = activeLineIdx >= 0 ? timedLines[activeLineIdx + 2] : timedLines[1];
   const upNext = queue.slice(0, 2);
-  const offsetSec = useAuraStore.getState().lyricsOffsetSec;
   const isInstrumental =
     Boolean(activeLyrics) &&
     (activeLyrics!.syncType === 'instrumental' ||
@@ -480,17 +603,19 @@ export const NebulaStage = React.memo(function NebulaStage() {
   } as React.CSSProperties;
 
   const onHeroMove = (e: React.MouseEvent) => {
-    if (reduceMotion) return;
+    if (reduceMotion || liteMode) return;
     const rect = heroRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const px = (e.clientX - rect.left) / rect.width - 0.5;
     const py = (e.clientY - rect.top) / rect.height - 0.5;
     setTilt({
-      x: Math.max(-10, Math.min(10, -py * 18)),
-      y: Math.max(-10, Math.min(10, px * 18)),
+      x: Math.max(-10, Math.min(10, -py * 16)),
+      y: Math.max(-10, Math.min(10, px * 16)),
     });
   };
-  const resetTilt = () => setTilt({ x: 0, y: 0 });
+  const resetTilt = () => {
+    if (tilt.x !== 0 || tilt.y !== 0) setTilt({ x: 0, y: 0 });
+  };
 
   const toggleLayout = () =>
     setNebulaLayout(nebulaLayout === 'ambient' ? 'lyric_focus' : 'ambient');
@@ -510,6 +635,161 @@ export const NebulaStage = React.memo(function NebulaStage() {
     quipTimerRef.current = setTimeout(() => setOrbQuip(null), 3800);
   };
 
+  const changeLyricOffset = (next: number) => {
+    const clamped = Math.max(-5, Math.min(5, Math.round(next * 4) / 4));
+    setOffsetSecLocal(clamped);
+    useAuraStore.setState({ lyricsOffsetSec: clamped });
+    try {
+      profileStorage.setItem(`auramix.lyricsOffset.${lyricsId}`, String(clamped));
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  const shareLabel =
+    activeLine?.text?.trim() ||
+    nextLine?.text?.trim() ||
+    plainLines[0]?.text?.trim() ||
+    currentTrack.title;
+
+  const shareTranslation = activeLine?.translation?.trim() || '';
+
+  const handleShareLyric = async () => {
+    try {
+      const size = 1080;
+      const coverImg = currentTrack.coverUrl ? await loadCanvasImage(currentTrack.coverUrl) : null;
+      const build = (withArt: boolean): HTMLCanvasElement => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas unavailable');
+        ctx.fillStyle = '#080711';
+        ctx.fillRect(0, 0, size, size);
+        if (withArt && coverImg) {
+          const small = document.createElement('canvas');
+          small.width = 24;
+          small.height = 24;
+          const sctx = small.getContext('2d');
+          if (sctx) {
+            const side = Math.min(coverImg.naturalWidth, coverImg.naturalHeight) || 1;
+            sctx.drawImage(
+              coverImg,
+              (coverImg.naturalWidth - side) / 2,
+              (coverImg.naturalHeight - side) / 2,
+              side,
+              side,
+              0,
+              0,
+              24,
+              24
+            );
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(small, 0, 0, size, size);
+          }
+          ctx.fillStyle = 'rgba(7, 6, 16, 0.6)';
+          ctx.fillRect(0, 0, size, size);
+        }
+        const glow = ctx.createRadialGradient(size * 0.2, size * 0.15, 0, size * 0.2, size * 0.15, size * 0.75);
+        glow.addColorStop(0, 'rgba(139, 92, 246, 0.45)');
+        glow.addColorStop(1, 'rgba(139, 92, 246, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, size, size);
+        const glow2 = ctx.createRadialGradient(size * 0.85, size * 0.9, 0, size * 0.85, size * 0.9, size * 0.7);
+        glow2.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
+        glow2.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = glow2;
+        ctx.fillRect(0, 0, size, size);
+
+        // Lyric
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 68px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        const lines = wrapCanvasText(ctx, `“${shareLabel}”`, size - 200, 4);
+        const lineHeight = 86;
+        const blockHeight = lines.length * lineHeight + (shareTranslation ? 70 : 0);
+        let y = size * 0.46 - blockHeight / 2;
+        for (const line of lines) {
+          ctx.fillText(line, size / 2, y);
+          y += lineHeight;
+        }
+        if (shareTranslation) {
+          ctx.font = '500 32px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = 'rgba(255,255,255,0.66)';
+          ctx.fillText(shareTranslation.slice(0, 90), size / 2, y + 12);
+        }
+
+        // Footer: art + meta
+        const footerY = size - 150;
+        let textX = 96;
+        if (coverImg) {
+          ctx.save();
+          ctx.beginPath();
+          const thumb = 108;
+          const r = 24;
+          const x0 = 96;
+          const y0 = footerY - thumb / 2;
+          ctx.moveTo(x0 + r, y0);
+          ctx.arcTo(x0 + thumb, y0, x0 + thumb, y0 + thumb, r);
+          ctx.arcTo(x0 + thumb, y0 + thumb, x0, y0 + thumb, r);
+          ctx.arcTo(x0, y0 + thumb, x0, y0, r);
+          ctx.arcTo(x0, y0, x0 + thumb, y0, r);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(coverImg, x0, y0, thumb, thumb);
+          ctx.restore();
+          textX = 236;
+        }
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 38px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(currentTrack.title.slice(0, 34), textX, footerY - 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.font = '500 28px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(currentTrack.artist.slice(0, 44), textX, footerY + 30);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.font = '700 22px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText('AURA NEBULA', size - 96, footerY + 30);
+        return canvas;
+      };
+
+      let canvas: HTMLCanvasElement;
+      try {
+        canvas = build(true);
+        canvas.toDataURL('image/png');
+      } catch {
+        canvas = build(false);
+      }
+      const dataUrl = canvas.toDataURL('image/png');
+      const safeName = `${currentTrack.artist} - ${currentTrack.title}`
+        .replace(/[\\/:*?"<>|]+/g, '')
+        .trim()
+        .slice(0, 60) || 'AuraMix-Lyric';
+      const filename = `${safeName} (Lyric Card).png`;
+      if (hasNativeBridge()) {
+        window.webkit?.messageHandlers?.auramix?.postMessage({
+          type: 'saveFile',
+          filename,
+          base64: dataUrl.split(',')[1] ?? '',
+        });
+        showToast(t('Đã lưu ảnh lời bài hát vào Tệp → Downloads', 'Lyric card saved to Files → Downloads'));
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast(t('Đã tạo ảnh lời bài hát!', 'Lyric card created!'));
+    } catch {
+      showToast(t('Chưa thể tạo ảnh lời bài hát lúc này', 'Could not create the lyric card right now'));
+    }
+  };
+
   const renderWords = (line: LyricLine, lineKey: string) => (
     <>
       {line.words!.map((word, wi) => (
@@ -527,77 +807,27 @@ export const NebulaStage = React.memo(function NebulaStage() {
       ))}
     </>
   );
-
-  const renderHero = (extraClass: string) => (
-    <div
-      ref={heroRef}
-      className={`nebula-hero ${extraClass}`}
-      onMouseMove={onHeroMove}
-      onMouseLeave={resetTilt}
-    >
-      <div className="nebula-cover-glow" aria-hidden />
-      <div className="nebula-hero-float relative w-full aspect-square">
-        <div className="nebula-tilt w-full h-full" style={tiltStyle}>
-          {upNext
-            .map((queuedTrack, qi) => ({ queuedTrack, qi }))
-            .reverse()
-            .map(({ queuedTrack, qi }) =>
-              queuedTrack.coverUrl ? (
-                <div
-                  key={queuedTrack.id}
-                  className="nebula-stack-card"
-                  style={{
-                    transform: qi === 0
-                      ? 'rotate(4.5deg) translate(16px, -12px) scale(0.93)'
-                      : 'rotate(-5deg) translate(-16px, 12px) scale(0.96)',
-                    opacity: qi === 0 ? 0.55 : 0.75,
-                  }}
-                >
-                  <img src={queuedTrack.coverUrl} alt="" draggable={false} />
-                </div>
-              ) : null
-            )}
-          <div
-            className={`nebula-vinyl hidden sm:block ${!isPlaying ? 'nebula-paused' : ''}`}
-            aria-hidden
-          />
-          <div className="nebula-holo-frame relative z-10">
-            <div className="nebula-cover-inner">
-              {currentTrack.coverUrl ? (
-                <img src={currentTrack.coverUrl} alt={currentTrack.title} draggable={false} />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[var(--aura-accent)]/40 via-black to-[var(--aura-accent-2)]/40">
-                  <Music2 className="w-12 h-12 text-white/70" />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  activeWordRefs.current.length = activeLine?.words?.length ?? 0;
 
   const renderInstrumental = () => (
-    <div className="flex flex-col items-start gap-3">
+    <div className="nebula-instrumental">
       <div className="nebula-eq" aria-hidden>
         {Array.from({ length: 7 }).map((_, i) => (
-          <span key={i} style={{ height: `${25 + ((i * 37) % 60)}%` }} />
+          <span key={i} style={{ animationDelay: `${i * 0.13}s` }} />
         ))}
       </div>
-      <p className="text-white/70 text-sm sm:text-base font-semibold tracking-wide">
-        {t('Nhạc không lời — Thả hồn vào giai điệu', 'Instrumental — Drift with the melody')}
-      </p>
-      <p className="nebula-text-flow text-2xl sm:text-4xl font-extrabold">
-        {currentTrack.title}
-      </p>
-      <p className="text-white/60 text-sm sm:text-base">{currentTrack.artist}</p>
+      <div className="nebula-instrumental-title">{currentTrack.title}</div>
+      <div className="nebula-instrumental-sub">
+        {t('Giai điệu không lời — cứ thả mình theo âm nhạc nhé', 'Instrumental — just lose yourself in the music')}
+      </div>
+      {renderSpectrum('mt-6')}
     </div>
   );
 
   const renderPlain = () => (
-    <div className="max-h-[50vh] overflow-y-auto no-scrollbar space-y-2 pr-2">
-      {plainLines.map((line, idx) => (
-        <p key={idx} className="text-base sm:text-xl font-semibold text-white/75 leading-relaxed">
+    <div className="nebula-plain-scroll">
+      {plainLines.map((line, i) => (
+        <p key={i} className="nebula-plain-line">
           {line.text}
         </p>
       ))}
@@ -605,9 +835,9 @@ export const NebulaStage = React.memo(function NebulaStage() {
   );
 
   const renderLoading = () => (
-    <div className="flex items-center gap-2 text-white/60 text-sm">
-      <Loader2 className="w-4 h-4 animate-spin" />
-      <span>{t('Đang tải lời bài hát...', 'Loading lyrics...')}</span>
+    <div className="nebula-lyrics-loading">
+      <Loader2 className="w-7 h-7 animate-spin text-white/60" />
+      <span>{t('Đang tải lời bài hát…', 'Loading lyrics…')}</span>
     </div>
   );
 
@@ -616,59 +846,28 @@ export const NebulaStage = React.memo(function NebulaStage() {
     if (isInstrumental) return renderInstrumental();
     if (plainLines.length > 0) return renderPlain();
     return (
-      <div className="flex flex-col items-start gap-4 sm:gap-5 min-w-0 w-full">
-        <button
-          type="button"
-          onClick={toggleLayout}
-          title={t('Chạm để chuyển sang Lyric Focus', 'Tap to switch to Lyric Focus')}
-          className="block w-full text-left cursor-pointer group"
-        >
-          {activeLine ? (
-            <>
-              <span
-                key={`ambient-${activeLineIdx}`}
-                className={`nebula-lyric-spotlight nebula-line-active block ${
-                  activeLine.words?.length ? 'text-white' : 'nebula-text-flow'
-                }`}
-              >
-                {activeLine.words?.length
-                  ? renderWords(activeLine, `ambient-${activeLineIdx}`)
-                  : activeLine.text}
-              </span>
-              {activeLine.translation && (
-                <span className="mt-2 block text-sm sm:text-base font-medium text-white/60">
-                  {activeLine.translation}
-                </span>
-              )}
-            </>
-          ) : (
-            <span className="nebula-lyric-spotlight nebula-text-flow block">
-              {currentTrack.title}
-            </span>
-          )}
-        </button>
-
-        {nextLine ? (
+      <div className="nebula-lyric-stack">
+        {activeLine ? (
+          <p key={`active-${activeLineIdx}`} className="nebula-lyric-spotlight nebula-line-active">
+            {activeLine.words?.length ? renderWords(activeLine, String(activeLineIdx)) : activeLine.text}
+          </p>
+        ) : (
+          <p className="nebula-lyric-spotlight nebula-line-waiting">{t('Chuẩn bị hát…', 'Get ready…')}</p>
+        )}
+        {activeLine?.translation && (
+          <p className="nebula-lyric-translation">{activeLine.translation}</p>
+        )}
+        {nextLine && nextLine !== activeLine && (
           <button
             type="button"
+            className="nebula-next-pill"
             onClick={() => seekTo(Math.max(0, nextLine.startTime - offsetSec))}
-            className="nebula-next-pill nebula-glass inline-flex items-center gap-2.5 rounded-2xl px-3.5 py-2 text-sm sm:text-base text-white/75 max-w-full cursor-pointer"
           >
-            <SkipForward className="w-3.5 h-3.5 text-[var(--aura-accent)] shrink-0" />
-            <span className="truncate">{nextLine.text}</span>
+            <span className="nebula-next-label">{t('Tiếp theo', 'Up next')}</span>
+            <span className="nebula-next-text">{nextLine.text}</span>
           </button>
-        ) : (
-          <div className="nebula-glass rounded-2xl px-3.5 py-2 text-xs sm:text-sm text-white/65 inline-flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-            <span>{t('Chạm vào lời bài hát để mở Lyric Focus', 'Tap the lyric to open Lyric Focus')}</span>
-          </div>
         )}
-
-        <div className="flex items-center gap-2 text-white/60 text-xs sm:text-sm min-w-0">
-          <span className="font-bold text-white/90 truncate">{currentTrack.title}</span>
-          <span className="opacity-50">•</span>
-          <span className="truncate">{currentTrack.artist}</span>
-        </div>
+        {renderSpectrum('mt-5')}
       </div>
     );
   };
@@ -678,136 +877,151 @@ export const NebulaStage = React.memo(function NebulaStage() {
     if (isInstrumental) return renderInstrumental();
     if (plainLines.length > 0) return renderPlain();
     return (
-      <div className="flex flex-col justify-center gap-3 sm:gap-4 min-w-0 w-full">
-        {prevLine && (
-          <button
-            type="button"
-            onClick={() => seekTo(Math.max(0, prevLine.startTime - offsetSec))}
-            className="block text-left cursor-pointer"
-          >
-            <span className="nebula-line-far text-base sm:text-xl font-semibold line-clamp-1">
-              {prevLine.text}
-            </span>
-          </button>
-        )}
+      <div className="nebula-focus-stack">
+        {prevLine && <p className="nebula-line-far nebula-focus-prev">{prevLine.text}</p>}
         {activeLine ? (
-          <button
-            type="button"
-            key={`focus-${activeLineIdx}`}
-            onClick={() => seekTo(Math.max(0, activeLine.startTime - offsetSec))}
-            className="block text-left cursor-pointer"
-          >
-            <span
-              className={`nebula-lyric-focus-active nebula-line-active block ${
-                activeLine.words?.length ? 'text-white' : 'nebula-text-flow'
-              }`}
-            >
-              {activeLine.words?.length
-                ? renderWords(activeLine, `focus-${activeLineIdx}`)
-                : activeLine.text}
-            </span>
-            {activeLine.translation && (
-              <span className="mt-2 block text-sm sm:text-lg font-medium text-white/55">
-                {activeLine.translation}
-              </span>
-            )}
-          </button>
+          <p key={`focus-${activeLineIdx}`} className="nebula-lyric-focus-active nebula-line-active">
+            {activeLine.words?.length ? renderWords(activeLine, String(activeLineIdx)) : activeLine.text}
+          </p>
         ) : (
-          <span className="nebula-lyric-focus-active nebula-text-flow block">
-            {nextLine?.text ?? currentTrack.title}
-          </span>
+          <p className="nebula-lyric-focus-active nebula-line-waiting">{t('Chuẩn bị hát…', 'Get ready…')}</p>
         )}
-        {nextLine && activeLine && (
-          <button
-            type="button"
-            onClick={() => seekTo(Math.max(0, nextLine.startTime - offsetSec))}
-            className="block text-left cursor-pointer"
-          >
-            <span className="nebula-line-dim text-lg sm:text-2xl font-bold line-clamp-2">
-              {nextLine.text}
-            </span>
-          </button>
+        {activeLine?.translation && (
+          <p className="nebula-lyric-translation">{activeLine.translation}</p>
         )}
-        {nextNext && activeLine && (
-          <span className="nebula-line-far text-base sm:text-lg font-semibold line-clamp-1 hidden sm:block">
-            {nextNext.text}
-          </span>
+        {nextLine && nextLine !== activeLine && (
+          <p className="nebula-line-dim nebula-focus-next">{nextLine.text}</p>
         )}
+        {nextNext && (
+          <p className="nebula-line-far nebula-focus-next">{nextNext.text}</p>
+        )}
+        {renderSpectrum('mt-5')}
       </div>
     );
   };
-
-  const layoutLabel =
-    nebulaLayout === 'ambient'
-      ? t('Ambient', 'Ambient')
-      : t('Lyric Focus', 'Lyric Focus');
 
   const renderSpectrum = (extraClass = '') => {
-    if (!visualizerEnabled || reduceMotion || !nebulaEffectsOn) return null;
+    if (!visualizerEnabled || reduceMotion || !effectsActive) return null;
     return (
-      <div className={`nebula-spectrum ${extraClass}`} aria-hidden="true">
-        <SpectrumVisualizer active={isPlaying} bars={22} width={220} height={40} />
-      </div>
+      <SpectrumVisualizer
+        active={isPlaying}
+        bars={22}
+        width={220}
+        height={40}
+        className={`nebula-spectrum ${extraClass}`}
+      />
     );
   };
+
+  const renderQueue = () => (
+    <div className="nebula-queue-list">
+      {queue.length === 0 ? (
+        <p className="nebula-queue-empty">{t('Hàng chờ đang trống', 'Your queue is empty')}</p>
+      ) : (
+        queue.slice(0, 40).map((queuedTrack, idx) => (
+          <button
+            key={`${queuedTrack.id}-${idx}`}
+            type="button"
+            className="nebula-queue-row"
+            onClick={() => playTrack(queuedTrack, queue.slice(idx + 1), activePlaylistContextId)}
+          >
+            <span className="nebula-queue-art">
+              {queuedTrack.coverUrl ? (
+                <img src={queuedTrack.coverUrl} alt="" loading="lazy" draggable={false} />
+              ) : (
+                <Music2 className="w-4 h-4 text-white/40" />
+              )}
+            </span>
+            <span className="nebula-queue-meta">
+              <span className="nebula-queue-title">{queuedTrack.title}</span>
+              <span className="nebula-queue-artist">{queuedTrack.artist}</span>
+            </span>
+            {queuedTrack.duration > 0 && (
+              <span className="nebula-queue-dur">{formatDuration(queuedTrack.duration)}</span>
+            )}
+          </button>
+        ))
+      )}
+    </div>
+  );
+
+  const rootClass = `nebula-root nebula-enter${liteMode ? ' nebula-lite' : ''}${
+    effectsActive ? '' : ' nebula-calm'
+  } fixed inset-0 z-[60] overflow-hidden select-none`;
 
   return (
     <div
-      ref={stageRef}
-      className="nebula-root nebula-enter fixed inset-0 z-[60] overflow-hidden select-none"
+      className={rootClass}
       data-testid="nebula-stage"
       data-layout={nebulaLayout}
+      data-quality={nebulaQuality}
     >
-      {/* ---------- Living backdrop ---------- */}
-      {nebulaBackdropOn && currentTrack.coverUrl && (
-        <img
-          src={currentTrack.coverUrl}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="nebula-art-layer pointer-events-none"
+      {/* Pre-blurred static cover backdrop (cheap: a single background-image, no runtime blur filter) */}
+      {nebulaBackdropOn && backdropDataUrl && (
+        <div
+          className="nebula-backdrop"
+          aria-hidden
+          style={{ backgroundImage: `url("${backdropDataUrl}")` }}
         />
       )}
-      <div className="nebula-aurora" aria-hidden="true">
-        <span className="nebula-blob nebula-blob-1" />
-        <span className="nebula-blob nebula-blob-2" />
-        <span className="nebula-blob nebula-blob-3" />
-      </div>
-      <div className="nebula-conic" aria-hidden="true" />
+      {nebulaBackdropOn && !backdropDataUrl && currentTrack.coverUrl && (
+        <div
+          className="nebula-backdrop nebula-backdrop-fallback"
+          aria-hidden
+          style={{ backgroundImage: `url("${currentTrack.coverUrl}")` }}
+        />
+      )}
+      <div className="nebula-tint" aria-hidden />
+      {effectsActive && (
+        <>
+          <div className="nebula-orb-a" aria-hidden />
+          <div className="nebula-orb-b" aria-hidden />
+        </>
+      )}
       <NebulaParticles
         active={nebulaStageOpen}
-        enabled={nebulaEffectsOn}
+        enabled={effectsActive}
         reduceMotion={reduceMotion}
-        quality={nebulaQuality}
+        quality={liteMode ? 'low' : nebulaQuality}
+        themeKey={themePreset}
         className="z-[1]"
       />
-      <div className="nebula-grain" aria-hidden="true" />
-      <div className="nebula-vignette" aria-hidden="true" />
+      <div className="nebula-vignette" aria-hidden />
 
-      {/* ---------- Floating pill top bar ---------- */}
-      <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between gap-2 sm:gap-3 p-3 sm:p-4 pointer-events-none">
-        <div className="nebula-glass pointer-events-auto rounded-full flex items-center gap-0.5 sm:gap-1 pl-2.5 pr-1.5 h-11 sm:h-12 shrink-0">
-          <span className="flex items-center gap-2 pr-2">
-            <Waves className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--aura-accent)]" />
-            <span className="nebula-logo-text hidden sm:inline font-display font-black text-xs sm:text-sm tracking-wider whitespace-nowrap">
-              AURA NEBULA
-            </span>
+      {/* Top bar */}
+      <header className="nebula-topbar">
+        <div className="nebula-topbar-group">
+          <button
+            type="button"
+            data-testid="nebula-close-btn"
+            onClick={() => setNebulaStageOpen(false)}
+            className="nebula-round-btn"
+            aria-label={t('Đóng Nebula', 'Close Nebula')}
+            title={t('Đóng (Esc)', 'Close (Esc)')}
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          {nebulaShowClock && (
+            <div className="nebula-topbar-clock">
+              <span className="nebula-clock-hhmm">{clockHHMM}</span>
+              <span className="nebula-clock-date">{dateString}</span>
+            </div>
+          )}
+        </div>
+        <div className="nebula-topbar-group">
+          <span className="nebula-brand">
+            <Waves className="w-3.5 h-3.5" />
+            AURA NEBULA
           </span>
           <button
             type="button"
-            onClick={playPrev}
-            title={t('Bài trước', 'Previous track')}
-            className={iconBtnClass}
+            data-testid="nebula-layout-toggle-btn"
+            onClick={toggleLayout}
+            className="nebula-pill-btn"
+            title={t('Đổi bố cục lời bài hát', 'Switch lyric layout')}
           >
-            <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={playNext}
-            title={t('Bài tiếp theo', 'Next track')}
-            className={iconBtnClass}
-          >
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+            {nebulaLayout === 'ambient' ? <Waves className="w-3.5 h-3.5" /> : <Type className="w-3.5 h-3.5" />}
+            <span>{nebulaLayout === 'ambient' ? t('Ambient', 'Ambient') : t('Lyric Focus', 'Lyric Focus')}</span>
           </button>
           <button
             type="button"
@@ -816,493 +1030,470 @@ export const NebulaStage = React.memo(function NebulaStage() {
               setNebulaStageOpen(false);
               setCommandPaletteOpen(true);
             }}
-            title={t('Tìm kiếm', 'Search')}
-            className={iconBtnClass}
+            className="nebula-round-btn"
+            aria-label={t('Tìm kiếm', 'Search')}
+            title={t('Tìm kiếm (Ctrl+K)', 'Search (Ctrl+K)')}
           >
-            <Search className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+            <Search className="w-[18px] h-[18px]" />
+          </button>
+          <button
+            type="button"
+            data-testid="nebula-settings-btn"
+            onClick={() => setSettingsOpen((v) => !v)}
+            className={`nebula-round-btn ${settingsOpen ? 'is-active' : ''}`}
+            aria-label={t('Tùy chỉnh Nebula', 'Nebula settings')}
+            title={t('Tùy chỉnh Nebula', 'Nebula settings')}
+          >
+            <Palette className="w-[18px] h-[18px]" />
           </button>
         </div>
+      </header>
 
-        <div className="nebula-glass pointer-events-auto rounded-full flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 h-11 sm:h-12 shrink-0">
-          <button
-            type="button"
-            onClick={() => void toggleFavorite(currentTrack)}
-            title={isLiked ? t('Bỏ yêu thích', 'Remove from favorites') : t('Yêu thích', 'Add to favorites')}
-            className={`${iconBtnClass} ${isLiked ? 'text-rose-400 hover:text-rose-300' : ''}`}
-          >
-            <Heart className={`w-4 h-4 sm:w-[18px] sm:h-[18px] ${isLiked ? 'fill-current' : ''}`} />
-          </button>
-
-          <button
-            type="button"
-            data-testid="nebula-layout-toggle-btn"
-            onClick={toggleLayout}
-            title={t('Đổi bố cục Ambient / Lyric Focus', 'Switch Ambient / Lyric Focus layout')}
-            className="h-8 sm:h-9 px-2.5 rounded-full flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-white/85 hover:text-white hover:bg-white/10 transition cursor-pointer"
-          >
-            {nebulaLayout === 'ambient' ? (
-              <Waves className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-            ) : (
-              <Type className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-            )}
-            <span className="hidden md:inline whitespace-nowrap">{layoutLabel}</span>
-          </button>
-
-          <div ref={settingsRef} className="relative">
-            <button
-              type="button"
-              data-testid="nebula-settings-btn"
-              onClick={() => setSettingsOpen((v) => !v)}
-              title={t('Màu sắc & hiệu ứng', 'Colors & effects')}
-              className={`${iconBtnClass} ${settingsOpen ? 'bg-white/15 text-white' : ''}`}
-            >
-              <Palette className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-            </button>
-
-            {settingsOpen && (
-              <div className="nebula-settings nebula-glass-deep absolute right-0 top-12 sm:top-14 w-[268px] rounded-3xl p-3 z-50 space-y-2.5 shadow-2xl">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
-                    {t('Màu chủ đề', 'Color theme')}
-                  </span>
-                  <span className="text-[11px] font-bold text-white">
-                    {currentPresetMeta.name}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-5 gap-1.5">
-                  {presetList.map((p) => {
-                    const active = normalizedTheme === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        title={`${p.name} — ${p.tagline}`}
-                        onClick={() => setThemePreset(p.id)}
-                        className={`nebula-swatch-btn aspect-square rounded-xl border border-white/25 cursor-pointer ${
-                          active ? 'nebula-swatch-active' : ''
-                        }`}
-                        style={{ background: p.swatch }}
-                      />
-                    );
-                  })}
-                </div>
-                <p className="px-1 text-[10.5px] leading-snug text-white/55">
-                  {currentPresetMeta.tagline}
-                </p>
-
-                <div className="pt-1 border-t border-white/10 space-y-0.5">
-                  <NebulaToggle
-                    label={t('Đồng hồ lớn', 'Giant clock')}
-                    checked={nebulaShowClock}
-                    onChange={setNebulaShowClock}
-                  />
-                  <NebulaToggle
-                    label={t('Ảnh bìa nền mờ', 'Blurred album backdrop')}
-                    checked={nebulaBackdropOn}
-                    onChange={setNebulaBackdropOn}
-                  />
-                  <NebulaToggle
-                    label={t('Aura Sprite', 'Aura Sprite buddy')}
-                    checked={nebulaBuddiesOn}
-                    onChange={setNebulaBuddiesOn}
-                  />
-                  <NebulaToggle
-                    label={t('Hạt sao & hiệu ứng', 'Star particles & effects')}
-                    checked={nebulaEffectsOn}
-                    onChange={setNebulaEffectsOn}
-                  />
-                  <NebulaToggle
-                    label={t('Biểu tần âm thanh', 'Audio spectrum')}
-                    checked={visualizerEnabled}
-                    onChange={setVisualizerEnabled}
-                  />
-                  <NebulaToggle
-                    label={t('Giảm chuyển động', 'Reduce motion')}
-                    checked={reduceMotion}
-                    onChange={setReduceMotion}
-                  />
-
-                  <div className="pt-1 border-t border-white/10 space-y-0.5">
-                    <span className="px-1 text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
-                      {t('Chất lượng hiệu ứng', 'Effect quality')}
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 px-1">
-                    {QUALITY_LABELS.map((q) => {
-                      const active = nebulaQuality === q.id;
-                      return (
-                        <button
-                          key={q.id}
-                          type="button"
-                          onClick={() => setNebulaQuality(q.id)}
-                          title={t(q.vi, q.en)}
-                          className={`nebula-swatch-btn aspect-square rounded-xl border border-white/25 cursor-pointer text-[10px] font-medium ${
-                            active
-                              ? 'bg-white/20 text-white shadow-[0_0_12px_rgba(var(--nebula-c1),0.55)]'
-                              : 'text-white/60 hover:text-white'
-                          }`}
-                        >
-                          {q.id}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  </div>
-
-                  <div className="pt-1 border-t border-white/10 space-y-0.5">
-                    <span className="px-1 text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
-                      {t('Đồng bộ lời (giây)', 'Lyric sync (sec)')}
-                    </span>
-                    <div className="flex items-center gap-2 px-1">
-                      <button
-                        type="button"
-                        onClick={() => setLyricsOffsetSec(offsetSec - 0.25)}
-                        className="w-6 h-6 rounded-lg bg-white/10 text-white text-xs font-bold flex items-center justify-center hover:bg-white/20 transition cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
-                        disabled={offsetSec <= -5}
-                      >
-                        −
-                      </button>
-                      <span className="w-8 text-[10px] font-mono-dsp text-white text-center">
-                        {offsetSec.toFixed(2)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setLyricsOffsetSec(offsetSec + 0.25)}
-                        className="w-6 h-6 rounded-lg bg-white/10 text-white text-xs font-bold flex items-center justify-center hover:bg-white/20 transition cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
-                        disabled={offsetSec >= 5}
-                      >
-                        +
-                      </button>
-                    </div>
-                    <p className="px-1 text-[10px] leading-none text-white/45">
-                      {t('Chỉnh độ trễ lời bài hát so với nhạc', 'Shift lyric timing against the music')}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+      {/* Settings popover */}
+      {settingsOpen && (
+        <div ref={settingsRef} className="nebula-settings nebula-panel-solid">
+          <div className="nebula-settings-title">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t('Tùy chỉnh Nebula', 'Nebula Studio')}</span>
           </div>
-
-          <button
-            type="button"
-            data-testid="nebula-close-btn"
-            onClick={() => setNebulaStageOpen(false)}
-            title={t('Thoát Nebula (Esc)', 'Exit Nebula (Esc)')}
-            className={iconBtnClass}
-          >
-            <X className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* ---------- Stage content ---------- */}
-      <div className="relative z-10 h-full w-full flex flex-col pt-16 sm:pt-20 pb-24 sm:pb-24 px-4 sm:px-8 lg:px-12 overflow-hidden">
-        {nebulaLayout === 'ambient' ? (
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] gap-5 lg:gap-10 items-center">
-            {/* Left: giant clock + cover hero */}
-            <div className="flex flex-col items-center justify-center gap-4 sm:gap-6 min-w-0">
-              {nebulaShowClock && (
-                <div className="text-center lg:text-left">
-                  <p className="nebula-clock-date">{dateString}</p>
-                  <p className="nebula-clock-time">{clockHHMM}</p>
-                </div>
-              )}
-              {renderHero('hidden sm:block w-full max-w-[min(44vh,360px)] mx-auto')}
-            </div>
-
-            {/* Right: lyric spotlight */}
-            <div className="flex flex-col justify-center min-w-0 w-full">
-              {renderAmbientLyrics()}
-              {renderSpectrum('mt-8 sm:mt-10 self-center')}
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)] gap-5 lg:gap-12 items-center">
-            {/* Left: compact cover + track meta */}
-            <div className="hidden lg:flex flex-col items-center justify-center gap-5 min-w-0">
-              {renderHero('w-full max-w-[min(36vh,290px)] mx-auto')}
-              <div className="text-center min-w-0 max-w-full">
-                <p className="nebula-text-flow font-display font-extrabold text-lg sm:text-xl truncate">
-                  {currentTrack.title}
-                </p>
-                <p className="text-white/60 text-sm truncate">{currentTrack.artist}</p>
-              </div>
-            </div>
-
-            {/* Right: giant stacked karaoke lyrics */}
-            <div className="flex flex-col justify-center min-w-0 w-full">
-              <div className="lg:hidden mb-5 text-center min-w-0">
-                <p className="nebula-text-flow font-display font-extrabold text-lg truncate">
-                  {currentTrack.title}
-                </p>
-                <p className="text-white/60 text-xs truncate">{currentTrack.artist}</p>
-              </div>
-              {renderFocusLyrics()}
-              {renderSpectrum('mt-8 sm:mt-10 self-center')}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ---------- Queue panel (xl) ---------- */}
-      {queueOpen && (
-        <aside className="nebula-glass-deep hidden xl:flex flex-col absolute right-4 top-20 bottom-28 w-72 rounded-3xl p-3 z-20">
-          <div className="flex items-center justify-between px-1 pb-2">
-            <span className="text-[10px] font-mono-dsp uppercase tracking-wider text-white/60">
-              {t('Tiếp theo', 'Up next')} • {queue.length}
-            </span>
-            <ListMusic className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
-          </div>
-          <div className="flex-1 overflow-y-auto no-scrollbar space-y-1">
-            {queue.length === 0 ? (
-              <p className="text-xs text-white/50 px-2 py-3">
-                {t('Hàng chờ đang trống', 'Queue is empty')}
-              </p>
-            ) : (
-              queue.slice(0, 30).map((queuedTrack, idx) => (
+          <div className="nebula-settings-section">
+            <div className="nebula-settings-label">{t('Màu chủ đề', 'Theme color')}</div>
+            <div className="nebula-swatch-grid">
+              {presetList.map((preset) => (
                 <button
-                  key={`${queuedTrack.id}-${idx}`}
+                  key={preset.id}
                   type="button"
-                  onClick={() =>
-                    playTrack(
-                      queuedTrack,
-                      queue.slice(idx + 1),
-                      activePlaylistContextId
-                    )
-                  }
-                  className="w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-white/[0.08] text-left transition cursor-pointer"
+                  title={preset.name}
+                  onClick={() => setThemePreset(preset.id)}
+                  className={`nebula-swatch ${normalizedTheme === preset.id ? 'is-active' : ''}`}
+                  style={{ background: preset.swatch }}
+                />
+              ))}
+            </div>
+            <div className="nebula-settings-hint">{currentPresetMeta.name}</div>
+          </div>
+          <div className="nebula-settings-section">
+            <NebulaToggle
+              label={t('Đồng hồ lớn', 'Giant clock')}
+              checked={nebulaShowClock}
+              onChange={setNebulaShowClock}
+            />
+            <NebulaToggle
+              label={t('Nền ảnh bìa mờ', 'Blurred album backdrop')}
+              checked={nebulaBackdropOn}
+              onChange={setNebulaBackdropOn}
+            />
+            <NebulaToggle
+              label={t('Aura Sprite', 'Aura Sprite buddy')}
+              checked={nebulaBuddiesOn}
+              onChange={setNebulaBuddiesOn}
+            />
+            <NebulaToggle
+              label={t('Sao & hiệu ứng', 'Star particles & effects')}
+              checked={nebulaEffectsOn}
+              onChange={setNebulaEffectsOn}
+            />
+            <NebulaToggle
+              label={t('Phổ tần âm thanh', 'Audio spectrum')}
+              checked={visualizerEnabled}
+              onChange={setVisualizerEnabled}
+            />
+            <NebulaToggle
+              label={t('Giảm chuyển động', 'Reduce motion')}
+              checked={reduceMotion}
+              onChange={setReduceMotion}
+            />
+          </div>
+          <div className="nebula-settings-section">
+            <div className="nebula-settings-label">{t('Chất lượng hiệu ứng', 'Effects quality')}</div>
+            <div className="nebula-quality-grid">
+              {QUALITY_LABELS.map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => setNebulaQuality(q.id)}
+                  className={`nebula-quality-btn ${nebulaQuality === q.id ? 'is-active' : ''}`}
                 >
-                  {queuedTrack.coverUrl ? (
-                    <img
-                      src={queuedTrack.coverUrl}
-                      alt=""
-                      className="w-9 h-9 rounded-lg object-cover shrink-0 border border-white/15"
-                      draggable={false}
-                    />
-                  ) : (
-                    <span className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
-                      <Music2 className="w-4 h-4 text-white/60" />
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-bold text-white truncate">
-                      {queuedTrack.title}
-                    </span>
-                    <span className="block text-[10.5px] text-white/55 truncate">
-                      {queuedTrack.artist}
-                    </span>
-                  </span>
+                  {language === 'vi' ? q.vi : q.en}
                 </button>
-              ))
+              ))}
+            </div>
+            {liteMode && (
+              <div className="nebula-settings-hint">
+                {t('Đã tự giảm hiệu ứng để giữ mượt trên thiết bị này.', 'Auto-reduced effects to stay smooth on this device.')}
+              </div>
             )}
           </div>
-        </aside>
+          <div className="nebula-settings-section">
+            <div className="nebula-settings-label">{t('Đồng bộ lời bài hát', 'Lyric sync')}</div>
+            <div className="nebula-offset-row">
+              <button
+                type="button"
+                className="nebula-quality-btn"
+                onClick={() => changeLyricOffset(offsetSec - 0.25)}
+                aria-label={t('Chậm hơn 0.25 giây', 'Earlier 0.25s')}
+              >
+                −
+              </button>
+              <span className="nebula-offset-value">
+                {offsetSec > 0 ? `+${offsetSec.toFixed(2)}s` : `${offsetSec.toFixed(2)}s`}
+              </span>
+              <button
+                type="button"
+                className="nebula-quality-btn"
+                onClick={() => changeLyricOffset(offsetSec + 0.25)}
+                aria-label={t('Nhanh hơn 0.25 giây', 'Later 0.25s')}
+              >
+                +
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* ---------- Aura Sprite orb buddy ---------- */}
-      {nebulaBuddiesOn && (
-        <div
-          className={`absolute bottom-24 sm:bottom-28 z-30 flex flex-col items-end gap-2 right-4 sm:right-6 ${
-            queueOpen ? 'xl:right-[19.5rem]' : ''
-          }`}
-        >
-          {orbQuip && (
-            <div
-              key={`quip-${orbKey}`}
-              className="nebula-bubble nebula-glass rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed text-white/90 max-w-[230px] shadow-2xl"
-              role="status"
+      {/* Main stage */}
+      <main className={`nebula-main nebula-layout-${nebulaLayout}`}>
+        <section className="nebula-left">
+          <div
+            ref={heroRef}
+            className="nebula-hero"
+            onMouseMove={onHeroMove}
+            onMouseLeave={resetTilt}
+          >
+            <div ref={heroPulseRef} className="nebula-hero-pulse">
+              <div className="nebula-cover-glow" aria-hidden />
+              <div className="nebula-cover-wrap">
+                <div className="nebula-tilt" style={tiltStyle}>
+                  {upNext
+                    .map((queuedTrack, qi) => ({ queuedTrack, qi }))
+                    .reverse()
+                    .map(({ queuedTrack, qi }) =>
+                      queuedTrack.coverUrl ? (
+                        <div
+                          key={`${queuedTrack.id}-${qi}`}
+                          className="nebula-stack-card"
+                          style={{
+                            transform:
+                              qi === 0
+                                ? 'rotate(4deg) translate(16px, -10px) scale(0.93)'
+                                : 'rotate(-4.5deg) translate(-16px, 12px) scale(0.96)',
+                            opacity: qi === 0 ? 0.5 : 0.72,
+                          }}
+                        >
+                          <img src={queuedTrack.coverUrl} alt="" loading="lazy" draggable={false} />
+                        </div>
+                      ) : null
+                    )}
+                  <div className="nebula-cover-frame">
+                    {currentTrack.coverUrl ? (
+                      <img
+                        src={currentTrack.coverUrl}
+                        alt={currentTrack.title}
+                        className="nebula-cover-img"
+                        draggable={false}
+                      />
+                    ) : (
+                      <div className="nebula-cover-placeholder">
+                        <Music2 className="w-12 h-12 text-white/40" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="nebula-meta">
+            <div className="nebula-meta-text">
+              <h1 className="nebula-title">{currentTrack.title}</h1>
+              <p className="nebula-artist">{currentTrack.artist}</p>
+            </div>
+            <div className="nebula-meta-actions">
+              <button
+                type="button"
+                data-testid="nebula-like-btn"
+                onClick={() => toggleFavorite(currentTrack)}
+                className={`nebula-icon-btn ${isLiked ? 'is-liked' : ''}`}
+                aria-label={isLiked ? t('Bỏ yêu thích', 'Unlike') : t('Yêu thích', 'Like')}
+              >
+                <Heart className="w-[18px] h-[18px]" fill={isLiked ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                className="nebula-icon-btn"
+                aria-label={t('Tùy chọn', 'More options')}
+              >
+                <MoreVertical className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="nebula-right">
+          <div className="nebula-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelTab === 'queue'}
+              data-testid="nebula-tab-queue"
+              onClick={() => setPanelTab('queue')}
+              className={`nebula-tab ${panelTab === 'queue' ? 'is-active' : ''}`}
             >
+              <span>{t('HÀNG CHỜ', 'QUEUE')}</span>
+              {queue.length > 0 && <span className="nebula-tab-count">{queue.length}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelTab === 'lyrics'}
+              data-testid="nebula-tab-lyrics"
+              onClick={() => setPanelTab('lyrics')}
+              className={`nebula-tab ${panelTab === 'lyrics' ? 'is-active' : ''}`}
+            >
+              <span>{t('LỜI BÀI HÁT', 'LYRICS')}</span>
+            </button>
+          </div>
+          <div className="nebula-panel-body">
+            {panelTab === 'lyrics' ? (
+              <div className="nebula-lyrics-area">
+                <div className="nebula-lyrics-fade">
+                  {nebulaLayout === 'lyric_focus' ? renderFocusLyrics() : renderAmbientLyrics()}
+                </div>
+              </div>
+            ) : (
+              renderQueue()
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* Aura Sprite buddy */}
+      {nebulaBuddiesOn && (
+        <div className="nebula-orb-wrap">
+          {orbQuip && (
+            <div key={orbKey} className="nebula-bubble">
               {orbQuip}
             </div>
           )}
-          <div className="nebula-orb-wrap nebula-orb-float">
+          <div className="nebula-orb-float">
             <div className="nebula-sat-orbit" aria-hidden>
-              <span className="nebula-sat nebula-sat-1" />
+              <span />
             </div>
-            <div className="nebula-sat-orbit-rev" aria-hidden>
-              <span className="nebula-sat nebula-sat-2" />
-            </div>
-            {orbKey > 0 && <span key={orbKey} className="nebula-burst-ring" aria-hidden />}
             <button
               type="button"
               data-testid="nebula-orb-btn"
-              aria-label={t('Aura Sprite — chạm để trò chuyện', 'Aura Sprite — tap to say hi')}
               onClick={handleOrbClick}
               className="nebula-orb"
-            />
+              aria-label="Aura Sprite"
+            >
+              <span className="nebula-orb-face" aria-hidden>
+                <span className="nebula-orb-eye" />
+                <span className="nebula-orb-eye" />
+              </span>
+            </button>
           </div>
         </div>
       )}
 
-      {/* ---------- Floating capsule dock ---------- */}
-      <div className="absolute bottom-0 left-0 right-0 z-30 px-3 pb-3 sm:pb-4 flex justify-center pointer-events-none">
-        <div
-          className="nebula-dock pointer-events-auto flex items-center gap-2 sm:gap-3 w-full max-w-4xl pl-2.5 pr-2 sm:pl-3.5 sm:pr-2.5 py-2 sm:py-2.5"
-          data-testid="nebula-dock"
-        >
-          {/* Mini spinning cover */}
-          <div
-            className={`nebula-mini-disc shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden border-2 border-white/30 shadow-lg ${
-              !isPlaying ? 'nebula-paused' : ''
-            }`}
+      {/* Spinning disc (desktop) */}
+      <div className={`nebula-disc ${isPlaying ? '' : 'nebula-paused'}`} aria-hidden>
+        <div className="nebula-disc-groove" />
+        {currentTrack.coverUrl && <img src={currentTrack.coverUrl} alt="" draggable={false} />}
+        <span className="nebula-disc-hole" />
+      </div>
+
+      {/* Floating capsule dock */}
+      <footer className="nebula-dock" data-testid="nebula-dock">
+        <div className="nebula-dock-transport">
+          <button
+            type="button"
+            className={`nebula-dock-btn ${shuffle ? 'is-on' : ''}`}
+            onClick={toggleShuffle}
+            aria-label={t('Phát ngẫu nhiên', 'Shuffle')}
+            title={t('Phát ngẫu nhiên (S)', 'Shuffle (S)')}
           >
-            {currentTrack.coverUrl ? (
-              <img
-                src={currentTrack.coverUrl}
-                alt=""
-                className="w-full h-full object-cover"
-                draggable={false}
-              />
+            <Shuffle className="w-[17px] h-[17px]" />
+          </button>
+          <button
+            type="button"
+            className="nebula-dock-btn"
+            onClick={playPrev}
+            aria-label={t('Bài trước', 'Previous')}
+            title={t('Bài trước (P)', 'Previous (P)')}
+          >
+            <SkipBack className="w-[18px] h-[18px]" />
+          </button>
+          <button
+            type="button"
+            data-testid="nebula-play-btn"
+            className="nebula-playbtn"
+            onClick={togglePlayPause}
+            aria-label={isPlaying ? t('Tạm dừng', 'Pause') : t('Phát', 'Play')}
+          >
+            {isBuffering ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : isPlaying ? (
+              <Pause className="w-5 h-5" fill="currentColor" />
             ) : (
-              <span className="w-full h-full flex items-center justify-center bg-black/60">
-                <Music2 className="w-4 h-4 text-white/70" />
-              </span>
+              <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
             )}
+          </button>
+          <button
+            type="button"
+            className="nebula-dock-btn"
+            onClick={playNext}
+            aria-label={t('Bài kế tiếp', 'Next')}
+            title={t('Bài kế tiếp (N)', 'Next (N)')}
+          >
+            <SkipForward className="w-[18px] h-[18px]" />
+          </button>
+          <button
+            type="button"
+            className={`nebula-dock-btn ${repeatMode !== 'off' ? 'is-on' : ''}`}
+            onClick={cycleRepeatMode}
+            aria-label={t('Chế độ lặp', 'Repeat')}
+            title={t('Lặp lại (R)', 'Repeat (R)')}
+          >
+            {repeatMode === 'one' ? (
+              <Repeat1 className="w-[17px] h-[17px]" />
+            ) : (
+              <Repeat className="w-[17px] h-[17px]" />
+            )}
+          </button>
+        </div>
+
+        <div className="nebula-dock-divider" />
+
+        <div className="nebula-dock-chip">
+          <div className={`nebula-mini-disc ${isPlaying ? '' : 'nebula-paused'}`}>
+            {currentTrack.coverUrl && <img src={currentTrack.coverUrl} alt="" draggable={false} />}
           </div>
-
-          {/* Title + artist */}
-          <div className="hidden md:block min-w-0 w-36 lg:w-44 shrink-0">
-            <p className="text-xs font-bold text-white truncate">{currentTrack.title}</p>
-            <p className="text-[10.5px] text-white/55 truncate">{currentTrack.artist}</p>
-          </div>
-
-          {/* Transport + scrubber */}
-          <div className="flex-1 min-w-0 flex flex-col gap-1">
-            <div className="flex items-center justify-center gap-1 sm:gap-1.5">
-              <button
-                type="button"
-                onClick={toggleShuffle}
-                title={t('Phát ngẫu nhiên', 'Shuffle')}
-                className={`${iconBtnClass} ${shuffle ? 'text-[var(--aura-accent)]' : ''}`}
-              >
-                <Shuffle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={playPrev}
-                title={t('Bài trước', 'Previous')}
-                className={iconBtnClass}
-              >
-                <SkipBack className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-              </button>
-              <button
-                type="button"
-                data-testid="nebula-play-btn"
-                onClick={togglePlayPause}
-                title={isPlaying ? t('Tạm dừng', 'Pause') : t('Phát', 'Play')}
-                className="nebula-playbtn w-10 h-10 sm:w-11 sm:h-11 rounded-full p-[2.5px] shrink-0 cursor-pointer"
-              >
-                <span className="w-full h-full rounded-full bg-[#090910]/90 flex items-center justify-center text-white">
-                  {isBuffering ? (
-                    <Loader2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] animate-spin" />
-                  ) : isPlaying ? (
-                    <Pause className="w-4 h-4 sm:w-[18px] sm:h-[18px] fill-current" />
-                  ) : (
-                    <Play className="w-4 h-4 sm:w-[18px] sm:h-[18px] fill-current translate-x-[1px]" />
-                  )}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={playNext}
-                title={t('Bài tiếp theo', 'Next')}
-                className={iconBtnClass}
-              >
-                <SkipForward className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-              </button>
-              <button
-                type="button"
-                onClick={cycleRepeatMode}
-                title={t('Chế độ lặp', 'Repeat mode')}
-                className={`${iconBtnClass} ${repeatMode !== 'off' ? 'text-[var(--aura-accent)]' : ''}`}
-              >
-                {repeatMode === 'one' ? (
-                  <Repeat1 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                ) : (
-                  <Repeat className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                )}
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span
-                ref={dockTimeLeftRef}
-                className="font-mono-dsp text-[10px] text-white/65 w-8 text-right shrink-0"
-              >
+          <div className="nebula-chip-info">
+            <div className="nebula-chip-title">{currentTrack.title}</div>
+            <div className="nebula-chip-artist">{currentTrack.artist}</div>
+            <div className="nebula-chip-scrub">
+              <span ref={dockTimeLeftRef} className="nebula-chip-time">
                 0:00
               </span>
               <div
                 ref={dockBarRef}
-                className="relative flex-1 h-4 flex items-center cursor-pointer touch-none select-none"
+                className="nebula-progress"
+                role="slider"
+                aria-label={t('Tiến độ bài hát', 'Seek')}
+                aria-valuemin={0}
+                aria-valuemax={Math.round(effectiveDuration)}
+                tabIndex={0}
                 onPointerDown={(e) => {
                   dockDragRef.current = e.pointerId;
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   seekDockAtClientX(e.clientX);
                 }}
                 onPointerMove={(e) => {
                   if (dockDragRef.current === e.pointerId) seekDockAtClientX(e.clientX);
                 }}
                 onPointerUp={(e) => {
-                  if (dockDragRef.current === e.pointerId) dockDragRef.current = null;
+                  if (dockDragRef.current === e.pointerId) {
+                    dockDragRef.current = null;
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }
                 }}
                 onPointerCancel={() => {
                   dockDragRef.current = null;
                 }}
               >
-                <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
-                  <div
-                    ref={dockFillRef}
-                    className="nebula-progress-fill h-full w-full origin-left rounded-full"
-                    style={{ transform: 'scaleX(0)' }}
-                  />
+                <div className="nebula-progress-track">
+                  <div ref={dockFillRef} className="nebula-progress-fill" />
                 </div>
               </div>
-              <span
-                ref={dockTimeRightRef}
-                className="font-mono-dsp text-[10px] text-white/50 w-9 shrink-0"
-              >
-                -0:00
+              <span ref={dockTimeRightRef} className="nebula-chip-time">
+                0:00
               </span>
             </div>
           </div>
+        </div>
 
-          {/* Volume */}
-          <div className="hidden lg:flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={toggleMute}
-              title={isMuted ? t('Bỏ tắt tiếng', 'Unmute') : t('Tắt tiếng', 'Mute')}
-              className={iconBtnClass}
-            >
-              {isMuted || volume === 0 ? (
-                <VolumeX className="w-4 h-4" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={isMuted ? 0 : volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              aria-label={t('Âm lượng', 'Volume')}
-              className="aura-slider w-20"
-            />
-          </div>
+        <div className="nebula-dock-divider" />
 
-          {/* Queue toggle */}
+        <div className="nebula-dock-actions">
           <button
             type="button"
-            onClick={() => setQueueOpen((v) => !v)}
-            title={t('Hàng chờ phát', 'Play queue')}
-            className={`${iconBtnClass} hidden xl:flex ${queueOpen ? 'text-[var(--aura-accent)] bg-white/10' : ''}`}
+            className={`nebula-dock-btn nebula-dock-action ${isLiked ? 'is-liked' : ''}`}
+            onClick={() => toggleFavorite(currentTrack)}
+            aria-label={isLiked ? t('Bỏ yêu thích', 'Unlike') : t('Yêu thích', 'Like')}
+            title={t('Yêu thích (L)', 'Like (L)')}
           >
-            <ListMusic className="w-[18px] h-[18px]" />
+            <Heart className="w-[17px] h-[17px]" fill={isLiked ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            className={`nebula-dock-btn nebula-dock-action ${panelTab === 'queue' ? 'is-boxed' : ''}`}
+            onClick={() => setPanelTab((tab) => (tab === 'queue' ? 'lyrics' : 'queue'))}
+            aria-label={t('Hàng chờ', 'Queue')}
+            title={t('Hàng chờ', 'Queue')}
+          >
+            <ListMusic className="w-[17px] h-[17px]" />
+          </button>
+          <button
+            type="button"
+            className={`nebula-dock-btn nebula-dock-action ${panelTab === 'lyrics' ? 'is-boxed' : ''}`}
+            onClick={() => setPanelTab('lyrics')}
+            aria-label={t('Lời bài hát', 'Lyrics')}
+            title={t('Lời bài hát', 'Lyrics')}
+          >
+            <Type className="w-[17px] h-[17px]" />
+          </button>
+          <button
+            type="button"
+            className="nebula-dock-btn nebula-dock-action hidden sm:inline-flex"
+            onClick={() => void handleShareLyric()}
+            aria-label={t('Chia sẻ lời bài hát', 'Share lyric card')}
+            title={t('Tạo ảnh lời bài hát', 'Share lyric card')}
+          >
+            <Share2 className="w-[17px] h-[17px]" />
+          </button>
+          <button
+            type="button"
+            className="nebula-dock-btn nebula-dock-action hidden lg:inline-flex"
+            onClick={toggleMute}
+            aria-label={isMuted ? t('Bật tiếng', 'Unmute') : t('Tắt tiếng', 'Mute')}
+            title={t('Tắt/bật tiếng (M)', 'Mute (M)')}
+          >
+            {isMuted ? <VolumeX className="w-[17px] h-[17px]" /> : <Volume2 className="w-[17px] h-[17px]" />}
+          </button>
+          <input
+            type="range"
+            className="hidden xl:block aura-slider w-16"
+            min={0}
+            max={1}
+            step={0.01}
+            value={isMuted ? 0 : volume}
+            aria-label={t('Âm lượng', 'Volume')}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              if (isMuted && next > 0) toggleMute();
+              setVolume(next);
+            }}
+          />
+          <button
+            type="button"
+            className="nebula-dock-btn nebula-dock-action hidden md:inline-flex"
+            onClick={() => setNebulaStageOpen(false)}
+            aria-label={t('Đóng Nebula', 'Close Nebula')}
+            title={t('Đóng (Esc)', 'Close (Esc)')}
+          >
+            <X className="w-[17px] h-[17px]" />
           </button>
         </div>
-      </div>
+      </footer>
     </div>
   );
 });

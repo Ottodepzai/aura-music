@@ -18,7 +18,6 @@ final class LocalServer: ObservableObject {
 
     private let queue = DispatchQueue(label: "com.ottodepzai.auramix.localserver", qos: .userInitiated)
     private let upstream: URLSession
-    private let webRoot: URL?
     private let coverCache = NSCache<NSString, CoverPayload>()
     private var listener: NWListener?
     // Touched only on `queue`.
@@ -33,7 +32,6 @@ final class LocalServer: ObservableObject {
         config.timeoutIntervalForResource = 60
         config.httpMaximumConnectionsPerHost = 6
         upstream = URLSession(configuration: config)
-        webRoot = LocalServer.locateWebRoot()
         coverCache.countLimit = 240
         coverCache.totalCostLimit = 64 * 1024 * 1024
     }
@@ -167,6 +165,45 @@ final class LocalServer: ObservableObject {
         return nil
     }
 
+    // MARK: - Web bundle versioning (in-app OTA)
+
+    /// Directory where an in-app downloaded web bundle (`AuraMix-WebDist-*.zip`) is unpacked.
+    static var updatedWebRoot: URL? {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return support.appendingPathComponent("AuraMix", isDirectory: true).appendingPathComponent("WebDist", isDirectory: true)
+    }
+
+    static var bundledVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0"
+    }
+
+    static var webRootIsUpdated: Bool {
+        guard let root = updatedWebRoot else { return false }
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path)
+    }
+
+    /// Version of the active web bundle: the downloaded one if present, otherwise the shell version.
+    static var activeWebVersion: String {
+        if let root = updatedWebRoot, webRootIsUpdated {
+            let versionFile = root.appendingPathComponent("web-version.txt")
+            if let raw = try? String(contentsOf: versionFile, encoding: .utf8) {
+                let version = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !version.isEmpty { return version }
+            }
+        }
+        return bundledVersion
+    }
+
+    /// Prefer an installed web update over the bundle baked into the IPA.
+    static func currentWebRoot() -> URL? {
+        if let updated = updatedWebRoot, webRootIsUpdated {
+            return updated
+        }
+        return locateWebRoot()
+    }
+
     // MARK: - Connection handling
 
     private func accept(_ connection: NWConnection) {
@@ -266,6 +303,9 @@ final class LocalServer: ObservableObject {
                 "ok": true,
                 "service": "AuraMix iOS Standalone",
                 "isDesktop": false,
+                "shellVersion": LocalServer.bundledVersion,
+                "webVersion": LocalServer.activeWebVersion,
+                "webRootIsUpdated": LocalServer.webRootIsUpdated,
                 "timestamp": Int(Date().timeIntervalSince1970 * 1000),
             ])
             return
@@ -418,7 +458,7 @@ final class LocalServer: ObservableObject {
     ]
 
     private func serveStatic(path: String, on connection: NWConnection, headOnly: Bool) {
-        guard let webRoot else {
+        guard let webRoot = LocalServer.currentWebRoot() else {
             sendResponse(connection, status: 503, headers: ["Content-Type": "text/plain; charset=utf-8"], body: Data("Web bundle missing".utf8))
             return
         }
@@ -806,10 +846,15 @@ final class LocalServer: ObservableObject {
             return id.range(of: "drc", options: .caseInsensitive) != nil
         }
 
-        let chosen = candidates.first { itag($0) == 140 && mime($0).contains("mp4") && !isDRC($0) }
-            ?? candidates.filter { mime($0).contains("mp4") && !isDRC($0) }.sorted { bitrate($0) > bitrate($1) }.first
-            ?? candidates.first { itag($0) == 140 }
-            ?? candidates.sorted { bitrate($0) > bitrate($1) }.first
+        // WebKit/AVPlayer on iOS plays MP4/AAC reliably; WebM/Opus streams cause
+        // "The operation is not supported." (NotSupportedError), so only accept MP4 candidates.
+        // If a client returns no MP4 audio, returning nil lets the caller fall back to the next client.
+        let mp4Candidates = candidates.filter { mime($0).contains("mp4") }
+        guard !mp4Candidates.isEmpty else { return nil }
+        let chosen = mp4Candidates.first { itag($0) == 140 && !isDRC($0) }
+            ?? mp4Candidates.filter { !isDRC($0) }.sorted { bitrate($0) > bitrate($1) }.first
+            ?? mp4Candidates.first { itag($0) == 140 }
+            ?? mp4Candidates.sorted { bitrate($0) > bitrate($1) }.first
         guard let format = chosen,
               let urlString = format["url"] as? String,
               let url = URL(string: urlString) else {

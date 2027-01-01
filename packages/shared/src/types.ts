@@ -260,6 +260,13 @@ export interface DspState {
   spatial8D: boolean;
   spatial8DDirection?: Spatial8DDirection; // 'ltr' (Left -> Right) | 'rtl' (Right -> Left)
   spatial8DPeriodSec?: number; // 3 to 30 seconds per revolution
+  // Studio Modulation & Crossfeed FX (Chorus / Flanger / Crossfeed)
+  chorusEnabled?: boolean;
+  chorusMix?: number; // 0 to 1
+  flangerEnabled?: boolean;
+  flangerMix?: number; // 0 to 1
+  crossfeedEnabled?: boolean;
+  crossfeedMix?: number; // 0 to 1
   // Speed / Pitch & Vocal FX
   slowedReverb: boolean;
   nightcore: boolean;

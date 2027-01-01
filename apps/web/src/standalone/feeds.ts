@@ -30,7 +30,7 @@ export function ensureSquareCover(coverUrl: string): string {
   return coverUrl;
 }
 
-export async function within<T>(work: Promise<T>, fallback: T, ms = 5000): Promise<T> {
+export async function within<T>(work: Promise<T>, fallback: T, ms = 9000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -89,11 +89,13 @@ function fetchMusicChart(source: Chart, refresh = false): Promise<ChartPlaylist>
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('YouTube Charts timed out')), 6500);
+    timer = setTimeout(() => reject(new Error('YouTube Charts timed out')), 12000);
   });
   const request = Promise.race([getYouTubePlaylistTracks(source.id, source.platform), timeout])
     .then((playlist) => {
-      if (playlist.subtitle !== 'YouTube Music Global Charts' || playlist.tracks.length < 6) {
+      // The subtitle is localized by hl/gl (e.g. Vietnamese on the iOS bundle), so only
+      // require the playlist to actually contain a chart-sized set of tracks.
+      if (playlist.tracks.length < 6) {
         throw new Error('Chart unavailable');
       }
       chartCache.set(source.id, { expires: Date.now() + 5 * 60_000, playlist });
@@ -185,7 +187,7 @@ function searchRecent(query: string, period: MusicReleasePeriod, region: MusicRe
   return within(
     searchStandardYouTube(query, 24, period, region === 'global' ? 'popularity' : undefined),
     [],
-    6500
+    10000
   );
 }
 

@@ -471,6 +471,12 @@ const DEFAULT_DSP_STATE: DspState = {
   spatial8D: false,
   spatial8DDirection: 'ltr',
   spatial8DPeriodSec: 10,
+  chorusEnabled: false,
+  chorusMix: 0.4,
+  flangerEnabled: false,
+  flangerMix: 0.35,
+  crossfeedEnabled: false,
+  crossfeedMix: 0.5,
   slowedReverb: false,
   nightcore: false,
   playbackRate: 1.0,
@@ -687,7 +693,12 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     (typeof window !== 'undefined' &&
       ['low', 'medium', 'high'].includes(profileStorage.getItem('auramix.nebulaQuality') ?? ''))
       ? (profileStorage.getItem('auramix.nebulaQuality') as 'low' | 'medium' | 'high')
-      : 'high',
+      : typeof window !== 'undefined' &&
+          (/AuraMixIOS|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+            window.innerWidth < 1024 ||
+            (navigator.hardwareConcurrency ?? 8) <= 4)
+        ? 'medium'
+        : 'high',
   showDualLangLyrics: true,
   dspPopoverOpen: false,
   syncModalOpen: false,

@@ -82,7 +82,8 @@ function requestNative(
   url: string,
   method: string,
   headers: Record<string, string>,
-  body?: string
+  body?: string,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
 ): Promise<NativeFetchPayload> {
   return new Promise((resolve, reject) => {
     const handler = window.webkit?.messageHandlers?.auramix;
@@ -94,11 +95,49 @@ function requestNative(
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new TypeError('Native request timed out'));
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     const message: Record<string, unknown> = { type: 'nativeFetch', id, url, method, headers };
     if (body !== undefined) message.body = body;
     handler.postMessage(message);
+  });
+}
+
+const WEB_UPDATE_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Downloads an `AuraMix-WebDist-*.zip` bundle through the iOS host, unpacks it into
+ * Application Support and asks the shell to reload the WebView onto the new bundle.
+ */
+export function installWebUpdate(
+  url: string,
+  version: string,
+  timeoutMs: number = WEB_UPDATE_TIMEOUT_MS
+): Promise<{ ok: boolean; version: string }> {
+  return new Promise((resolve, reject) => {
+    const handler = window.webkit?.messageHandlers?.auramix;
+    if (!handler) {
+      reject(new TypeError('AuraMix native bridge is unavailable'));
+      return;
+    }
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new TypeError('Web update timed out'));
+    }, timeoutMs);
+    pending.set(id, {
+      resolve: (payload) => {
+        try {
+          const parsed = JSON.parse(payload.body || '{}') as { ok?: boolean; version?: string };
+          resolve({ ok: parsed.ok !== false, version: parsed.version || version });
+        } catch {
+          resolve({ ok: true, version });
+        }
+      },
+      reject,
+      timer,
+    });
+    handler.postMessage({ type: 'installWebUpdate', id, url: absoluteUrl(url), version });
   });
 }
 

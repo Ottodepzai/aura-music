@@ -222,6 +222,25 @@ export class DualDeckAudioEngine {
   private spatialPanDepthGain: GainNode | null = null;
   private spatialShadowLfo: OscillatorNode | null = null;
   private spatialShadowDepthGain: GainNode | null = null;
+  // Studio Modulation & Crossfeed FX (Chorus / Flanger / Crossfeed)
+  private fxInput: GainNode | null = null;
+  private fxDryGain: GainNode | null = null;
+  private fxOutput: GainNode | null = null;
+  private chorusWetGain: GainNode | null = null;
+  private chorusDelayL: DelayNode | null = null;
+  private chorusDelayR: DelayNode | null = null;
+  private chorusLfoL: OscillatorNode | null = null;
+  private chorusLfoR: OscillatorNode | null = null;
+  private chorusDepthL: GainNode | null = null;
+  private chorusDepthR: GainNode | null = null;
+  private flangerWetGain: GainNode | null = null;
+  private flangerDelay: DelayNode | null = null;
+  private flangerLfo: OscillatorNode | null = null;
+  private flangerDepth: GainNode | null = null;
+  private flangerFeedback: GainNode | null = null;
+  private crossfeedOutGain: GainNode | null = null;
+  private crossfeedCrossL: GainNode | null = null;
+  private crossfeedCrossR: GainNode | null = null;
   private bgHeartbeatWorker: Worker | null = null;
   private bgHeartbeatUrl: string | null = null;
   private normalizerComp: DynamicsCompressorNode | null = null;
@@ -260,6 +279,7 @@ export class DualDeckAudioEngine {
   private auditionMode = false;
   private isBuffering = false;
   private loadSeq = 0;
+  private unsupportedRetryState: { key: string; at: number } | null = null;
   private rafId: number | null = null;
   private currentVolume = 0.85;
   private currentDsp: DspState | null = null;
@@ -693,6 +713,115 @@ export class DualDeckAudioEngine {
       postReverbBus.connect(this.spatialPresenceShelf);
       this.spatialPresenceShelf.connect(this.spatialPanner);
 
+      // Studio FX block: Chorus (stereo modulated delays) + Flanger (feedback comb) + Crossfeed
+      // Inserted between the spatial stage and the loudness glue so the limiter still protects the sum.
+      const fxInput = ctx.createGain();
+      const fxDryGain = ctx.createGain();
+      const fxOutput = ctx.createGain();
+      fxDryGain.gain.value = 1;
+      this.fxInput = fxInput;
+      this.fxDryGain = fxDryGain;
+      this.fxOutput = fxOutput;
+      this.spatialPanner.connect(fxInput);
+      fxInput.connect(fxDryGain);
+      fxDryGain.connect(fxOutput);
+
+      // Chorus: two detuned, LFO-modulated delay lines panned left/right
+      this.chorusWetGain = ctx.createGain();
+      this.chorusWetGain.gain.value = 0;
+      this.chorusWetGain.connect(fxOutput);
+      this.chorusDelayL = ctx.createDelay(0.08);
+      this.chorusDelayL.delayTime.value = 0.019;
+      this.chorusDelayR = ctx.createDelay(0.08);
+      this.chorusDelayR.delayTime.value = 0.025;
+      this.chorusLfoL = ctx.createOscillator();
+      this.chorusLfoL.frequency.value = 0.55;
+      this.chorusDepthL = ctx.createGain();
+      this.chorusDepthL.gain.value = 0.0035;
+      this.chorusLfoL.connect(this.chorusDepthL);
+      this.chorusDepthL.connect(this.chorusDelayL.delayTime);
+      this.chorusLfoR = ctx.createOscillator();
+      this.chorusLfoR.frequency.value = 0.71;
+      this.chorusDepthR = ctx.createGain();
+      this.chorusDepthR.gain.value = 0.0038;
+      this.chorusLfoR.connect(this.chorusDepthR);
+      this.chorusDepthR.connect(this.chorusDelayR.delayTime);
+      const chorusPanL = ctx.createStereoPanner();
+      chorusPanL.pan.value = -0.65;
+      const chorusPanR = ctx.createStereoPanner();
+      chorusPanR.pan.value = 0.65;
+      fxInput.connect(this.chorusDelayL);
+      this.chorusDelayL.connect(chorusPanL);
+      chorusPanL.connect(this.chorusWetGain);
+      fxInput.connect(this.chorusDelayR);
+      this.chorusDelayR.connect(chorusPanR);
+      chorusPanR.connect(this.chorusWetGain);
+
+      // Flanger: short modulated delay with feedback comb
+      this.flangerWetGain = ctx.createGain();
+      this.flangerWetGain.gain.value = 0;
+      this.flangerWetGain.connect(fxOutput);
+      this.flangerDelay = ctx.createDelay(0.02);
+      this.flangerDelay.delayTime.value = 0.0028;
+      this.flangerLfo = ctx.createOscillator();
+      this.flangerLfo.frequency.value = 0.22;
+      this.flangerDepth = ctx.createGain();
+      this.flangerDepth.gain.value = 0.0024;
+      this.flangerLfo.connect(this.flangerDepth);
+      this.flangerDepth.connect(this.flangerDelay.delayTime);
+      this.flangerFeedback = ctx.createGain();
+      this.flangerFeedback.gain.value = 0.5;
+      fxInput.connect(this.flangerDelay);
+      this.flangerDelay.connect(this.flangerFeedback);
+      this.flangerFeedback.connect(this.flangerDelay);
+      this.flangerDelay.connect(this.flangerWetGain);
+
+      const fxLfoStart = ctx.currentTime + 0.01;
+      this.chorusLfoL.start(fxLfoStart);
+      this.chorusLfoR.start(fxLfoStart);
+      this.flangerLfo.start(fxLfoStart);
+
+      // Crossfeed (headphone-friendly speaker-style blend with low-passed inter-aural delay)
+      const crossSplitter = ctx.createChannelSplitter(2);
+      const crossMerger = ctx.createChannelMerger(2);
+      this.crossfeedOutGain = ctx.createGain();
+      this.crossfeedOutGain.gain.value = 0;
+      this.crossfeedOutGain.connect(fxOutput);
+      fxInput.connect(crossSplitter);
+      const cfDirectL = ctx.createGain();
+      cfDirectL.gain.value = 1;
+      const cfDirectR = ctx.createGain();
+      cfDirectR.gain.value = 1;
+      crossSplitter.connect(cfDirectL, 0);
+      cfDirectL.connect(crossMerger, 0, 0);
+      crossSplitter.connect(cfDirectR, 1);
+      cfDirectR.connect(crossMerger, 0, 1);
+      this.crossfeedCrossL = ctx.createGain();
+      this.crossfeedCrossL.gain.value = 0;
+      this.crossfeedCrossR = ctx.createGain();
+      this.crossfeedCrossR.gain.value = 0;
+      const cfLpL = ctx.createBiquadFilter();
+      cfLpL.type = 'lowpass';
+      cfLpL.frequency.value = 700;
+      cfLpL.Q.value = 0.5;
+      const cfLpR = ctx.createBiquadFilter();
+      cfLpR.type = 'lowpass';
+      cfLpR.frequency.value = 700;
+      cfLpR.Q.value = 0.5;
+      const cfDelayL = ctx.createDelay(0.005);
+      cfDelayL.delayTime.value = 0.00033;
+      const cfDelayR = ctx.createDelay(0.005);
+      cfDelayR.delayTime.value = 0.00033;
+      crossSplitter.connect(cfLpL, 0);
+      cfLpL.connect(cfDelayL);
+      cfDelayL.connect(this.crossfeedCrossL);
+      this.crossfeedCrossL.connect(crossMerger, 0, 1);
+      crossSplitter.connect(cfLpR, 1);
+      cfLpR.connect(cfDelayR);
+      cfDelayR.connect(this.crossfeedCrossR);
+      this.crossfeedCrossR.connect(crossMerger, 0, 0);
+      crossMerger.connect(this.crossfeedOutGain);
+
       // Slow, Ultra-Transparent Loudness Glue Compressor (45ms attack so bass NEVER intermodulates vocals!)
       const preLimiterBus = ctx.createGain();
       this.normalizerComp = ctx.createDynamicsCompressor();
@@ -707,11 +836,11 @@ export class DualDeckAudioEngine {
       this.normalizerBypassGain = ctx.createGain();
       this.normalizerBypassGain.gain.value = 0;
 
-      this.spatialPanner.connect(this.normalizerComp);
+      fxOutput.connect(this.normalizerComp);
       this.normalizerComp.connect(this.normalizerWetGain);
       this.normalizerWetGain.connect(preLimiterBus);
 
-      this.spatialPanner.connect(this.normalizerBypassGain);
+      fxOutput.connect(this.normalizerBypassGain);
       this.normalizerBypassGain.connect(preLimiterBus);
 
       // Transparent Master Mastering Limiter (threshold -2.5 dB, knee 6, ratio 12, attack 0.002, release 0.12)
@@ -1260,7 +1389,34 @@ export class DualDeckAudioEngine {
     });
   }
 
-  public async loadAndPlay(track: Track): Promise<void> {
+  private isUnsupportedMediaError(err: unknown): boolean {
+    const name = (err as { name?: string } | null)?.name ?? '';
+    const message = err instanceof Error ? err.message : String(err ?? '');
+    return (
+      name === 'NotSupportedError' ||
+      /not supported|no supported source|unsupported source|failed to load/i.test(message)
+    );
+  }
+
+  private withRetryBust(url: string): string {
+    if (!/\/(api\/(stream|download|tiktok)\/)/i.test(url)) return url;
+    const sep = url.includes('?') ? '&' : '?';
+    return `${url}${sep}_r=${Date.now().toString(36)}`;
+  }
+
+  /** Reloads once with a cache-busted stream URL so WebKit drops a failed media resource. */
+  private scheduleUnsupportedRetry(track: Track): boolean {
+    const now = Date.now();
+    if (this.unsupportedRetryState?.key === track.id && now - this.unsupportedRetryState.at < 15000) {
+      return false;
+    }
+    this.unsupportedRetryState = { key: track.id, at: now };
+    this.isBuffering = false;
+    void this.loadAndPlay(track, true);
+    return true;
+  }
+
+  public async loadAndPlay(track: Track, freshStream = false): Promise<void> {
     const seq = ++this.loadSeq;
     this.isBuffering = true;
     this.clearMicroTimers();
@@ -1283,7 +1439,8 @@ export class DualDeckAudioEngine {
       this.cancelInFlightTransition();
     }
 
-    const streamUrl = await this.resolveStreamUrlFn(track);
+    const resolvedStreamUrl = await this.resolveStreamUrlFn(track);
+    const streamUrl = freshStream ? this.withRetryBust(resolvedStreamUrl) : resolvedStreamUrl;
     if (seq !== this.loadSeq) return;
 
     if (this.isDirectMode()) {
@@ -1303,6 +1460,7 @@ export class DualDeckAudioEngine {
       } catch (err) {
         if (seq !== this.loadSeq || isBenignPlayInterruption(err)) return;
         this.isBuffering = false;
+        if (this.isUnsupportedMediaError(err) && this.scheduleUnsupportedRetry(track)) return;
         const reason = await this.diagnoseStreamFailure(streamUrl, err);
         this.callbacks.onPlaybackError(track, reason);
       }
@@ -1386,6 +1544,7 @@ export class DualDeckAudioEngine {
           prevActive.audio.pause();
           this.resetDeckAutomation(prevActive, 0, false, 0);
           this.isBuffering = false;
+          if (this.isUnsupportedMediaError(err) && this.scheduleUnsupportedRetry(track)) return;
           const reason = await this.diagnoseStreamFailure(streamUrl, err);
           if (seq !== this.loadSeq) return;
           this.callbacks.onPlaybackError(track, reason);
@@ -1444,6 +1603,7 @@ export class DualDeckAudioEngine {
         return;
       }
       this.isBuffering = false;
+      if (this.isUnsupportedMediaError(err) && this.scheduleUnsupportedRetry(track)) return;
       const reason = await this.diagnoseStreamFailure(streamUrl, err);
       this.callbacks.onPlaybackError(track, reason);
     }
@@ -1460,6 +1620,9 @@ export class DualDeckAudioEngine {
         void this.directAudio.play().catch((err) => {
           if (isBenignPlayInterruption(err)) return;
           if (this.directFallbackTrack) {
+            if (this.isUnsupportedMediaError(err) && this.scheduleUnsupportedRetry(this.directFallbackTrack)) {
+              return;
+            }
             this.callbacks.onPlaybackError(this.directFallbackTrack, String(err));
           }
         });
@@ -1502,6 +1665,9 @@ export class DualDeckAudioEngine {
         async (err) => {
           if (isBenignPlayInterruption(err)) return;
           this.isBuffering = false;
+          if (active.loadedTrack && this.isUnsupportedMediaError(err) && this.scheduleUnsupportedRetry(active.loadedTrack)) {
+            return;
+          }
           const reason = await this.diagnoseStreamFailure(active.audio.src, err);
           if (active.loadedTrack) {
             this.callbacks.onPlaybackError(active.loadedTrack, reason);
@@ -1910,6 +2076,28 @@ export class DualDeckAudioEngine {
       this.normalizerWetGain?.gain.setTargetAtTime(dsp.loudnessNormalization ? 1 : 0, now, 0.05);
       this.normalizerBypassGain?.gain.setTargetAtTime(dsp.loudnessNormalization ? 0 : 1, now, 0.05);
     }
+
+    // 5. Studio Modulation & Crossfeed FX (Chorus / Flanger / Crossfeed)
+    const chorusOn = Boolean(dsp.chorusEnabled);
+    const chorusMix = Math.max(0, Math.min(1, dsp.chorusMix ?? 0.4));
+    this.chorusWetGain?.gain.setTargetAtTime(
+      chorusOn ? Math.sin(chorusMix * Math.PI * 0.5) * 0.6 : 0,
+      now,
+      0.05
+    );
+    const flangerOn = Boolean(dsp.flangerEnabled);
+    const flangerMix = Math.max(0, Math.min(1, dsp.flangerMix ?? 0.35));
+    this.flangerWetGain?.gain.setTargetAtTime(
+      flangerOn ? Math.sin(flangerMix * Math.PI * 0.5) * 0.6 : 0,
+      now,
+      0.05
+    );
+    const crossOn = Boolean(dsp.crossfeedEnabled);
+    const crossMix = Math.max(0, Math.min(1, dsp.crossfeedMix ?? 0.5));
+    this.fxDryGain?.gain.setTargetAtTime(crossOn ? 0 : 1, now, 0.04);
+    this.crossfeedOutGain?.gain.setTargetAtTime(crossOn ? 1 : 0, now, 0.04);
+    this.crossfeedCrossL?.gain.setTargetAtTime(crossOn ? crossMix * 0.5 : 0, now, 0.04);
+    this.crossfeedCrossR?.gain.setTargetAtTime(crossOn ? crossMix * 0.5 : 0, now, 0.04);
 
     this.ambientEngine?.setLevels(dsp.ambient);
   }

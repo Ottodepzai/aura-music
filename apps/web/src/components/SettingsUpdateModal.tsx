@@ -38,6 +38,13 @@ import {
   validateListenBrainzToken,
 } from '../utils/listenbrainz';
 import { isAuraThemePreset } from '../utils/themeEngine';
+import { isStandalone } from '../standalone/bridge';
+import {
+  getWebUpdateProgress,
+  installWebBundleUpdate,
+  subscribeWebUpdateProgress,
+  type WebUpdateProgress,
+} from '../standalone/updater';
 
 const ReleaseNotes = React.lazy(() => import('./ReleaseNotes'));
 
@@ -156,7 +163,13 @@ export const SettingsUpdateModal: React.FC = () => {
   const [lbTokenInput, setLbTokenInput] = useState(() => getListenBrainzConfig().token);
   const [lbValidating, setLbValidating] = useState(false);
   const [lbResult, setLbResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [webUpdate, setWebUpdate] = useState<WebUpdateProgress>(() => getWebUpdateProgress());
   const restoreInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    return subscribeWebUpdateProgress(setWebUpdate);
+  }, [open]);
 
   const refreshAllStatus = async () => {
     try {
@@ -345,6 +358,40 @@ export const SettingsUpdateModal: React.FC = () => {
       setUpdateStatus((await resp.json()) as AppUpdateStatus);
     } catch {
       showToast('Tải bản cập nhật thất bại');
+    }
+  };
+
+  const handleInstallOnDevice = async () => {
+    if (webUpdate.active) return;
+    try {
+      showToast(
+        tx(
+          language,
+          `Đang tải bản cập nhật v${updateStatus?.availableVersion} và cài trực tiếp trên máy…`,
+          `Downloading v${updateStatus?.availableVersion} and installing directly on this device…`
+        )
+      );
+      const result = await installWebBundleUpdate();
+      showToast(
+        tx(
+          language,
+          `Đã cài v${result.version}! AuraMix đang khởi động lại với bản mới.`,
+          `Installed v${result.version}! AuraMix is restarting with the new version.`
+        )
+      );
+      // Native shell reloads the WebView right after resolving; this is a fallback if it does not.
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 3000);
+    } catch (err) {
+      const reason = err instanceof Error && err.message ? ` (${err.message})` : '';
+      showToast(
+        tx(
+          language,
+          `Cập nhật trực tiếp thất bại${reason}. Bạn có thể tải bản IPA để cài bằng Sideloadly.`,
+          `Direct update failed${reason}. You can still download the IPA and install it with Sideloadly.`
+        )
+      );
     }
   };
 
@@ -548,6 +595,8 @@ export const SettingsUpdateModal: React.FC = () => {
   const isIosDevice = /AuraMixIOS|iPad|iPhone|iPod/i.test(ua) ||
     (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
   const iosIpaAsset = updateStatus?.releaseAssets?.find((a) => /^AuraMix-iOS-.*\.ipa$/i.test(a.name)) ?? null;
+  const webDistAsset = updateStatus?.releaseAssets?.find((a) => /^AuraMix-WebDist-.*\.zip$/i.test(a.name)) ?? null;
+  const canDirectInstall = isIosDevice && isStandalone() && Boolean(webDistAsset);
   const phase = updateStatus?.phase ?? 'idle';
   const checking = checkingUpdate || phase === 'checking';
   const titles = {
@@ -789,20 +838,45 @@ export const SettingsUpdateModal: React.FC = () => {
                         </span>
                       </button>
                     ) : updateStatus?.phase === 'available' ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadUpdate()}
-                        className="px-4 py-2 rounded-full bg-white hover:bg-zinc-100 text-black font-bold text-xs inline-flex items-center gap-1.5 shadow transition"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>
-                          {isDesktop
-                            ? tx(language, 'Tải bản cập nhật', 'Download Update')
-                            : isIosDevice && iosIpaAsset
-                              ? tx(language, 'Tải bản iOS (.ipa)', 'Download iOS (.ipa)')
-                              : tx(language, 'Mở trang tải bản Windows', 'Open Windows Release')}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {canDirectInstall && (
+                          <button
+                            type="button"
+                            onClick={() => void handleInstallOnDevice()}
+                            disabled={webUpdate.active}
+                            data-testid="ios-direct-update-btn"
+                            className="px-4 py-2 rounded-full bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-black font-extrabold text-xs inline-flex items-center gap-1.5 shadow-lg transition"
+                          >
+                            {webUpdate.active ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                            <span>{tx(language, 'Cập nhật ngay trên máy', 'Update on device')}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadUpdate()}
+                          disabled={webUpdate.active}
+                          className={`px-4 py-2 rounded-full font-bold text-xs inline-flex items-center gap-1.5 shadow transition disabled:opacity-50 ${
+                            canDirectInstall
+                              ? 'bg-white/10 text-white hover:bg-white/20 border border-white/15'
+                              : 'bg-white text-black hover:bg-zinc-100'
+                          }`}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {isDesktop
+                              ? tx(language, 'Tải bản cập nhật', 'Download Update')
+                              : canDirectInstall
+                                ? tx(language, 'Bản IPA (Sideloadly)', 'IPA (Sideloadly)')
+                                : isIosDevice && iosIpaAsset
+                                  ? tx(language, 'Tải bản iOS (.ipa)', 'Download iOS (.ipa)')
+                                  : tx(language, 'Mở trang tải bản Windows', 'Open Windows Release')}
+                          </span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -849,6 +923,40 @@ export const SettingsUpdateModal: React.FC = () => {
                           ? `${formatBytes(updateStatus.bytesPerSecond)}/s`
                           : ''}
                       </span>
+                    </div>
+                  </div>
+                )}
+
+                {(webUpdate.phase === 'downloading' || webUpdate.phase === 'installing') && (
+                  <div className="space-y-1" data-testid="ios-web-update-progress">
+                    <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        style={{
+                          width: `${Math.round(
+                            (webUpdate.phase === 'installing' ? 1 : webUpdate.progress) * 100
+                          )}%`,
+                        }}
+                        className="h-full bg-emerald-400 transition-all duration-300"
+                      />
+                    </div>
+                    <div className="flex justify-between text-[10.5px] font-mono-dsp text-zinc-400">
+                      <span>
+                        {webUpdate.phase === 'installing'
+                          ? tx(language, 'Đang giải nén & cài đặt bản mới…', 'Unpacking & installing…')
+                          : tx(language, 'Đang tải bản cập nhật về máy…', 'Downloading update on device…')}
+                      </span>
+                      <span>
+                        {webUpdate.phase === 'installing'
+                          ? tx(language, 'Cài đặt', 'Installing')
+                          : `${Math.round(webUpdate.progress * 100)}%`}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-zinc-500">
+                      {tx(
+                        language,
+                        'Sau khi cài xong, AuraMix sẽ tự khởi động lại — không cần Sideloadly.',
+                        'AuraMix restarts automatically once installed — no Sideloadly needed.'
+                      )}
                     </div>
                   </div>
                 )}

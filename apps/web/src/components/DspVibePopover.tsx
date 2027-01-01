@@ -251,6 +251,126 @@ export const DspVibePopover: React.FC = () => {
   const delayMix = dsp.delayMix ?? 0.23;
   const dir8D = dsp.spatial8DDirection ?? 'ltr';
   const period8D = dsp.spatial8DPeriodSec ?? 10;
+  const chorusEnabled = Boolean(dsp.chorusEnabled);
+  const chorusMix = dsp.chorusMix ?? 0.4;
+  const flangerEnabled = Boolean(dsp.flangerEnabled);
+  const flangerMix = dsp.flangerMix ?? 0.35;
+  const crossfeedEnabled = Boolean(dsp.crossfeedEnabled);
+  const crossfeedMix = dsp.crossfeedMix ?? 0.5;
+
+  const VIBE_PRESETS: Array<{
+    id: string;
+    label: string;
+    patch: Partial<typeof dsp>;
+  }> = [
+    {
+      id: 'dry',
+      label: tx(language, 'Studio khô', 'Studio Dry'),
+      patch: {
+        reverbEnabled: false,
+        delayEnabled: false,
+        spatial8D: false,
+        chorusEnabled: false,
+        flangerEnabled: false,
+        crossfeedEnabled: false,
+        slowedReverb: false,
+        nightcore: false,
+      },
+    },
+    {
+      id: 'dreamy',
+      label: tx(language, 'Mơ màng', 'Dreamy Hall'),
+      patch: {
+        reverbEnabled: true,
+        reverbPreset: 'hall',
+        reverbMix: 0.42,
+        delayEnabled: true,
+        delayPreset: 'quarter',
+        delayTimeMs: 400,
+        delayFeedback: 0.4,
+        delayMix: 0.18,
+        chorusEnabled: true,
+        chorusMix: 0.4,
+        flangerEnabled: false,
+        crossfeedEnabled: false,
+        spatial8D: false,
+        slowedReverb: false,
+        nightcore: false,
+      },
+    },
+    {
+      id: 'orbit',
+      label: tx(language, 'Vũ trụ 8D', '8D Orbit'),
+      patch: {
+        spatial8D: true,
+        reverbEnabled: true,
+        reverbPreset: 'plate',
+        reverbMix: 0.22,
+        delayEnabled: false,
+        chorusEnabled: false,
+        flangerEnabled: false,
+        crossfeedEnabled: false,
+        slowedReverb: false,
+        nightcore: false,
+      },
+    },
+    {
+      id: 'lofi',
+      label: tx(language, 'Lo-fi chill', 'Lo-fi Chill'),
+      patch: {
+        slowedReverb: true,
+        reverbEnabled: true,
+        reverbPreset: 'room',
+        reverbMix: 0.28,
+        delayEnabled: true,
+        delayPreset: 'slapback',
+        delayTimeMs: 115,
+        delayFeedback: 0.18,
+        delayMix: 0.2,
+        crossfeedEnabled: true,
+        crossfeedMix: 0.6,
+        chorusEnabled: false,
+        flangerEnabled: false,
+        spatial8D: false,
+        nightcore: false,
+      },
+    },
+    {
+      id: 'wide',
+      label: tx(language, 'Sân khấu rộng', 'Concert Wide'),
+      patch: {
+        crossfeedEnabled: true,
+        crossfeedMix: 0.7,
+        reverbEnabled: true,
+        reverbPreset: 'cathedral',
+        reverbMix: 0.18,
+        chorusEnabled: true,
+        chorusMix: 0.25,
+        flangerEnabled: false,
+        delayEnabled: false,
+        spatial8D: false,
+        slowedReverb: false,
+        nightcore: false,
+      },
+    },
+    {
+      id: 'flange',
+      label: tx(language, 'Retro Flange', 'Retro Flange'),
+      patch: {
+        flangerEnabled: true,
+        flangerMix: 0.4,
+        chorusEnabled: false,
+        reverbEnabled: true,
+        reverbPreset: 'plate',
+        reverbMix: 0.2,
+        delayEnabled: false,
+        crossfeedEnabled: false,
+        spatial8D: false,
+        slowedReverb: false,
+        nightcore: false,
+      },
+    },
+  ];
 
   // Interactive 10-band SVG Curve geometry (width 640, height 164, paddingX 36, paddingY 20)
   const W = 640;
@@ -415,6 +535,36 @@ export const DspVibePopover: React.FC = () => {
               <div className="text-[11px] font-mono-dsp uppercase tracking-widest text-zinc-400">
                 PLAYBACK
               </div>
+
+              {/* Quick Vibe Presets */}
+              <section className="space-y-2" data-testid="fx-vibe-presets">
+                <div className="text-xs text-zinc-400">
+                  {tx(language, 'Vibe nhanh — áp dụng nhiều hiệu ứng cùng lúc', 'Quick vibes — apply several effects at once')}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {VIBE_PRESETS.map((vibe) => (
+                    <button
+                      key={vibe.id}
+                      type="button"
+                      data-testid={`vibe-preset-${vibe.id}`}
+                      onClick={() => {
+                        updateDsp(vibe.patch);
+                        showToast(
+                          tx(
+                            language,
+                            `Đã áp dụng vibe "${vibe.label}"`,
+                            `Applied vibe "${vibe.label}"`
+                          )
+                        );
+                      }}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/[0.06] hover:bg-white text-zinc-200 hover:text-black border border-white/10 hover:border-white transition inline-flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{vibe.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
 
               {/* 1. EQUALIZER CARD (Image 5 10-Band Connected Curve + AutoEq + Preamp) */}
               <section className="space-y-3" data-testid="fx-card-equalizer">
@@ -757,6 +907,159 @@ export const DspVibePopover: React.FC = () => {
                       onChange={(val) => updateDsp({ spatial8D: true, spatial8DPeriodSec: val })}
                     />
                   </div>
+                </div>
+              </section>
+
+              {/* 2b. CHORUS CARD */}
+              <section className="space-y-3 pt-2 border-t border-white/[0.06]" data-testid="fx-card-chorus">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <AudioLines className="w-5 h-5 text-zinc-200 shrink-0" />
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>Chorus</span>
+                        {chorusEnabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[10px] font-mono-dsp text-emerald-300 uppercase">
+                            {Math.round(chorusMix * 100)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-400">
+                        {tx(
+                          language,
+                          'Làm dày và mở rộng giọng hát bằng hai dải delay điều chế lệch pha',
+                          'Thicken vocals with two detuned, modulated stereo delay lines'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <StudioToggle
+                    checked={chorusEnabled}
+                    onChange={(v) =>
+                      updateDsp({
+                        chorusEnabled: v,
+                        ...(v && chorusMix <= 0.01 ? { chorusMix: 0.4 } : {}),
+                      })
+                    }
+                    testId="toggle-chorus-btn"
+                  />
+                </div>
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#19191D] border border-white/[0.06]">
+                  <div className="text-xs text-zinc-400 mb-1">
+                    {tx(language, 'Độ sâu (Mix)', 'Depth (Mix)')}
+                  </div>
+                  <StudioPillSlider
+                    value={Math.round(chorusMix * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    readout={`${Math.round(chorusMix * 100)} %`}
+                    onChange={(pct) =>
+                      updateDsp({ chorusEnabled: pct > 0, chorusMix: pct / 100 })
+                    }
+                  />
+                </div>
+              </section>
+
+              {/* 2c. FLANGER CARD */}
+              <section className="space-y-3 pt-2 border-t border-white/[0.06]" data-testid="fx-card-flanger">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <Waves className="w-5 h-5 text-zinc-200 shrink-0" />
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>Flanger</span>
+                        {flangerEnabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[10px] font-mono-dsp text-emerald-300 uppercase">
+                            {Math.round(flangerMix * 100)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-400">
+                        {tx(
+                          language,
+                          'Hiệu ứng quét kim loại kinh điển với vòng phản hồi ngắn',
+                          'Classic jet-plane sweep with a short feedback comb'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <StudioToggle
+                    checked={flangerEnabled}
+                    onChange={(v) =>
+                      updateDsp({
+                        flangerEnabled: v,
+                        ...(v && flangerMix <= 0.01 ? { flangerMix: 0.35 } : {}),
+                      })
+                    }
+                    testId="toggle-flanger-btn"
+                  />
+                </div>
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#19191D] border border-white/[0.06]">
+                  <div className="text-xs text-zinc-400 mb-1">
+                    {tx(language, 'Độ sâu (Mix)', 'Depth (Mix)')}
+                  </div>
+                  <StudioPillSlider
+                    value={Math.round(flangerMix * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    readout={`${Math.round(flangerMix * 100)} %`}
+                    onChange={(pct) =>
+                      updateDsp({ flangerEnabled: pct > 0, flangerMix: pct / 100 })
+                    }
+                  />
+                </div>
+              </section>
+
+              {/* 2d. CROSSFEED CARD */}
+              <section className="space-y-3 pt-2 border-t border-white/[0.06]" data-testid="fx-card-crossfeed">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <Headphones className="w-5 h-5 text-zinc-200 shrink-0" />
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>Crossfeed</span>
+                        {crossfeedEnabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[10px] font-mono-dsp text-emerald-300 uppercase">
+                            {Math.round(crossfeedMix * 100)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-400">
+                        {tx(
+                          language,
+                          'Trộn nhẹ kênh trái/phải như loa thật — đỡ mệt tai khi nghe tai nghe lâu',
+                          'Blend left/right like real speakers — less listening fatigue on headphones'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <StudioToggle
+                    checked={crossfeedEnabled}
+                    onChange={(v) =>
+                      updateDsp({
+                        crossfeedEnabled: v,
+                        ...(v && crossfeedMix <= 0.01 ? { crossfeedMix: 0.5 } : {}),
+                      })
+                    }
+                    testId="toggle-crossfeed-btn"
+                  />
+                </div>
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#19191D] border border-white/[0.06]">
+                  <div className="text-xs text-zinc-400 mb-1">
+                    {tx(language, 'Mức trộn chéo', 'Crossfeed amount')}
+                  </div>
+                  <StudioPillSlider
+                    value={Math.round(crossfeedMix * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    readout={`${Math.round(crossfeedMix * 100)} %`}
+                    onChange={(pct) =>
+                      updateDsp({ crossfeedEnabled: pct > 0, crossfeedMix: pct / 100 })
+                    }
+                  />
                 </div>
               </section>
 

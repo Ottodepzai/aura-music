@@ -159,6 +159,13 @@ struct WebView: UIViewRepresentable {
                 saveBase64File(filename: filename, base64: base64)
                 return
             }
+            if type == "installWebUpdate",
+               let rawId = body["id"] as? NSNumber,
+               let urlString = body["url"] as? String,
+               let version = body["version"] as? String {
+                startWebUpdate(id: rawId.intValue, urlString: urlString, version: version)
+                return
+            }
             let onMessage = parent.onMessage
             DispatchQueue.main.async {
                 onMessage(type)
@@ -225,6 +232,84 @@ struct WebView: UIViewRepresentable {
                 }
                 self.evaluateNative(id: id, function: "__auramixNativeResolve", argumentJson: json)
             }.resume()
+        }
+
+        // MARK: - In-app web bundle update (standalone OTA)
+
+        private var webUpdateSession: URLSession?
+        private var webUpdateDelegate: WebUpdateDownloader?
+        private var webUpdateInFlight = false
+
+        private func dispatchWebUpdateEvent(phase: String, progress: Double, version: String) {
+            let detail: [String: Any] = ["phase": phase, "progress": progress, "version": version]
+            guard let data = try? JSONSerialization.data(withJSONObject: detail),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let script = "window.dispatchEvent(new CustomEvent('auramix:web-update', { detail: \(json) }));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(script, completionHandler: nil)
+            }
+        }
+
+        private func startWebUpdate(id: Int, urlString: String, version: String) {
+            guard let url = URL(string: urlString),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                rejectNative(id: id, message: "Invalid update URL")
+                return
+            }
+            if webUpdateInFlight {
+                rejectNative(id: id, message: "An update is already installing")
+                return
+            }
+            webUpdateInFlight = true
+            dispatchWebUpdateEvent(phase: "downloading", progress: 0, version: version)
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForResource = 600
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            let delegate = WebUpdateDownloader(
+                version: version,
+                onProgress: { [weak self] progress in
+                    self?.dispatchWebUpdateEvent(phase: "downloading", progress: progress, version: version)
+                },
+                onPhase: { [weak self] phase in
+                    self?.dispatchWebUpdateEvent(phase: phase, progress: 1, version: version)
+                },
+                onFinish: { [weak self] result in
+                    guard let self else { return }
+                    self.webUpdateInFlight = false
+                    self.webUpdateSession?.invalidateAndCancel()
+                    self.webUpdateSession = nil
+                    self.webUpdateDelegate = nil
+                    switch result {
+                    case .success(let installedVersion):
+                        let bodyObj: [String: Any] = ["ok": true, "version": installedVersion]
+                        let bodyString = (try? JSONSerialization.data(withJSONObject: bodyObj))
+                            .flatMap { String(data: $0, encoding: .utf8) } ?? "{\"ok\":true}"
+                        let payload: [String: Any] = [
+                            "status": 200,
+                            "headers": [String: String](),
+                            "body": bodyString,
+                        ]
+                        if let data = try? JSONSerialization.data(withJSONObject: payload),
+                           let json = String(data: data, encoding: .utf8) {
+                            self.evaluateNative(id: id, function: "__auramixNativeResolve", argumentJson: json)
+                        }
+                        self.dispatchWebUpdateEvent(phase: "done", progress: 1, version: installedVersion)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                            self?.parent.onMessage("webUpdateInstalled")
+                        }
+                    case .failure(let error):
+                        self.dispatchWebUpdateEvent(phase: "error", progress: 0, version: version)
+                        self.rejectNative(id: id, message: error.localizedDescription)
+                    }
+                }
+            )
+            let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+            webUpdateDelegate = delegate
+            webUpdateSession = session
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            session.downloadTask(with: request).resume()
         }
 
         private func rejectNative(id: Int, message: String) {
@@ -365,5 +450,119 @@ struct WebView: UIViewRepresentable {
             let name = destination?.lastPathComponent ?? "AuraMix-Track"
             notifyDownload(ok: false, filename: name, path: nil)
         }
+    }
+}
+
+private final class WebUpdateDownloader: NSObject, URLSessionDownloadDelegate {
+    private let version: String
+    private let onProgress: (Double) -> Void
+    private let onPhase: (String) -> Void
+    private let onFinish: (Result<String, Error>) -> Void
+    private var finished = false
+
+    init(
+        version: String,
+        onProgress: @escaping (Double) -> Void,
+        onPhase: @escaping (String) -> Void,
+        onFinish: @escaping (Result<String, Error>) -> Void
+    ) {
+        self.version = version
+        self.onProgress = onProgress
+        self.onPhase = onPhase
+        self.onFinish = onFinish
+    }
+
+    private func finish(_ result: Result<String, Error>) {
+        guard !finished else { return }
+        finished = true
+        onFinish(result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let progress = min(0.99, max(0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        onProgress(progress)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            finish(.failure(NSError(domain: "AuraMixUpdate", code: http.statusCode, userInfo: [
+                NSLocalizedDescriptionKey: "Update server returned HTTP \(http.statusCode)",
+            ])))
+            return
+        }
+        onPhase("installing")
+        let fm = FileManager.default
+        let tmpRoot = fm.temporaryDirectory.appendingPathComponent("auramix-web-update-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
+            let zipURL = tmpRoot.appendingPathComponent("update.zip")
+            try fm.moveItem(at: location, to: zipURL)
+            let staging = tmpRoot.appendingPathComponent("staging", isDirectory: true)
+            try fm.unzipItem(at: zipURL, to: staging)
+            let root = try Self.resolveIndexRoot(in: staging)
+            try version.write(to: root.appendingPathComponent("web-version.txt"), atomically: true, encoding: .utf8)
+            guard let dest = LocalServer.updatedWebRoot else {
+                throw NSError(domain: "AuraMixUpdate", code: -2, userInfo: [
+                    NSLocalizedDescriptionKey: "Unable to locate the app support directory",
+                ])
+            }
+            let parent = dest.deletingLastPathComponent()
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            let backup = parent.appendingPathComponent("WebDist.previous", isDirectory: true)
+            if fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: backup) }
+            let hadPrevious = fm.fileExists(atPath: dest.path)
+            if hadPrevious {
+                try fm.moveItem(at: dest, to: backup)
+            }
+            do {
+                try fm.moveItem(at: root, to: dest)
+            } catch {
+                if hadPrevious, fm.fileExists(atPath: backup.path) {
+                    try? fm.moveItem(at: backup, to: dest)
+                }
+                throw error
+            }
+            try? fm.removeItem(at: backup)
+            try? fm.removeItem(at: tmpRoot)
+            finish(.success(version))
+        } catch {
+            try? fm.removeItem(at: tmpRoot)
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if finished { return }
+        if let error {
+            finish(.failure(error))
+        } else {
+            finish(.failure(NSError(domain: "AuraMixUpdate", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "Update download ended unexpectedly",
+            ])))
+        }
+    }
+
+    private static func resolveIndexRoot(in staging: URL) throws -> URL {
+        let fm = FileManager.default
+        let index = staging.appendingPathComponent("index.html")
+        if fm.fileExists(atPath: index.path) { return staging }
+        let entries = (try? fm.contentsOfDirectory(at: staging, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        for entry in entries {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: entry.path, isDirectory: &isDir), isDir.boolValue,
+               fm.fileExists(atPath: entry.appendingPathComponent("index.html").path) {
+                return entry
+            }
+        }
+        throw NSError(domain: "AuraMixUpdate", code: -3, userInfo: [
+            NSLocalizedDescriptionKey: "Update bundle is missing index.html",
+        ])
     }
 }

@@ -62,12 +62,25 @@ jobs:
         run: |
           VERSION="${RELEASE_VERSION#v}"
           bash apps/ios/scripts/build-ipa.sh "$VERSION"
-      - name: Upload IPA to GitHub Release
+      - name: Package in-app web bundle (WebDist)
+        env:
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          VERSION="${RELEASE_VERSION#v}"
+          WEB_DIST="apps/web/dist"
+          test -f "$WEB_DIST/index.html"
+          ZIP="$PWD/apps/ios/build/AuraMix-WebDist-${VERSION}.zip"
+          rm -f "$ZIP"
+          (cd "$WEB_DIST" && COPYFILE_DISABLE=1 zip -qry "$ZIP" . -x '*.DS_Store')
+          unzip -l "$ZIP" | head -n 15
+          ls -lh "$ZIP"
+      - name: Upload IPA + WebDist to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
           IPA="apps/ios/build/AuraMix-iOS-${VERSION}.ipa"
+          WEB_ZIP="apps/ios/build/AuraMix-WebDist-${VERSION}.zip"
           unzip -l "$IPA" | head -n 20
-          gh release upload "v${VERSION}" "$IPA" --repo "${{ github.repository }}" --clobber
+          gh release upload "v${VERSION}" "$IPA" "$WEB_ZIP" --repo "${{ github.repository }}" --clobber
