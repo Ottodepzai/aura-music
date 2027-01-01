@@ -1416,9 +1416,36 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
         outgoingTrack: currentTrack,
         incomingTrack: track,
       });
-      void audioBridge!.mixToTrackNow!(track, {
-        style: clickMixStyle,
-        hotDrop: clickMixHotDrop,
+      void Promise.resolve(
+        audioBridge!.mixToTrackNow!(track, {
+          style: clickMixStyle,
+          hotDrop: clickMixHotDrop,
+        })
+      ).then((mixed) => {
+        if (mixed) return;
+        const st = get();
+        // Superseded by a newer click — that click owns the transition UI now.
+        if (st.incomingTrack?.id !== track.id) return;
+        const cleared = {
+          isTransitioning: false,
+          transitionHeld: false,
+          transitionProgress: 0,
+          activeRecipe: null,
+          outgoingTrack: null,
+          incomingTrack: null,
+        };
+        if (st.currentTrack?.id === track.id) {
+          set(cleared);
+        } else {
+          // mixToTrackNow bailed out and fell back to loadAndPlay(track)
+          set({
+            ...cleared,
+            currentTrack: track,
+            isBuffering: true,
+            currentTime: 0,
+            duration: track.duration || 0,
+          });
+        }
       });
       prefetchTrackStreams([track, ...dedupTail.slice(0, 2)]);
       return;
@@ -1814,21 +1841,27 @@ export const useAuraStore = create<AuraStoreState>((set, get) => ({
     if (/AbortError|interrupted by a call to pause|interrupted by a new load request/i.test(message)) {
       return;
     }
-    const cur = get().currentTrack;
-    if (get().isPlaying && cur && cur.id !== track.id) {
+    const st = get();
+    const cur = st.currentTrack;
+    // A live-mix attempt can fail after telemetry already cleared isTransitioning,
+    // but the failed track is still parked at the head of the queue until it advances.
+    const isIncomingFailure =
+      (st.isTransitioning && st.incomingTrack?.id === track.id) || st.queue[0]?.id === track.id;
+    if (!isIncomingFailure && st.isPlaying && cur && cur.id !== track.id) {
       // Another track has already superseded this stale failure — ignore!
       return;
     }
-    const failures = get().consecutiveFailures + 1;
+    const failures = st.consecutiveFailures + 1;
+    const outgoingStillPlaying = isIncomingFailure && st.isPlaying;
     const circuitMsg =
-      failures >= 2
+      failures >= 2 && !outgoingStillPlaying
         ? `${message} • Circuit breaker halted playback after ${failures} failures`
         : message;
     set({
       consecutiveFailures: failures,
       playbackError: { track, message: circuitMsg },
       isBuffering: false,
-      isPlaying: false,
+      isPlaying: outgoingStillPlaying,
       isTransitioning: false,
       transitionHeld: false,
       transitionProgress: 0,

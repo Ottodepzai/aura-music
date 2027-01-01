@@ -57,7 +57,6 @@ export const PlayerBar: React.FC<{
     isMuted,
     isTransitioning,
     transitionHeld,
-    transitionProgress,
     activeRecipe,
     outgoingTrack,
     incomingTrack,
@@ -110,7 +109,6 @@ export const PlayerBar: React.FC<{
       isMuted: s.isMuted,
       isTransitioning: s.isTransitioning,
       transitionHeld: s.transitionHeld,
-      transitionProgress: s.transitionProgress,
       activeRecipe: s.activeRecipe,
       outgoingTrack: s.outgoingTrack,
       incomingTrack: s.incomingTrack,
@@ -271,7 +269,6 @@ export const PlayerBar: React.FC<{
         active={isTransitioning}
         trackA={hudOutgoing}
         trackB={hudIncoming}
-        progress={transitionProgress}
         held={transitionHeld}
         recipe={liveRecipeKey}
         reduceMotion={reduceMotion}

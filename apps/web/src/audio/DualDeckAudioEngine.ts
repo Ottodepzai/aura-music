@@ -1380,6 +1380,17 @@ export class DualDeckAudioEngine {
           return;
         } catch (err) {
           if (seq !== this.loadSeq || isBenignPlayInterruption(err)) return;
+          nextDeck.audio.pause();
+          nextDeck.loadedTrack = null;
+          this.resetDeckAutomation(nextDeck, 0, false, 0);
+          prevActive.audio.pause();
+          this.resetDeckAutomation(prevActive, 0, false, 0);
+          this.isBuffering = false;
+          const reason = await this.diagnoseStreamFailure(streamUrl, err);
+          if (seq !== this.loadSeq) return;
+          this.callbacks.onPlaybackError(track, reason);
+          this.emitTelemetryNow();
+          return;
         }
       }
     }
@@ -2416,17 +2427,29 @@ export class DualDeckAudioEngine {
     try {
       await incoming.audio.play();
     } catch (err) {
-      this.transitionLaunching = false;
-      this.cancelInFlightTransition();
-      if (!this.ctx || token !== this.mixSeq || isBenignPlayInterruption(err)) {
+      // A newer switch/load already owns the decks — never cancel its state from a stale attempt.
+      if (token !== this.mixSeq) {
         return;
       }
+      this.transitionLaunching = false;
+      this.cancelInFlightTransition();
+      if (!this.ctx || isBenignPlayInterruption(err)) {
+        this.emitTelemetryNow();
+        return;
+      }
+      const seqAfterCancel = this.mixSeq;
       const reason = await this.diagnoseStreamFailure(url, err);
+      if (seqAfterCancel !== this.mixSeq) return;
       this.callbacks.onPlaybackError(nextTrack, reason);
+      this.emitTelemetryNow();
       return;
     }
 
-    if (!this.ctx || !this.transitionLaunching || token !== this.mixSeq) {
+    if (token !== this.mixSeq) {
+      // Superseded by a newer transition — it now owns the incoming deck.
+      return;
+    }
+    if (!this.ctx || !this.transitionLaunching) {
       incoming.audio.pause();
       return;
     }

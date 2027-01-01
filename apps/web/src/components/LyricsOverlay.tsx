@@ -118,7 +118,6 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     isMuted,
     isTransitioning,
     transitionHeld,
-    transitionProgress,
     activeRecipe,
     outgoingTrack,
     incomingTrack,
@@ -169,7 +168,6 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
       isMuted: s.isMuted,
       isTransitioning: s.isTransitioning,
       transitionHeld: s.transitionHeld,
-      transitionProgress: s.transitionProgress,
       activeRecipe: s.activeRecipe,
       outgoingTrack: s.outgoingTrack,
       incomingTrack: s.incomingTrack,
@@ -606,8 +604,9 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
     Math.min(0.98, Math.max(guardFloor, effectiveCueOut - overlapSec) / effectiveDuration)
   );
 
-  // Morph atmospheric backdrop smoothly toward incoming song during active transitions
-  const mixAmt = isTransitioning ? transitionProgress : 0;
+  // Morph atmospheric backdrop toward incoming song during active transitions.
+  // Kept binary: per-tick progress lerping forced the whole fullscreen tree to re-render at 4 Hz.
+  const mixAmt = isTransitioning ? 1 : 0;
   const stagePrimaryRgb = mixAmt > 0.01 ? lerpVec(coverRgbA, nextCoverRgb, mixAmt) : coverRgbA;
   const stageTopRgb = mixAmt > 0.01 ? lerpVec(coverRgbB, coverRgbA, mixAmt * 0.6) : coverRgbB;
 
@@ -1175,7 +1174,6 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
                 active={Boolean(isTransitioning && targetIncoming)}
                 trackA={targetOutgoing}
                 trackB={targetIncoming}
-                progress={transitionProgress}
                 held={transitionHeld}
                 recipe={liveRecipeKey}
                 reduceMotion={reduceMotion}
@@ -1410,7 +1408,6 @@ export const LyricsOverlay = React.memo(function LyricsOverlay() {
               active={true}
               trackA={targetOutgoing}
               trackB={targetIncoming}
-              progress={transitionProgress}
               held={transitionHeld}
               recipe={liveRecipeKey}
               reduceMotion={reduceMotion}

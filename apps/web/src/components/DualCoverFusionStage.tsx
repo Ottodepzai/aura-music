@@ -115,6 +115,15 @@ export const DualCoverFusionStage: React.FC<{
     const fallbackProgressRef = useRef(fallbackProgress);
     fallbackProgressRef.current = fallbackProgress;
 
+    // Colors arrive asynchronously after cover palette extraction — read them inside the rAF
+    // loop instead of restarting the animation (which used to snap vinyl angles mid-transition).
+    const colorARef = useRef(colorA);
+    colorARef.current = colorA;
+    const colorBRef = useRef(colorB);
+    colorBRef.current = colorB;
+    const spinAnglesRef = useRef({ a: 0, b: 0 });
+    const colorsKey = `${colorA.join(',')}|${colorB.join(',')}`;
+
     useEffect(() => {
       if (!trackA?.coverUrl) return;
       let cancelled = false;
@@ -180,19 +189,28 @@ export const DualCoverFusionStage: React.FC<{
     useEffect(() => {
       if (!active || !trackA || !trackB) return;
 
-      const spriteA = createGlowSprite(colorA, 0.92);
-      const spriteB = createGlowSprite(colorB, 0.96);
-      const midColor: [number, number, number] = [
-        Math.round((colorA[0] + colorB[0]) / 2),
-        Math.round((colorA[1] + colorB[1]) / 2),
-        Math.round((colorA[2] + colorB[2]) / 2),
-      ];
-      const spriteMid = createGlowSprite(midColor, 0.98);
+      let curColorA = colorARef.current;
+      let curColorB = colorBRef.current;
+      let spriteA: HTMLCanvasElement;
+      let spriteB: HTMLCanvasElement;
+      let spriteMid: HTMLCanvasElement;
+      const makeSprites = () => {
+        spriteA = createGlowSprite(curColorA, 0.92);
+        spriteB = createGlowSprite(curColorB, 0.96);
+        const midColor: [number, number, number] = [
+          Math.round((curColorA[0] + curColorB[0]) / 2),
+          Math.round((curColorA[1] + curColorB[1]) / 2),
+          Math.round((curColorA[2] + curColorB[2]) / 2),
+        ];
+        spriteMid = createGlowSprite(midColor, 0.98);
+      };
+      makeSprites();
+      let liveColorKey = `${curColorA.join(',')}|${curColorB.join(',')}`;
 
       let raf = 0;
       let prevTs = performance.now();
-      let angleA = 0;
-      let angleB = 0;
+      let angleA = spinAnglesRef.current.a;
+      let angleB = spinAnglesRef.current.b;
       let lastPctB = -1;
       let lastCueOrHoldState = '';
       let cachedW = 0;
@@ -215,6 +233,19 @@ export const DualCoverFusionStage: React.FC<{
       const tick = (ts: number) => {
         const dt = Math.min(0.05, Math.max(0.001, (ts - prevTs) / 1000));
         prevTs = ts;
+
+        if (colorARef.current !== curColorA || colorBRef.current !== curColorB) {
+          const cA = colorARef.current;
+          const cB = colorBRef.current;
+          const nextKey = `${cA.join(',')}|${cB.join(',')}`;
+          if (nextKey !== liveColorKey) {
+            liveColorKey = nextKey;
+            curColorA = cA;
+            curColorB = cB;
+            makeSprites();
+            strandGrad = null;
+          }
+        }
 
         const eng = getGlobalAudioEngine();
         const snap = eng?.getLiveTransitionSnapshot();
@@ -267,6 +298,8 @@ export const DualCoverFusionStage: React.FC<{
 
           angleA = (angleA + dt * (128 - 52 * p)) % 360;
           angleB = (angleB + dt * (74 + 74 * p)) % 360;
+          spinAnglesRef.current.a = angleA;
+          spinAnglesRef.current.b = angleB;
           const vinylSlideA = isFullscreen ? 30 - 12 * p : 22 - 8 * p;
           // During final 22% landing, Vinyl B tucks smoothly into Sleeve B as Sleeve B glides to center!
           const vinylSlideB = isFullscreen
@@ -352,9 +385,9 @@ export const DualCoverFusionStage: React.FC<{
           const midY = h / 2;
           if (!strandGrad) {
             strandGrad = ctx.createLinearGradient(0, 0, w, 0);
-            strandGrad.addColorStop(0, rgbCss(colorA, 0.92));
+            strandGrad.addColorStop(0, rgbCss(curColorA, 0.92));
             strandGrad.addColorStop(0.5, 'rgba(255, 248, 232, 0.92)');
-            strandGrad.addColorStop(1, rgbCss(colorB, 0.96));
+            strandGrad.addColorStop(1, rgbCss(curColorB, 0.96));
           }
 
           const fft = eng?.getFrequencyData();
@@ -379,8 +412,8 @@ export const DualCoverFusionStage: React.FC<{
               ctx.arc(midX, midY, radius, 0, Math.PI * 2);
               ctx.strokeStyle =
                 p < 0.5
-                  ? rgbCss(colorA, (1 - ringPhase) * 0.34)
-                  : rgbCss(colorB, (1 - ringPhase) * 0.38);
+                  ? rgbCss(curColorA, (1 - ringPhase) * 0.34)
+                  : rgbCss(curColorB, (1 - ringPhase) * 0.38);
               ctx.lineWidth = 1.6;
               ctx.stroke();
             }
@@ -457,8 +490,20 @@ export const DualCoverFusionStage: React.FC<{
       };
 
       raf = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(raf);
-    }, [active, trackA?.id, trackB?.id, colorA, colorB, particles, reduceMotion, isFullscreen]);
+      return () => {
+        cancelAnimationFrame(raf);
+        spinAnglesRef.current.a = angleA;
+        spinAnglesRef.current.b = angleB;
+      };
+    }, [
+      active,
+      trackA?.id,
+      trackB?.id,
+      particles,
+      reduceMotion,
+      isFullscreen,
+      reduceMotion ? colorsKey : 'motion',
+    ]);
 
     const recipeTitle = recipe
       ? ALCHEMY_RECIPE_META[recipe]?.title ?? 'AuraMix Alchemy'

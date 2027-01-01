@@ -357,6 +357,14 @@ final class LocalServer: ObservableObject {
             sendJSON(connection, status: 502, payload: ["error": "TikTok chưa hỗ trợ trong chế độ độc lập trên iPhone."])
             return
         }
+        if path == "/api/stream/prefetch" {
+            guard request.method == "POST" else {
+                sendJSON(connection, status: 405, payload: ["error": "Method not allowed"])
+                return
+            }
+            handleStreamPrefetch(body: request.body, on: connection)
+            return
+        }
         let streamPrefix = "/api/stream/"
         if path.hasPrefix(streamPrefix) {
             let key = String(path.dropFirst(streamPrefix.count))
@@ -828,6 +836,26 @@ final class LocalServer: ObservableObject {
     private enum AudioProxyMode {
         case stream
         case download
+    }
+
+    private func handleStreamPrefetch(body: Data, on connection: NWConnection) {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: body),
+            let json = object as? [String: Any],
+            let rawIds = json["videoIds"] as? [String]
+        else {
+            sendJSON(connection, status: 400, payload: ["ok": false, "queued": [String]()])
+            return
+        }
+        let ids: [String] = rawIds.prefix(3).compactMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LocalServer.isValidVideoId(trimmed) ? trimmed : nil
+        }
+        for id in ids {
+            // Warm the audio URL cache so the next track switches instantly.
+            resolveAudio(videoId: id, clientIndex: 0) { _ in }
+        }
+        sendJSON(connection, status: 200, payload: ["ok": true, "queued": ids])
     }
 
     private func handleStream(key: String, request: ParsedRequest, on connection: NWConnection) {
